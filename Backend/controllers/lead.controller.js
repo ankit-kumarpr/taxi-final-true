@@ -1,0 +1,1116 @@
+const mongoose = require("mongoose");
+const Lead = require("../models/Lead");
+const TripType = require("../models/TripType");
+const LeadActivityLog = require("../models/LeadActivityLog");
+const LeadFollowUp = require("../models/LeadFollowUp");
+const Quotation = require("../models/Quotation");
+const Booking = require("../models/Booking");
+const {
+    LEAD_SOURCES,
+    LEAD_STATUSES,
+    LEAD_STATUS_TRANSITIONS,
+} = require("../models/Lead");
+const { allocateUniqueId } = require("../utils/idSeries");
+const { changeLeadStatus, logLeadActivity } = require("../utils/leadWorkflow");
+const { notifyAdmins } = require("../services/notification.service");
+
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const parsePagination = (page, limit) => {
+    const pageNum = Math.max(parseInt(page, 10) || 1, 1);
+    const limitNum = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 100);
+    const skip = (pageNum - 1) * limitNum;
+    return { pageNum, limitNum, skip };
+};
+
+const digitsOnly = (v, max = 15) => String(v || "").replace(/\D/g, "").slice(0, max);
+
+const TIME_12H = /^(0?[1-9]|1[0-2]):([0-5]\d)\s?(AM|PM)$/i;
+
+const normalizeTravelTime = (raw) => {
+    const s = String(raw || "").trim().replace(/\s+/g, " ");
+    const m = s.match(TIME_12H);
+    if (!m) return null;
+    const hour = String(parseInt(m[1], 10)).padStart(2, "0");
+    const minute = m[2];
+    const period = m[3].toUpperCase();
+    return `${hour}:${minute} ${period}`;
+};
+
+const parseTravelDate = (raw) => {
+    if (!raw) return null;
+    const s = String(raw).trim();
+    // YYYY-MM-DD
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+        const d = new Date(`${s}T00:00:00.000Z`);
+        return Number.isNaN(d.getTime()) ? null : d;
+    }
+    const d = new Date(s);
+    if (Number.isNaN(d.getTime())) return null;
+    d.setUTCHours(0, 0, 0, 0);
+    return d;
+};
+
+const toPublic = (doc) => {
+    if (!doc) return null;
+    const obj = typeof doc.toObject === "function" ? doc.toObject() : { ...doc };
+    delete obj.__v;
+    delete obj._id;
+    if (obj.tripType && typeof obj.tripType === "object") {
+        obj.tripType = {
+            id: String(obj.tripType._id || obj.tripType.id || ""),
+            name: obj.tripType.name || "",
+            description: obj.tripType.description || "",
+            requiresEndDate: Boolean(obj.tripType.requiresEndDate),
+        };
+    } else if (obj.tripType) {
+        obj.tripType = {
+            id: String(obj.tripType),
+            name: "",
+            description: "",
+            requiresEndDate: false,
+        };
+    } else {
+        obj.tripType = null;
+    }
+    if (obj.travelDate) {
+        obj.travelDate = new Date(obj.travelDate).toISOString().slice(0, 10);
+    }
+    if (obj.travelEndDate) {
+        obj.travelEndDate = new Date(obj.travelEndDate).toISOString().slice(0, 10);
+    } else {
+        obj.travelEndDate = "";
+    }
+    if (obj.convertedCustomer && typeof obj.convertedCustomer === "object") {
+        obj.convertedCustomer = {
+            code: obj.convertedCustomer.code || "",
+            uniqueId: obj.convertedCustomer.uniqueId || "",
+            name: obj.convertedCustomer.name || "",
+            customerType: obj.convertedCustomer.customerType || "",
+        };
+    } else if (obj.convertedCustomer) {
+        obj.convertedCustomer = {
+            code: "",
+            uniqueId: "",
+            name: "",
+            customerType: "",
+        };
+    } else {
+        obj.convertedCustomer = null;
+    }
+    obj.becameCustomer = Boolean(obj.convertedCustomer?.code || obj.convertedCustomer);
+    // Legacy: never expose CONVERTED as status — conversion is a separate flag
+    if (obj.status === "CONVERTED") obj.status = "NEW";
+    if (obj.convertedAt) {
+        obj.convertedAt = new Date(obj.convertedAt).toISOString();
+    } else {
+        obj.convertedAt = null;
+    }
+    if (obj.vehicleCategory && typeof obj.vehicleCategory === "object") {
+        obj.vehicleCategory = {
+            id: String(obj.vehicleCategory._id || obj.vehicleCategory.id || ""),
+            name: obj.vehicleCategory.name || "",
+        };
+    } else if (obj.vehicleCategory) {
+        obj.vehicleCategory = { id: String(obj.vehicleCategory), name: "" };
+    } else {
+        obj.vehicleCategory = null;
+    }
+    if (obj.assignedTo && typeof obj.assignedTo === "object") {
+        obj.assignedTo = {
+            id: String(obj.assignedTo._id || ""),
+            name: obj.assignedTo.name || "",
+            email: obj.assignedTo.email || "",
+        };
+    } else if (obj.assignedTo) {
+        obj.assignedTo = { id: String(obj.assignedTo), name: "", email: "" };
+    } else {
+        obj.assignedTo = null;
+    }
+    if (obj.acceptedQuotation && typeof obj.acceptedQuotation === "object") {
+        obj.acceptedQuotation = {
+            id: String(obj.acceptedQuotation._id || ""),
+            uniqueId: obj.acceptedQuotation.uniqueId || "",
+            code: obj.acceptedQuotation.code || "",
+            status: obj.acceptedQuotation.status || "",
+            grandTotal: obj.acceptedQuotation.grandTotal,
+            revisionNumber: obj.acceptedQuotation.revisionNumber,
+        };
+    }
+    if (obj.booking && typeof obj.booking === "object") {
+        obj.booking = {
+            id: String(obj.booking._id || ""),
+            uniqueId: obj.booking.uniqueId || "",
+            code: obj.booking.code || "",
+            status: obj.booking.status || "",
+            totalAmount: obj.booking.totalAmount,
+            totalReceived: obj.booking.totalReceived,
+            paymentStatus: obj.booking.paymentStatus || "",
+            paymentMode: obj.booking.paymentMode || "",
+            assignmentStatus: obj.booking.assignmentStatus || "UNASSIGNED",
+            vendor: obj.booking.vendor
+                ? {
+                      id: String(obj.booking.vendor._id || obj.booking.vendor),
+                      name: obj.booking.vendor.name || "",
+                      code: obj.booking.vendor.code || "",
+                  }
+                : null,
+            driver: obj.booking.driver
+                ? {
+                      id: String(obj.booking.driver._id || obj.booking.driver),
+                      name: obj.booking.driver.name || "",
+                      phone: obj.booking.driver.phone || "",
+                      code: obj.booking.driver.code || "",
+                  }
+                : null,
+            vehicle: obj.booking.vehicle
+                ? {
+                      id: String(obj.booking.vehicle._id || obj.booking.vehicle),
+                      vehicleNumber: obj.booking.vehicle.vehicleNumber || "",
+                      code: obj.booking.vehicle.code || "",
+                  }
+                : null,
+        };
+    }
+    obj.customerApproved = Boolean(obj.customerApproved);
+    obj.nextFollowUp = obj.nextFollowUp || null;
+    obj.quotationAmount = obj.quotationAmount ?? null;
+    obj.paymentStatus = obj.paymentStatus || null;
+
+    if (obj.cancelledBy && typeof obj.cancelledBy === "object") {
+        obj.cancelledBy = {
+            id: String(obj.cancelledBy._id || obj.cancelledBy.id || ""),
+            name: obj.cancelledBy.name || "",
+            email: obj.cancelledBy.email || "",
+            designation: obj.cancelledBy.designation?.name || "",
+            department: obj.cancelledBy.department?.name || "",
+        };
+    } else if (obj.cancelledBy) {
+        obj.cancelledBy = { id: String(obj.cancelledBy), name: "", email: "", designation: "", department: "" };
+    } else {
+        obj.cancelledBy = null;
+    }
+
+    const snap = obj.cancelledBySnapshot || {};
+    obj.cancelledBySnapshot = {
+        userId: snap.userId ? String(snap.userId) : "",
+        name: snap.name || obj.cancelledBy?.name || "",
+        email: snap.email || obj.cancelledBy?.email || "",
+        designation: snap.designation || obj.cancelledBy?.designation || "",
+        department: snap.department || obj.cancelledBy?.department || "",
+    };
+    if (obj.cancelledAt) {
+        obj.cancelledAt = new Date(obj.cancelledAt).toISOString();
+    } else {
+        obj.cancelledAt = null;
+    }
+
+    return obj;
+};
+
+/** Repair legacy statuses */
+const normalizeLeadStatus = async (doc) => {
+    if (!doc) return doc;
+    if (doc.status === "CONVERTED") {
+        doc.status = "NEW";
+        await doc.save().catch(() => {});
+        return doc;
+    }
+    // Booking-confirmed legacy → Unassigned (awaiting fleet)
+    if (doc.status === "CONFIRMED") {
+        doc.status = "UNASSIGNED";
+        await doc.save().catch(() => {});
+    }
+    return doc;
+};
+
+const findLeadByCode = async (code) => {
+    const ref = String(code || "").trim();
+    if (!ref || !ref.startsWith("led_")) return null;
+    return Lead.findOne({ code: ref });
+};
+
+const resolveTripType = async (raw) => {
+    const ref = String(raw || "").trim();
+    if (!ref || !mongoose.Types.ObjectId.isValid(ref)) {
+        const err = new Error("Trip type is required");
+        err.status = 400;
+        throw err;
+    }
+    const tt = await TripType.findById(ref);
+    if (!tt) {
+        const err = new Error("Trip type not found");
+        err.status = 404;
+        throw err;
+    }
+    if (tt.status === "INACTIVE") {
+        const err = new Error("Selected trip type is inactive");
+        err.status = 400;
+        throw err;
+    }
+    return tt;
+};
+
+const parseLeadPayload = async (body, { partial = false, existing = null } = {}) => {
+    const out = {};
+
+    if (!partial || body.name != null) {
+        const name = String(body.name || "").trim();
+        if (!name) {
+            const err = new Error("Name is required");
+            err.status = 400;
+            throw err;
+        }
+        out.name = name;
+    }
+
+    if (!partial || body.phone != null) {
+        const phone = digitsOnly(body.phone, 10);
+        if (!phone || phone.length !== 10) {
+            const err = new Error("Phone number must be exactly 10 digits");
+            err.status = 400;
+            throw err;
+        }
+        out.phone = phone;
+    }
+
+    if (!partial || body.email != null) {
+        out.email = String(body.email || "").trim().toLowerCase();
+    }
+
+    let tripTypeDoc = null;
+    if (!partial || body.tripType != null) {
+        tripTypeDoc = await resolveTripType(body.tripType);
+        out.tripType = tripTypeDoc._id;
+    } else if (existing?.tripType) {
+        const ref =
+            typeof existing.tripType === "object"
+                ? existing.tripType._id || existing.tripType
+                : existing.tripType;
+        tripTypeDoc = await TripType.findById(ref);
+    }
+
+    if (!partial || body.pickupLocation != null) {
+        const pickupLocation = String(body.pickupLocation || "").trim();
+        if (!pickupLocation) {
+            const err = new Error("Pickup location is required");
+            err.status = 400;
+            throw err;
+        }
+        out.pickupLocation = pickupLocation;
+    }
+
+    if (!partial || body.dropLocation != null) {
+        const dropLocation = String(body.dropLocation || "").trim();
+        if (!dropLocation) {
+            const err = new Error("Drop location is required");
+            err.status = 400;
+            throw err;
+        }
+        out.dropLocation = dropLocation;
+    }
+
+    if (!partial || body.travelDate != null) {
+        const travelDate = parseTravelDate(body.travelDate);
+        if (!travelDate) {
+            const err = new Error("Valid travel date is required (YYYY-MM-DD)");
+            err.status = 400;
+            throw err;
+        }
+        out.travelDate = travelDate;
+    }
+
+    const needsEndDate = tripTypeDoc?.requiresEndDate === true;
+    const hasEndKey = Object.prototype.hasOwnProperty.call(body, "travelEndDate");
+    const endRaw = hasEndKey
+        ? body.travelEndDate == null || body.travelEndDate === ""
+            ? ""
+            : String(body.travelEndDate).trim()
+        : undefined;
+    const existingEnd = existing?.travelEndDate || null;
+
+    if (needsEndDate) {
+        const travelEndDate = parseTravelDate(
+            endRaw !== undefined ? endRaw : existingEnd
+        );
+        if (!travelEndDate) {
+            const err = new Error("End date is required for this trip type");
+            err.status = 400;
+            throw err;
+        }
+        const start = out.travelDate || existing?.travelDate || null;
+        if (start && travelEndDate < new Date(start)) {
+            const err = new Error("End date cannot be before travel / start date");
+            err.status = 400;
+            throw err;
+        }
+        out.travelEndDate = travelEndDate;
+    } else if (endRaw !== undefined) {
+        if (!endRaw) {
+            out.travelEndDate = null;
+        } else {
+            const travelEndDate = parseTravelDate(endRaw);
+            if (!travelEndDate) {
+                const err = new Error("Invalid end date");
+                err.status = 400;
+                throw err;
+            }
+            const start = out.travelDate || existing?.travelDate || null;
+            if (start && travelEndDate < new Date(start)) {
+                const err = new Error("End date cannot be before travel / start date");
+                err.status = 400;
+                throw err;
+            }
+            out.travelEndDate = travelEndDate;
+        }
+    } else if (!needsEndDate) {
+        // Create, or switch away from multi-day type without sending end date
+        if (!partial || out.tripType) {
+            out.travelEndDate = null;
+        }
+    }
+
+    if (!partial || body.travelTime != null) {
+        const travelTime = normalizeTravelTime(body.travelTime);
+        if (!travelTime) {
+            const err = new Error("Travel time must be 12-hour format e.g. 02:30 PM");
+            err.status = 400;
+            throw err;
+        }
+        out.travelTime = travelTime;
+    }
+
+    if (!partial || body.leadSource != null) {
+        const leadSource = String(body.leadSource || "").trim().toUpperCase();
+        if (!LEAD_SOURCES.includes(leadSource)) {
+            const err = new Error(
+                `Lead source must be one of: ${LEAD_SOURCES.join(", ")}`
+            );
+            err.status = 400;
+            throw err;
+        }
+        out.leadSource = leadSource;
+    }
+
+    if (!partial || body.remark != null) {
+        out.remark = String(body.remark || "").trim();
+    }
+
+    // Status changes go through dedicated changeLeadStatusEndpoint — never via update
+
+    return out;
+};
+
+const populateLead = async (doc) => {
+    if (!doc) return doc;
+    await normalizeLeadStatus(doc);
+    await doc.populate([
+        { path: "tripType", select: "name description status requiresEndDate" },
+        { path: "vehicleCategory", select: "name" },
+        { path: "assignedTo", select: "name email" },
+        { path: "acceptedQuotation", select: "uniqueId code status grandTotal revisionNumber" },
+        {
+            path: "booking",
+            select: "uniqueId code status totalAmount totalReceived paymentStatus paymentMode assignmentStatus vendor driver vehicle",
+            populate: [
+                { path: "vendor", select: "code uniqueId name phone" },
+                { path: "driver", select: "code uniqueId name phone" },
+                { path: "vehicle", select: "code uniqueId vehicleNumber" },
+            ],
+        },
+        { path: "convertedCustomer", select: "code uniqueId name customerType status" },
+        {
+            path: "cancelledBy",
+            select: "name email",
+            populate: [
+                { path: "designation", select: "name" },
+                { path: "department", select: "name" },
+            ],
+        },
+    ]);
+    return doc;
+};
+
+const formatDuplicateLead = (row) => ({
+    id: String(row._id),
+    code: row.code || "",
+    uniqueId: row.uniqueId || "",
+    name: row.name || "",
+    phone: row.phone || "",
+    email: row.email || "",
+    status: row.status || "",
+    travelDate: row.travelDate
+        ? new Date(row.travelDate).toISOString().slice(0, 10)
+        : "",
+    pickupLocation: row.pickupLocation || "",
+    dropLocation: row.dropLocation || "",
+    matchOn: row.matchOn || [],
+});
+
+/** Soft match — phone / email / exact name. Never blocks create. */
+const findDuplicateLeads = async ({ name, phone, email, excludeId } = {}) => {
+    const phoneDigits = digitsOnly(phone, 10);
+    const emailNorm = String(email || "")
+        .trim()
+        .toLowerCase();
+    const nameNorm = String(name || "").trim();
+
+    const clauses = [];
+    if (phoneDigits.length === 10) {
+        clauses.push({ key: "phone", filter: { phone: phoneDigits } });
+    }
+    if (emailNorm) {
+        clauses.push({ key: "email", filter: { email: emailNorm } });
+    }
+    if (nameNorm.length >= 2) {
+        clauses.push({
+            key: "name",
+            filter: { name: { $regex: `^${escapeRegex(nameNorm)}$`, $options: "i" } },
+        });
+    }
+    if (!clauses.length) return [];
+
+    const filter = { $or: clauses.map((c) => c.filter) };
+    if (excludeId && mongoose.Types.ObjectId.isValid(excludeId)) {
+        filter._id = { $ne: excludeId };
+    }
+
+    const rows = await Lead.find(filter)
+        .select("code uniqueId name phone email status travelDate pickupLocation dropLocation")
+        .sort({ createdAt: -1 })
+        .limit(12)
+        .lean();
+
+    return rows.map((row) => {
+        const matchOn = [];
+        if (phoneDigits.length === 10 && String(row.phone || "") === phoneDigits) {
+            matchOn.push("phone");
+        }
+        if (emailNorm && String(row.email || "").toLowerCase() === emailNorm) {
+            matchOn.push("email");
+        }
+        if (nameNorm && String(row.name || "").toLowerCase() === nameNorm.toLowerCase()) {
+            matchOn.push("name");
+        }
+        return formatDuplicateLead({ ...row, matchOn });
+    });
+};
+
+// GET /admin/leads/check-duplicates?name=&phone=&email=
+const checkLeadDuplicates = async (req, res, next) => {
+    try {
+        const matches = await findDuplicateLeads({
+            name: req.query.name,
+            phone: req.query.phone,
+            email: req.query.email,
+            excludeId: req.query.excludeId,
+        });
+        res.status(200).json({
+            success: true,
+            data: { matches, hasDuplicates: matches.length > 0 },
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// POST /admin/leads/create
+const createLead = async (req, res, next) => {
+    try {
+        const payload = await parseLeadPayload(req.body || {}, { partial: false });
+        const duplicates = await findDuplicateLeads({
+            name: payload.name,
+            phone: payload.phone,
+            email: payload.email,
+        });
+
+        let doc = null;
+        let lastErr = null;
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+            try {
+                const uniqueId = await allocateUniqueId("lead");
+                doc = await Lead.create({
+                    ...payload,
+                    uniqueId,
+                    status: "NEW",
+                    createdBy: req.user?._id || null,
+                });
+                lastErr = null;
+                break;
+            } catch (e) {
+                lastErr = e;
+                if (e?.code !== 11000) throw e;
+            }
+        }
+        if (!doc) {
+            return res.status(409).json({
+                success: false,
+                message:
+                    lastErr?.message ||
+                    "Lead ID already exists — ID series was out of sync. Please try again.",
+            });
+        }
+
+        await logLeadActivity({
+            leadId: doc._id,
+            type: "SYSTEM",
+            title: "Lead created",
+            message: duplicates.length
+                ? `Status: NEW · Similar lead(s) found: ${duplicates
+                      .map((d) => d.uniqueId || d.code)
+                      .join(", ")}`
+                : `Status: NEW`,
+            newStatus: "NEW",
+            userId: req.user?._id,
+            meta: duplicates.length ? { duplicates } : undefined,
+        });
+        await notifyAdmins("LEADS", {
+            title: "New lead",
+            message: `${doc.uniqueId || doc.code} — ${doc.name || "Customer"}${
+                duplicates.length ? " · possible duplicate" : ""
+            }`,
+            link: `/leads/${doc.code}`,
+            meta: { leadCode: doc.code, uniqueId: doc.uniqueId },
+            excludeUserId: req.user?._id,
+        });
+        await populateLead(doc);
+        res.status(201).json({
+            success: true,
+            data: toPublic(doc),
+            message: "Lead created",
+            warnings: duplicates.length ? { duplicates } : undefined,
+        });
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
+        if (error?.code === 11000) {
+            return res.status(409).json({
+                success: false,
+                message: "Lead ID already exists — please try again",
+            });
+        }
+        next(error);
+    }
+};
+
+// GET /admin/leads/list
+const getLeads = async (req, res, next) => {
+    try {
+        const {
+            search,
+            status,
+            leadSource,
+            tripType,
+            travelDateFrom,
+            travelDateTo,
+            travelDate,
+            createdFrom,
+            createdTo,
+            customerName,
+            mobile,
+            leadId,
+            bookingNumber,
+            quotationNumber,
+            vehicleType,
+            assignedTo,
+            paymentMode,
+            paymentStatus,
+            quotationStatus,
+            followUpStatus,
+            sort = "createdAt",
+            order = "desc",
+            page = 1,
+            limit = 10,
+        } = req.query;
+        const { pageNum, limitNum, skip } = parsePagination(page, limit);
+        const filter = {};
+
+        if (status) {
+            const st = String(status).toUpperCase();
+            if (!LEAD_STATUSES.includes(st)) {
+                return res.status(400).json({ success: false, message: "Invalid status" });
+            }
+            filter.status = st;
+        }
+
+        if (leadSource) {
+            const src = String(leadSource).toUpperCase();
+            if (!LEAD_SOURCES.includes(src)) {
+                return res.status(400).json({ success: false, message: "Invalid lead source" });
+            }
+            filter.leadSource = src;
+        }
+
+        if (tripType) {
+            if (!mongoose.Types.ObjectId.isValid(tripType)) {
+                return res.status(400).json({ success: false, message: "Invalid trip type" });
+            }
+            filter.tripType = tripType;
+        }
+
+        if (customerName) {
+            filter.name = { $regex: escapeRegex(String(customerName)), $options: "i" };
+        }
+        if (mobile) {
+            const dig = digitsOnly(mobile, 10);
+            filter.phone = { $regex: escapeRegex(dig || String(mobile)) };
+        }
+        if (leadId) {
+            const lid = String(leadId).trim();
+            filter.$or = [
+                ...(filter.$or || []),
+                { uniqueId: { $regex: escapeRegex(lid), $options: "i" } },
+                { code: { $regex: escapeRegex(lid), $options: "i" } },
+            ];
+        }
+        if (assignedTo && mongoose.Types.ObjectId.isValid(assignedTo)) {
+            filter.assignedTo = assignedTo;
+        }
+        if (paymentMode) {
+            filter["paymentConfig.paymentMode"] = String(paymentMode).toUpperCase();
+        }
+
+        if (travelDate) {
+            const d = parseTravelDate(travelDate);
+            if (!d) {
+                return res.status(400).json({ success: false, message: "Invalid travelDate" });
+            }
+            const next = new Date(d);
+            next.setUTCDate(next.getUTCDate() + 1);
+            filter.travelDate = { $gte: d, $lt: next };
+        } else {
+            const from = travelDateFrom ? parseTravelDate(travelDateFrom) : null;
+            const to = travelDateTo ? parseTravelDate(travelDateTo) : null;
+            if (travelDateFrom && !from) {
+                return res.status(400).json({ success: false, message: "Invalid travelDateFrom" });
+            }
+            if (travelDateTo && !to) {
+                return res.status(400).json({ success: false, message: "Invalid travelDateTo" });
+            }
+            if (from || to) {
+                filter.travelDate = {};
+                if (from) filter.travelDate.$gte = from;
+                if (to) {
+                    const end = new Date(to);
+                    end.setUTCDate(end.getUTCDate() + 1);
+                    filter.travelDate.$lt = end;
+                }
+            }
+        }
+
+        const cFrom = createdFrom ? parseTravelDate(createdFrom) : null;
+        const cTo = createdTo ? parseTravelDate(createdTo) : null;
+        if (createdFrom && !cFrom) {
+            return res.status(400).json({ success: false, message: "Invalid createdFrom" });
+        }
+        if (createdTo && !cTo) {
+            return res.status(400).json({ success: false, message: "Invalid createdTo" });
+        }
+        if (cFrom || cTo) {
+            filter.createdAt = {};
+            if (cFrom) filter.createdAt.$gte = cFrom;
+            if (cTo) {
+                const end = new Date(cTo);
+                end.setUTCDate(end.getUTCDate() + 1);
+                filter.createdAt.$lt = end;
+            }
+        }
+
+        if (bookingNumber) {
+            const bks = await Booking.find({
+                uniqueId: { $regex: escapeRegex(String(bookingNumber)), $options: "i" },
+            }).select("_id");
+            filter.booking = { $in: bks.map((b) => b._id) };
+        }
+        if (quotationNumber) {
+            const qs = await Quotation.find({
+                uniqueId: { $regex: escapeRegex(String(quotationNumber)), $options: "i" },
+                isDeleted: false,
+            }).select("lead");
+            filter._id = { $in: qs.map((q) => q.lead) };
+        }
+        if (quotationStatus) {
+            const qs = await Quotation.find({
+                status: String(quotationStatus).toUpperCase(),
+                isDeleted: false,
+            }).select("lead");
+            const ids = qs.map((q) => q.lead);
+            if (filter._id?.$in) {
+                const allow = new Set(filter._id.$in.map(String));
+                filter._id = { $in: ids.filter((id) => allow.has(String(id))) };
+            } else {
+                filter._id = { $in: ids };
+            }
+        }
+        if (followUpStatus) {
+            const fus = await LeadFollowUp.find({
+                status: String(followUpStatus).toUpperCase(),
+                isDeleted: false,
+            }).select("lead");
+            filter._id = { $in: fus.map((f) => f.lead) };
+        }
+        if (paymentStatus) {
+            const bks = await Booking.find({
+                paymentStatus: String(paymentStatus).toUpperCase(),
+            }).select("lead");
+            filter._id = { $in: bks.map((b) => b.lead) };
+        }
+        if (vehicleType) {
+            const rx = { $regex: escapeRegex(String(vehicleType)), $options: "i" };
+            filter.$or = [...(filter.$or || []), { "finalTrip.vehicleType": rx }];
+        }
+
+        if (search) {
+            const rx = { $regex: escapeRegex(String(search)), $options: "i" };
+            const digits = digitsOnly(search, 15);
+            const searchOr = [
+                { name: rx },
+                { email: rx },
+                { phone: digits ? { $regex: escapeRegex(digits) } : rx },
+                { pickupLocation: rx },
+                { dropLocation: rx },
+                { remark: rx },
+                { code: rx },
+                { uniqueId: rx },
+            ];
+            filter.$and = [...(filter.$and || []), { $or: searchOr }];
+        }
+
+        const sortField = ["createdAt", "travelDate", "name", "status"].includes(String(sort))
+            ? String(sort)
+            : "createdAt";
+        const sortDir = String(order).toLowerCase() === "asc" ? 1 : -1;
+
+        const [total, rows] = await Promise.all([
+            Lead.countDocuments(filter),
+            Lead.find(filter)
+                .populate("tripType", "name description status requiresEndDate")
+                .populate("vehicleCategory", "name")
+                .populate("assignedTo", "name email")
+                .populate("convertedCustomer", "code uniqueId name customerType status")
+                .populate(
+                    "booking",
+                    "uniqueId status paymentStatus paymentMode totalAmount totalReceived assignmentStatus"
+                )
+                .populate("acceptedQuotation", "uniqueId grandTotal status")
+                .skip(skip)
+                .limit(limitNum)
+                .sort({ [sortField]: sortDir }),
+        ]);
+
+        const leadIds = rows.map((r) => r._id);
+        const nextFollowUps = await LeadFollowUp.aggregate([
+            {
+                $match: {
+                    lead: { $in: leadIds },
+                    isDeleted: false,
+                    status: { $in: ["PENDING", "RESCHEDULED"] },
+                    followUpDate: { $gte: new Date(new Date().setHours(0, 0, 0, 0)) },
+                },
+            },
+            { $sort: { followUpDate: 1 } },
+            {
+                $group: {
+                    _id: "$lead",
+                    nextFollowUpDate: { $first: "$followUpDate" },
+                    nextFollowUpTime: { $first: "$followUpTime" },
+                },
+            },
+        ]);
+        const nextMap = Object.fromEntries(
+            nextFollowUps.map((n) => [String(n._id), n])
+        );
+
+        const latestQuotes = await Quotation.aggregate([
+            { $match: { lead: { $in: leadIds }, isDeleted: false } },
+            { $sort: { revisionNumber: -1 } },
+            {
+                $group: {
+                    _id: "$lead",
+                    grandTotal: { $first: "$grandTotal" },
+                    status: { $first: "$status" },
+                    uniqueId: { $first: "$uniqueId" },
+                },
+            },
+        ]);
+        const quoteMap = Object.fromEntries(latestQuotes.map((q) => [String(q._id), q]));
+
+        const data = rows.map((doc) => {
+            const pub = toPublic(doc);
+            const nf = nextMap[String(doc._id)];
+            const q = quoteMap[String(doc._id)];
+            pub.nextFollowUp = nf
+                ? {
+                      date: nf.nextFollowUpDate,
+                      time: nf.nextFollowUpTime || "",
+                  }
+                : null;
+            pub.quotationAmount = q?.grandTotal ?? doc.acceptedQuotation?.grandTotal ?? null;
+            pub.quotationStatus = q?.status || null;
+            pub.paymentStatus =
+                doc.booking?.paymentStatus ||
+                (doc.paymentConfig ? "UNPAID" : null);
+            pub.paymentMode =
+                doc.booking?.paymentMode || doc.paymentConfig?.paymentMode || null;
+            return pub;
+        });
+
+        res.status(200).json({
+            success: true,
+            data,
+            pagination: {
+                total,
+                page: pageNum,
+                pages: Math.ceil(total / limitNum) || 1,
+                limit: limitNum,
+            },
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// GET /admin/leads/details/:code
+const getLeadById = async (req, res, next) => {
+    try {
+        const doc = await findLeadByCode(req.params.code);
+        if (!doc) {
+            return res.status(404).json({ success: false, message: "Lead not found" });
+        }
+        await populateLead(doc);
+        res.status(200).json({ success: true, data: toPublic(doc) });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// PATCH /admin/leads/update/:code
+const updateLead = async (req, res, next) => {
+    try {
+        const doc = await findLeadByCode(req.params.code);
+        if (!doc) {
+            return res.status(404).json({ success: false, message: "Lead not found" });
+        }
+        const payload = await parseLeadPayload(req.body || {}, {
+            partial: true,
+            existing: doc,
+        });
+        Object.assign(doc, payload);
+        await doc.save();
+        await populateLead(doc);
+        res.status(200).json({ success: true, data: toPublic(doc), message: "Lead updated" });
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+// DELETE /admin/leads/:code
+const deleteLead = async (req, res, next) => {
+    try {
+        const doc = await findLeadByCode(req.params.code);
+        if (!doc) {
+            return res.status(404).json({ success: false, message: "Lead not found" });
+        }
+        await doc.deleteOne();
+        res.status(200).json({ success: true, message: "Lead deleted successfully" });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// PATCH /admin/leads/:code/status
+const changeLeadStatusEndpoint = async (req, res, next) => {
+    try {
+        const doc = await findLeadByCode(req.params.code);
+        if (!doc) {
+            return res.status(404).json({ success: false, message: "Lead not found" });
+        }
+
+        const status = String(req.body?.status || "").trim().toUpperCase();
+        const reason = String(req.body?.reason || "").trim();
+        const notes = String(req.body?.notes || "").trim();
+
+        if (!LEAD_STATUSES.includes(status)) {
+            return res.status(400).json({
+                success: false,
+                message: `Status must be one of: ${LEAD_STATUSES.join(", ")}`,
+            });
+        }
+        if (status === "UNASSIGNED" || status === "CONFIRMED") {
+            return res.status(400).json({
+                success: false,
+                message: "UNASSIGNED is only set via booking confirmation",
+            });
+        }
+        if (status === "ASSIGNED") {
+            return res.status(400).json({
+                success: false,
+                message: "ASSIGNED is only set via vendor/driver/vehicle assignment",
+            });
+        }
+        if (status === "TRIP_STARTED") {
+            return res.status(400).json({
+                success: false,
+                message: "TRIP_STARTED is only set via Start Trip (admin)",
+            });
+        }
+        if (status === "COMPLETED") {
+            return res.status(400).json({
+                success: false,
+                message: "COMPLETED is only set via Trip Complete after full payment",
+            });
+        }
+        if (status === "QUOTATION_SENT") {
+            return res.status(400).json({
+                success: false,
+                message: "QUOTATION_SENT is only set after a quotation is successfully sent",
+            });
+        }
+        if ((status === "LOST" || status === "CANCELLED") && !reason) {
+            return res.status(400).json({
+                success: false,
+                message: `${status} requires a reason`,
+            });
+        }
+
+        // Cancel booking is a privileged action — only leads.bookings_cancel (or super admin)
+        if (status === "CANCELLED") {
+            const { userHasPermission } = require("../utils/resolvePermissions");
+            const canCancel =
+                req.user?.isSuperAdmin === true ||
+                userHasPermission(req.user?.permissions, "leads.bookings_cancel");
+            if (!canCancel) {
+                return res.status(403).json({
+                    success: false,
+                    message: "You do not have permission to cancel bookings",
+                });
+            }
+        }
+
+        await changeLeadStatus(doc, status, {
+            userId: req.user?._id,
+            actor: req.user,
+            reason,
+            notes,
+        });
+
+        await notifyAdmins("LEADS", {
+            title: `Lead → ${status}`,
+            message: `${doc.uniqueId || doc.code} — ${doc.name || ""}${
+                reason ? ` · ${reason}` : ""
+            }`,
+            link: `/leads/${doc.code}`,
+            meta: { leadCode: doc.code, status },
+            excludeUserId: req.user?._id,
+        });
+
+        await populateLead(doc);
+        res.status(200).json({
+            success: true,
+            data: toPublic(doc),
+            message: `Lead status updated to ${status}`,
+            allowedTransitions: LEAD_STATUS_TRANSITIONS[doc.status] || [],
+        });
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+// GET /admin/leads/:code/activity
+const getLeadActivity = async (req, res, next) => {
+    try {
+        const doc = await findLeadByCode(req.params.code);
+        if (!doc) {
+            return res.status(404).json({ success: false, message: "Lead not found" });
+        }
+        const rows = await LeadActivityLog.find({ lead: doc._id })
+            .populate("createdBy", "name email")
+            .sort({ createdAt: -1 })
+            .limit(Math.min(parseInt(req.query.limit, 10) || 100, 500));
+
+        res.status(200).json({
+            success: true,
+            data: rows.map((r) => {
+                const o = r.toObject();
+                o.id = String(o._id);
+                if (o.createdBy && typeof o.createdBy === "object") {
+                    o.createdBy = {
+                        id: String(o.createdBy._id || ""),
+                        name: o.createdBy.name || "",
+                        email: o.createdBy.email || "",
+                    };
+                }
+                return o;
+            }),
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// GET /admin/leads/stats
+const getLeadStats = async (req, res, next) => {
+    try {
+        const byStatus = await Lead.aggregate([
+            { $group: { _id: "$status", count: { $sum: 1 } } },
+        ]);
+        const statusCounts = Object.fromEntries(LEAD_STATUSES.map((s) => [s, 0]));
+        let total = 0;
+        for (const row of byStatus) {
+            const key = row._id === "CONFIRMED" ? "UNASSIGNED" : row._id;
+            if (statusCounts[key] != null) statusCounts[key] += row.count;
+            total += row.count;
+        }
+
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        const todayEnd = new Date();
+        todayEnd.setHours(23, 59, 59, 999);
+
+        const [todayFollowUps, overdueFollowUps] = await Promise.all([
+            LeadFollowUp.countDocuments({
+                isDeleted: false,
+                status: { $in: ["PENDING", "RESCHEDULED", "MISSED"] },
+                followUpDate: { $gte: todayStart, $lte: todayEnd },
+            }),
+            LeadFollowUp.countDocuments({
+                isDeleted: false,
+                status: { $in: ["PENDING", "RESCHEDULED", "MISSED"] },
+                followUpDate: { $lt: todayStart },
+            }),
+        ]);
+
+        res.status(200).json({
+            success: true,
+            data: {
+                total,
+                ...statusCounts,
+                todayFollowUps,
+                overdueFollowUps,
+            },
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = {
+    createLead,
+    checkLeadDuplicates,
+    getLeads,
+    getLeadById,
+    updateLead,
+    deleteLead,
+    changeLeadStatusEndpoint,
+    getLeadActivity,
+    getLeadStats,
+    LEAD_SOURCES,
+    LEAD_STATUSES,
+};
