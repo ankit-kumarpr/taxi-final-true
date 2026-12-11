@@ -37,6 +37,8 @@ const findLeadByCode = async (code) => {
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
+const PRE_BOOKING_STATUSES = ["NEW", "FOLLOW_UP", "QUOTATION_SENT"];
+
 /** Attach assigned driver/vendor onto payment for accounts visibility */
 const resolvePaymentFleet = async (lead) => {
     const out = {
@@ -182,7 +184,7 @@ const approveCustomer = async (req, res, next) => {
     try {
         const lead = await findLeadByCode(req.params.code);
         if (!lead) return res.status(404).json({ success: false, message: "Lead not found" });
-        if (lead.status !== "QUOTATION_SENT" && lead.status !== "FOLLOW_UP") {
+        if (!PRE_BOOKING_STATUSES.includes(lead.status)) {
             return res.status(400).json({
                 success: false,
                 message: "Customer approval is available after quotation workflow",
@@ -761,10 +763,10 @@ const confirmBooking = async (req, res, next) => {
                 message: "Booking already confirmed for this lead",
             });
         }
-        if (lead.status !== "QUOTATION_SENT") {
+        if (!PRE_BOOKING_STATUSES.includes(lead.status)) {
             return res.status(400).json({
                 success: false,
-                message: "Lead must be QUOTATION_SENT before confirmation",
+                message: "Lead must be NEW / FOLLOW_UP / QUOTATION_SENT before confirmation",
             });
         }
         if (!lead.customerApproved || !lead.acceptedQuotation) {
@@ -787,7 +789,8 @@ const confirmBooking = async (req, res, next) => {
         }
 
         const summary = await getPaymentSummaryData(lead);
-        if (!summary.requiredAdvanceMet) {
+        const requireAdvance = process.env.REQUIRE_ADVANCE_ON_CONFIRM === "true";
+        if (requireAdvance && !summary.requiredAdvanceMet) {
             return res.status(400).json({
                 success: false,
                 message: "Required advance has not been received",
@@ -805,7 +808,7 @@ const confirmBooking = async (req, res, next) => {
 
         // Atomic claim — prevents duplicate booking on concurrent confirms
         const claimed = await Lead.findOneAndUpdate(
-            { _id: lead._id, booking: null, status: "QUOTATION_SENT" },
+            { _id: lead._id, booking: null, status: lead.status },
             { $set: { status: "UNASSIGNED" } },
             { returnDocument: "after" }
         );
@@ -818,7 +821,7 @@ const confirmBooking = async (req, res, next) => {
 
         const uniqueId = await allocateUniqueId("booking");
         const plan = lead.paymentConfig;
-        const prevStatus = "QUOTATION_SENT";
+        const prevStatus = lead.status;
         let booking;
 
         try {

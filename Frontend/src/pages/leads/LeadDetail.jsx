@@ -2261,10 +2261,11 @@ export default function LeadDetail() {
                       ? Number(splitShares.companyNow) || Number(payForm.amount) || 0
                       : Number(requiredAdvancePreview) || Number(payForm.amount) || 0
                   const advancePaid =
-                    Boolean(paymentSummary?.requiredAdvanceMet) ||
-                    (payConfig.paymentMode === 'BOTH'
-                      ? companyGot + 0.001 >= needNow && needNow > 0
-                      : totalGot + 0.001 >= needNow && needNow > 0)
+                    totalGot > 0 &&
+                    (Boolean(paymentSummary?.requiredAdvanceMet) ||
+                      (payConfig.paymentMode === 'BOTH'
+                        ? companyGot + 0.001 >= needNow && needNow > 0
+                        : totalGot + 0.001 >= needNow && needNow > 0))
                   return (
                     <>
                       {advancePaid ? (
@@ -2504,16 +2505,7 @@ export default function LeadDetail() {
                     type="button"
                     className="btn btn-primary"
                     disabled={payBusy || tripSaving || !(bookingAmount > 0)}
-                    onClick={() => {
-                      if (
-                        payForm.paymentMethod === 'RAZORPAY' &&
-                        !(Number(paymentSummary?.totalReceived) > 0)
-                      ) {
-                        addToast('Pehle Razorpay se payment complete karo', 'warning')
-                        return
-                      }
-                      setConfirmBookingOpen(true)
-                    }}
+                    onClick={() => setConfirmBookingOpen(true)}
                   >
                     Confirm booking
                   </button>
@@ -3141,7 +3133,11 @@ export default function LeadDetail() {
       <ConfirmationDialog
         open={confirmBookingOpen}
         title="Confirm booking?"
-        message={`Final amount ${formatCurrency(bookingAmount)}. Advance/received now: ${formatCurrency(Number(payForm.amount) || 0)}. Lead will move to Unassigned and confirmation email will be sent.`}
+        message={`Final amount ${formatCurrency(bookingAmount)}. Advance/received now: ${formatCurrency(
+          payForm.paymentMethod === 'RAZORPAY'
+            ? Number(paymentSummary?.totalReceived) || 0
+            : Number(payForm.amount) || 0
+        )}. Lead will move to Unassigned and confirmation email will be sent.`}
         confirmLabel="Confirm booking"
         onConfirm={async () => {
           setPayBusy(true)
@@ -3157,16 +3153,7 @@ export default function LeadDetail() {
             await configurePayment(code, payConfig)
             const amt = Number(payForm.amount) || 0
             const alreadyPaid = Number(paymentSummary?.totalReceived) || 0
-            if (payForm.paymentMethod === 'RAZORPAY') {
-              if (!(alreadyPaid > 0) && amt > 0) {
-                const json = await payWithRazorpay(code, {
-                  amount: amt,
-                  paidTo: payConfig.paymentMode === 'DRIVER' ? 'DRIVER' : 'COMPANY',
-                  paymentConfig: payConfig,
-                })
-                setPaymentSummary(json.data?.summary || null)
-              }
-            } else if (amt > 0 && !(alreadyPaid >= amt)) {
+            if (payForm.paymentMethod !== 'RAZORPAY' && amt > 0 && !(alreadyPaid >= amt)) {
               await recordPayment(
                 code,
                 buildPaymentRecordFormData({
