@@ -1702,7 +1702,8 @@ const completeTrip = async (req, res, next) => {
         const summary = await getPaymentSummaryData(lead);
         await syncBookingPayments(lead, summary);
 
-        if (!summary.fullyPaid) {
+        const requireFullPayment = process.env.REQUIRE_FULL_PAYMENT_ON_COMPLETE === "true";
+        if (requireFullPayment && !summary.fullyPaid) {
             return res.status(400).json({
                 success: false,
                 message: `Collect remaining payment (${summary.totalPending}) before completing the trip`,
@@ -1725,7 +1726,7 @@ const completeTrip = async (req, res, next) => {
         booking.status = "COMPLETED";
         booking.tripCompletedAt = new Date();
         booking.tripCompletedBy = req.user?._id || null;
-        booking.paymentStatus = "PAID";
+        booking.paymentStatus = summary.fullyPaid ? "PAID" : summary.paymentStatus;
         booking.totalReceived = summary.totalReceived;
         booking.companyReceived = summary.companyReceived;
         booking.driverReceived = summary.driverReceived;

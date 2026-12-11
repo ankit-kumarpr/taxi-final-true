@@ -1971,9 +1971,7 @@ export default function LeadDetail() {
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      disabled={
-                        tripBusy || (Number(bookingInfo?.paymentSummary?.totalPending) || 0) > 0.001
-                      }
+                      disabled={tripBusy}
                       onClick={async () => {
                         setTripBusy(true)
                         try {
