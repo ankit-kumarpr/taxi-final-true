@@ -134,6 +134,8 @@ const FU_SCOPES = [
 
 const PAYMENT_METHODS = ['RAZORPAY', 'UPI', 'BANK_TRANSFER', 'CASH', 'CARD', 'OTHER']
 const MANUAL_STATUSES = new Set(['NEW', 'FOLLOW_UP', 'LOST', 'CANCELLED'])
+/** Synthetic vendor option for single / unassigned drivers & vehicles */
+const OTHER_VENDOR = '__other__'
 
 function Tile({ label, value, children }) {
   return (
@@ -534,7 +536,7 @@ export default function LeadDetail() {
             if (b) {
               setAssignForm((f) => ({
                 ...f,
-                vendor: b.vendor?.code || b.vendor?.id || f.vendor,
+                vendor: b.vendor?.code || b.vendor?.id || (b.driver || b.vehicle ? OTHER_VENDOR : f.vendor),
                 driver: b.driver?.code || b.driver?.id || f.driver,
                 vehicle: b.vehicle?.code || b.vehicle?.id || f.vehicle,
               }))
@@ -575,6 +577,39 @@ export default function LeadDetail() {
   }, [quotations, lead])
 
   const bookingAmount = Number(acceptedQuote?.grandTotal ?? lead?.acceptedQuotation?.grandTotal ?? 0)
+
+  /** Vendor selected → that vendor's drivers/vehicles. Other → unassigned (single) only. Free first. */
+  const filteredFleetDrivers = useMemo(() => {
+    const rows = fleetOptions.drivers || []
+    let list = []
+    if (!assignForm.vendor) list = []
+    else if (assignForm.vendor === OTHER_VENDOR) {
+      list = rows.filter((d) => !d.vendor?.code)
+    } else {
+      list = rows.filter((d) => d.vendor?.code === assignForm.vendor)
+    }
+    return [...list].sort((a, b) => {
+      const aBusy = a.availability === 'BUSY' ? 1 : 0
+      const bBusy = b.availability === 'BUSY' ? 1 : 0
+      return aBusy - bBusy
+    })
+  }, [fleetOptions.drivers, assignForm.vendor])
+
+  const filteredFleetVehicles = useMemo(() => {
+    const rows = fleetOptions.vehicles || []
+    let list = []
+    if (!assignForm.vendor) list = []
+    else if (assignForm.vendor === OTHER_VENDOR) {
+      list = rows.filter((v) => !v.vendor?.code)
+    } else {
+      list = rows.filter((v) => v.vendor?.code === assignForm.vendor)
+    }
+    return [...list].sort((a, b) => {
+      const aBusy = a.availability === 'BUSY' ? 1 : 0
+      const bBusy = b.availability === 'BUSY' ? 1 : 0
+      return aBusy - bBusy
+    })
+  }, [fleetOptions.vehicles, assignForm.vendor])
 
   const splitShares = useMemo(() => {
     if (!(bookingAmount > 0) || payConfig.paymentMode !== 'BOTH') {
@@ -1605,7 +1640,11 @@ export default function LeadDetail() {
                             (bookingInfo.booking.totalReceived || 0)
                         ),
                       ],
-                      ['Vendor', bookingInfo.booking.vendor?.name || '—'],
+                      [
+                        'Vendor',
+                        bookingInfo.booking.vendor?.name ||
+                          (bookingInfo.booking.assignmentStatus === 'ASSIGNED' ? 'Other' : '—'),
+                      ],
                       [
                         'Driver',
                         bookingInfo.booking.driver?.name
@@ -1662,13 +1701,26 @@ export default function LeadDetail() {
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <FormField label="Vendor" required className="!mb-0">
+                    <FormField
+                      label="Vendor"
+                      required
+                      className="!mb-0"
+                      helper="Other = single drivers / vehicles not under any vendor"
+                    >
                       <select
                         className="form-input !py-1.5 text-[12px]"
                         value={assignForm.vendor}
-                        onChange={(e) => setAssignForm((f) => ({ ...f, vendor: e.target.value }))}
+                        onChange={(e) =>
+                          setAssignForm((f) => ({
+                            ...f,
+                            vendor: e.target.value,
+                            driver: '',
+                            vehicle: '',
+                          }))
+                        }
                       >
                         <option value="">Select vendor</option>
+                        <option value={OTHER_VENDOR}>Other</option>
                         {fleetOptions.vendors.map((v) => (
                           <option key={v.code || v.id} value={v.code || v.id}>
                             {v.name}
@@ -1676,34 +1728,74 @@ export default function LeadDetail() {
                         ))}
                       </select>
                     </FormField>
-                    <FormField label="Driver" required className="!mb-0">
+                    <FormField
+                      label="Driver"
+                      required
+                      className="!mb-0"
+                      helper={
+                        !assignForm.vendor
+                          ? 'Pehle vendor choose karo'
+                          : assignForm.vendor === OTHER_VENDOR
+                            ? 'Single / unassigned drivers'
+                            : 'Selected vendor ke drivers'
+                      }
+                    >
                       <select
                         className="form-input !py-1.5 text-[12px]"
                         value={assignForm.driver}
                         onChange={(e) => setAssignForm((f) => ({ ...f, driver: e.target.value }))}
+                        disabled={!assignForm.vendor}
                       >
                         <option value="">Select driver</option>
-                        {fleetOptions.drivers.map((d) => (
+                        {filteredFleetDrivers.map((d) => (
                           <option key={d.code || d.id} value={d.code || d.id}>
                             {d.name}
                             {d.phone ? ` · ${d.phone}` : ''}
+                            {d.availability === 'BUSY' ? ' · Busy' : ''}
                           </option>
                         ))}
                       </select>
+                      {assignForm.vendor && !filteredFleetDrivers.length ? (
+                        <p className="text-[10px] text-text-secondary mt-1">
+                          {assignForm.vendor === OTHER_VENDOR
+                            ? 'Other mein koi single driver nahi hai'
+                            : 'Is vendor ke under koi driver nahi hai'}
+                        </p>
+                      ) : null}
                     </FormField>
-                    <FormField label="Vehicle" required className="!mb-0">
+                    <FormField
+                      label="Vehicle"
+                      required
+                      className="!mb-0"
+                      helper={
+                        !assignForm.vendor
+                          ? 'Pehle vendor choose karo'
+                          : assignForm.vendor === OTHER_VENDOR
+                            ? 'Unassigned vehicles'
+                            : 'Selected vendor ke vehicles'
+                      }
+                    >
                       <select
                         className="form-input !py-1.5 text-[12px]"
                         value={assignForm.vehicle}
                         onChange={(e) => setAssignForm((f) => ({ ...f, vehicle: e.target.value }))}
+                        disabled={!assignForm.vendor}
                       >
                         <option value="">Select vehicle</option>
-                        {fleetOptions.vehicles.map((veh) => (
+                        {filteredFleetVehicles.map((veh) => (
                           <option key={veh.code || veh.id} value={veh.code || veh.id}>
                             {veh.vehicleNumber}
+                            {veh.availability === 'BUSY' ? ' · Busy' : ''}
                           </option>
                         ))}
                       </select>
+                      {assignForm.vendor && !filteredFleetVehicles.length ? (
+                        <p className="text-[10px] text-text-secondary mt-1">
+                          {assignForm.vendor === OTHER_VENDOR
+                            ? 'Other mein koi unassigned vehicle nahi hai'
+                            : 'Is vendor ke under koi vehicle nahi hai'}
+                        </p>
+                      ) : null}
                     </FormField>
                   </div>
                   {lead.status === 'TRIP_STARTED' ? (
@@ -1776,7 +1868,8 @@ export default function LeadDetail() {
                         setAssignBusy(true)
                         try {
                           const json = await assignFleet(code, {
-                            vendor: assignForm.vendor,
+                            vendor:
+                              assignForm.vendor === OTHER_VENDOR ? 'other' : assignForm.vendor,
                             driver: assignForm.driver,
                             vehicle: assignForm.vehicle,
                             changeReason:
@@ -1805,6 +1898,18 @@ export default function LeadDetail() {
                             booking: json.data?.booking || prev?.booking,
                           }))
                           setAssignForm((f) => ({ ...f, changeReason: '' }))
+                          // Refresh availability labels (Busy / Free)
+                          Promise.all([
+                            listVendors({ limit: 200, status: 'ACTIVE' }).catch(() => ({ data: [] })),
+                            listDrivers({ limit: 200, status: 'ACTIVE' }).catch(() => ({ data: [] })),
+                            listVehicles({ limit: 200, status: 'ACTIVE' }).catch(() => ({ data: [] })),
+                          ]).then(([v, d, veh]) => {
+                            setFleetOptions({
+                              vendors: v.data || v.rows || [],
+                              drivers: d.data || d.rows || [],
+                              vehicles: veh.data || veh.rows || [],
+                            })
+                          })
                           // Auto-open WA / SMS share links
                           if (n?.whatsapp?.shareUrl) {
                             window.open(n.whatsapp.shareUrl, '_blank', 'noopener,noreferrer')

@@ -70,6 +70,12 @@ const driverSchema = new mongoose.Schema(
             enum: ["ACTIVE", "INACTIVE"],
             default: "ACTIVE",
         },
+        /** FREE = available for new trips; BUSY = currently assigned on an active booking */
+        availability: {
+            type: String,
+            enum: ["FREE", "BUSY"],
+            default: "FREE",
+        },
         /** Set when this driver is converted into a vendor account */
         convertedVendor: {
             type: mongoose.Schema.Types.ObjectId,
@@ -95,6 +101,7 @@ driverSchema.index({ name: 1 });
 driverSchema.index({ phone: 1 });
 driverSchema.index({ vendor: 1 });
 driverSchema.index({ verificationStatus: 1, status: 1 });
+driverSchema.index({ availability: 1, status: 1 });
 driverSchema.index({ "address.city": 1 });
 
 driverSchema.pre("validate", function () {
@@ -103,3 +110,4 @@ driverSchema.pre("validate", function () {
 
 module.exports = mongoose.model("Driver", driverSchema);
 module.exports.makeDriverCode = makeDriverCode;
+module.exports.DRIVER_AVAILABILITY = ["FREE", "BUSY"];

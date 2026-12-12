@@ -13,6 +13,7 @@ const {
 const { allocateUniqueId } = require("../utils/idSeries");
 const { changeLeadStatus, logLeadActivity } = require("../utils/leadWorkflow");
 const { notifyAdmins } = require("../services/notification.service");
+const { releaseFleetIfIdle } = require("../utils/fleetAvailability");
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -997,6 +998,20 @@ const changeLeadStatusEndpoint = async (req, res, next) => {
             reason,
             notes,
         });
+
+        // Cancel / lost → close booking and free assigned driver & vehicle
+        if ((status === "CANCELLED" || status === "LOST") && doc.booking) {
+            const booking = await Booking.findById(doc.booking);
+            if (booking && booking.status !== "COMPLETED" && booking.status !== "CANCELLED") {
+                const prevDriver = booking.driver;
+                const prevVehicle = booking.vehicle;
+                booking.status = "CANCELLED";
+                await booking.save();
+                if (prevDriver || prevVehicle) {
+                    await releaseFleetIfIdle(prevDriver, prevVehicle, booking._id);
+                }
+            }
+        }
 
         await notifyAdmins("LEADS", {
             title: `Lead → ${status}`,

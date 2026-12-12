@@ -95,6 +95,12 @@ const vehicleSchema = new mongoose.Schema(
             enum: ["ACTIVE", "INACTIVE"],
             default: "ACTIVE",
         },
+        /** FREE = available for new trips; BUSY = currently assigned on an active booking */
+        availability: {
+            type: String,
+            enum: ["FREE", "BUSY"],
+            default: "FREE",
+        },
         createdBy: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",
@@ -107,6 +113,7 @@ const vehicleSchema = new mongoose.Schema(
 vehicleSchema.index({ makerModel: 1 });
 vehicleSchema.index({ category: 1 });
 vehicleSchema.index({ status: 1 });
+vehicleSchema.index({ availability: 1, status: 1 });
 vehicleSchema.index({ ownerName: 1 });
 vehicleSchema.index({ vendor: 1 });
 vehicleSchema.index({ driver: 1 });
@@ -122,3 +129,4 @@ vehicleSchema.pre("validate", function () {
 
 module.exports = mongoose.model("Vehicle", vehicleSchema);
 module.exports.makeVehicleCode = makeVehicleCode;
+module.exports.VEHICLE_AVAILABILITY = ["FREE", "BUSY"];

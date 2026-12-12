@@ -28,6 +28,10 @@ const {
 } = require("../utils/bookingMessages");
 const { postFromPayment } = require("../services/ledger.service");
 const { notifyAdmins } = require("../services/notification.service");
+const {
+    syncFleetAvailabilityOnAssign,
+    releaseFleetIfIdle,
+} = require("../utils/fleetAvailability");
 
 const findLeadByCode = async (code) => {
     const ref = String(code || "").trim();
@@ -1013,11 +1017,13 @@ const assignFleet = async (req, res, next) => {
             });
         }
 
-        const vendor = await resolveByCodeOrId(
-            Vendor,
-            req.body?.vendorCode || req.body?.vendor,
-            "Vendor"
+        const vendorRaw = String(req.body?.vendorCode || req.body?.vendor || "").trim();
+        const isOtherVendor = ["", "other", "__other__", "none", "unassigned"].includes(
+            vendorRaw.toLowerCase()
         );
+        const vendor = isOtherVendor
+            ? null
+            : await resolveByCodeOrId(Vendor, vendorRaw, "Vendor");
         const driver = await resolveByCodeOrId(
             Driver,
             req.body?.driverCode || req.body?.driver,
@@ -1043,6 +1049,41 @@ const assignFleet = async (req, res, next) => {
             });
         }
 
+        const driverVendorId = driver.vendor ? String(driver.vendor._id || driver.vendor) : "";
+        const vehicleVendorId = vehicle.vendor
+            ? String(vehicle.vendor._id || vehicle.vendor)
+            : "";
+        if (isOtherVendor) {
+            if (driverVendorId) {
+                return res.status(400).json({
+                    success: false,
+                    message:
+                        "Selected driver belongs to a vendor — pick that vendor, or choose a single (unassigned) driver under Other",
+                });
+            }
+            if (vehicleVendorId) {
+                return res.status(400).json({
+                    success: false,
+                    message:
+                        "Selected vehicle belongs to a vendor — pick that vendor, or choose an unassigned vehicle under Other",
+                });
+            }
+        } else {
+            const selectedVendorId = String(vendor._id);
+            if (!driverVendorId || driverVendorId !== selectedVendorId) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Driver must belong to the selected vendor",
+                });
+            }
+            if (!vehicleVendorId || vehicleVendorId !== selectedVendorId) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Vehicle must belong to the selected vendor",
+                });
+            }
+        }
+
         const booking = await Booking.findById(lead.booking);
         if (!booking) {
             return res.status(404).json({ success: false, message: "Booking not found" });
@@ -1055,7 +1096,7 @@ const assignFleet = async (req, res, next) => {
             vehicleType: booking.vehicleType || "",
         };
 
-        booking.vendor = vendor._id;
+        booking.vendor = vendor?._id || null;
         booking.driver = driver._id;
         booking.vehicle = vehicle._id;
         if (assignedVehicleType) booking.vehicleType = assignedVehicleType;
@@ -1068,6 +1109,14 @@ const assignFleet = async (req, res, next) => {
             booking.fleetChangedBy = req.user?._id || null;
         }
         await booking.save();
+
+        await syncFleetAvailabilityOnAssign({
+            bookingId: booking._id,
+            previousDriverId: previousFleet.driver,
+            previousVehicleId: previousFleet.vehicle,
+            nextDriverId: driver._id,
+            nextVehicleId: vehicle._id,
+        });
 
         const prevStatus = lead.status;
         // Keep TRIP_STARTED; only move Unassigned/Confirmed → Assigned
@@ -1086,7 +1135,7 @@ const assignFleet = async (req, res, next) => {
                 newStatus: "ASSIGNED",
                 reason: "Fleet assigned",
                 meta: {
-                    vendorId: vendor._id,
+                    vendorId: vendor?._id || null,
                     driverId: driver._id,
                     vehicleId: vehicle._id,
                 },
@@ -1106,7 +1155,9 @@ const assignFleet = async (req, res, next) => {
                 afterTripStart: tripAlreadyStarted,
                 changeReason: tripAlreadyStarted ? changeReason : undefined,
                 previousFleet,
-                vendor: { id: vendor._id, name: vendor.name, code: vendor.code },
+                vendor: vendor
+                    ? { id: vendor._id, name: vendor.name, code: vendor.code }
+                    : { id: null, name: "Other", code: "other" },
                 driver: {
                     id: driver._id,
                     name: driver.name,
@@ -1139,7 +1190,7 @@ const assignFleet = async (req, res, next) => {
             vehicleNumber: vehicle.vehicleNumber,
             vehicleType:
                 assignedVehicleType || booking.vehicleType || "",
-            vendorName: vendor.name,
+            vendorName: vendor?.name || "",
         });
 
         // Auto-notify by default (opt-out only if client sends false)
@@ -1734,6 +1785,8 @@ const completeTrip = async (req, res, next) => {
         booking.companyReceived = summary.companyReceived;
         booking.driverReceived = summary.driverReceived;
         await booking.save();
+
+        await releaseFleetIfIdle(booking.driver, booking.vehicle, booking._id);
 
         const prev = lead.status;
         lead.status = "COMPLETED";
