@@ -55,6 +55,7 @@ const toPublic = (doc) => {
         obj.convertedVendor = null;
     }
     obj.becameVendor = Boolean(obj.convertedVendor?.code || obj.convertedVendor);
+    obj.availability = obj.availability === "BUSY" ? "BUSY" : "FREE";
     if (obj.convertedAt) {
         obj.convertedAt = new Date(obj.convertedAt).toISOString();
     } else {
@@ -270,7 +271,7 @@ const applyPayload = (doc, body, core, { vendorDoc = null, setVendor = false } =
 };
 
 const buildFilter = async (query) => {
-    const { search, status, verificationStatus, city, vendor, becameVendor } = query;
+    const { search, status, verificationStatus, city, vendor, becameVendor, availability } = query;
     const filter = {};
 
     if (status) {
@@ -280,6 +281,20 @@ const buildFilter = async (query) => {
             throw err;
         }
         filter.status = status;
+    }
+    if (availability) {
+        const av = String(availability).toUpperCase();
+        if (!["FREE", "BUSY"].includes(av)) {
+            const err = new Error("Invalid availability. Use FREE or BUSY");
+            err.status = 400;
+            throw err;
+        }
+        // Older docs may not have the field — treat missing as FREE
+        if (av === "BUSY") {
+            filter.availability = "BUSY";
+        } else {
+            filter.availability = { $ne: "BUSY" };
+        }
     }
     if (verificationStatus) {
         if (!["UNVERIFIED", "VERIFIED", "REJECTED"].includes(verificationStatus)) {

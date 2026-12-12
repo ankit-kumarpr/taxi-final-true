@@ -299,6 +299,7 @@ export default function LeadDetail() {
     vendor: '',
     driver: '',
     vehicle: '',
+    availabilityFilter: 'All',
     changeReason: '',
     notifyEmail: true,
     notifyWhatsApp: true,
@@ -588,12 +589,17 @@ export default function LeadDetail() {
     } else {
       list = rows.filter((d) => d.vendor?.code === assignForm.vendor)
     }
+    if (assignForm.availabilityFilter === 'BUSY') {
+      list = list.filter((d) => d.availability === 'BUSY')
+    } else if (assignForm.availabilityFilter === 'FREE') {
+      list = list.filter((d) => d.availability !== 'BUSY')
+    }
     return [...list].sort((a, b) => {
       const aBusy = a.availability === 'BUSY' ? 1 : 0
       const bBusy = b.availability === 'BUSY' ? 1 : 0
       return aBusy - bBusy
     })
-  }, [fleetOptions.drivers, assignForm.vendor])
+  }, [fleetOptions.drivers, assignForm.vendor, assignForm.availabilityFilter])
 
   const filteredFleetVehicles = useMemo(() => {
     const rows = fleetOptions.vehicles || []
@@ -604,12 +610,17 @@ export default function LeadDetail() {
     } else {
       list = rows.filter((v) => v.vendor?.code === assignForm.vendor)
     }
+    if (assignForm.availabilityFilter === 'BUSY') {
+      list = list.filter((v) => v.availability === 'BUSY')
+    } else if (assignForm.availabilityFilter === 'FREE') {
+      list = list.filter((v) => v.availability !== 'BUSY')
+    }
     return [...list].sort((a, b) => {
       const aBusy = a.availability === 'BUSY' ? 1 : 0
       const bBusy = b.availability === 'BUSY' ? 1 : 0
       return aBusy - bBusy
     })
-  }, [fleetOptions.vehicles, assignForm.vendor])
+  }, [fleetOptions.vehicles, assignForm.vendor, assignForm.availabilityFilter])
 
   const splitShares = useMemo(() => {
     if (!(bookingAmount > 0) || payConfig.paymentMode !== 'BOTH') {
@@ -1700,7 +1711,7 @@ export default function LeadDetail() {
                         : 'Change anytime before trip start · Email / WA / SMS auto'}
                     </span>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                     <FormField
                       label="Vendor"
                       required
@@ -1726,6 +1737,24 @@ export default function LeadDetail() {
                             {v.name}
                           </option>
                         ))}
+                      </select>
+                    </FormField>
+                    <FormField label="Availability" className="!mb-0">
+                      <select
+                        className="form-input !py-1.5 text-[12px]"
+                        value={assignForm.availabilityFilter}
+                        onChange={(e) =>
+                          setAssignForm((f) => ({
+                            ...f,
+                            availabilityFilter: e.target.value,
+                            driver: '',
+                            vehicle: '',
+                          }))
+                        }
+                      >
+                        <option value="All">All</option>
+                        <option value="FREE">Free only</option>
+                        <option value="BUSY">Busy only</option>
                       </select>
                     </FormField>
                     <FormField

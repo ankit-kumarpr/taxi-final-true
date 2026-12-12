@@ -100,6 +100,7 @@ const toPublic = (doc) => {
     } else {
         obj.driver = null;
     }
+    obj.availability = obj.availability === "BUSY" ? "BUSY" : "FREE";
     if (Array.isArray(obj.images)) {
         obj.images = obj.images.map((d) => {
             const item = { ...d };
@@ -351,7 +352,8 @@ const createVehicle = async (req, res, next) => {
 // GET /admin/vehicles/list
 const getVehicles = async (req, res, next) => {
     try {
-        const { search, status, category, vendor, driver, page = 1, limit = 10 } = req.query;
+        const { search, status, category, vendor, driver, availability, page = 1, limit = 10 } =
+            req.query;
         const { pageNum, limitNum, skip } = parsePagination(page, limit);
         const filter = {};
 
@@ -360,6 +362,20 @@ const getVehicles = async (req, res, next) => {
                 return res.status(400).json({ success: false, message: "Invalid status" });
             }
             filter.status = status;
+        }
+        if (availability) {
+            const av = String(availability).toUpperCase();
+            if (!["FREE", "BUSY"].includes(av)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid availability. Use FREE or BUSY",
+                });
+            }
+            if (av === "BUSY") {
+                filter.availability = "BUSY";
+            } else {
+                filter.availability = { $ne: "BUSY" };
+            }
         }
         if (category && mongoose.Types.ObjectId.isValid(category)) {
             filter.category = category;

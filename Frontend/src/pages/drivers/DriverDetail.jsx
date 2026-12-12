@@ -168,6 +168,7 @@ export default function DriverDetail() {
               ) : null}
               <div className="mt-1.5 flex flex-wrap gap-2">
                 <StatusBadge status={driver.verificationStatus || 'UNVERIFIED'} />
+                <StatusBadge status={driver.availability === 'BUSY' ? 'BUSY' : 'FREE'} />
                 <StatusBadge status={driver.status || 'ACTIVE'} />
                 {becameVendor ? (
                   <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/15">

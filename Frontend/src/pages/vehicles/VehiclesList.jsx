@@ -22,6 +22,12 @@ const STATUS_OPTIONS = [
   { value: 'INACTIVE', label: 'Inactive' },
 ]
 
+const AVAILABILITY_OPTIONS = [
+  { value: 'All', label: 'All availability' },
+  { value: 'FREE', label: 'Free' },
+  { value: 'BUSY', label: 'Busy' },
+]
+
 export default function VehiclesList() {
   const { can } = useAuth()
   const { addToast } = useToast()
@@ -39,7 +45,7 @@ export default function VehiclesList() {
     hasActiveFilters,
   } = useListQuery({
     defaultLimit: 10,
-    filterKeys: ['status', 'category'],
+    filterKeys: ['status', 'availability', 'category'],
   })
 
   const [rows, setRows] = useState([])
@@ -60,6 +66,7 @@ export default function VehiclesList() {
       const params = { page, limit }
       if (search) params.search = search
       if (filters.status) params.status = filters.status
+      if (filters.availability) params.availability = filters.availability
       if (filters.category) params.category = filters.category
 
       const json = await listVehicles(params)
@@ -77,7 +84,7 @@ export default function VehiclesList() {
     } finally {
       setLoading(false)
     }
-  }, [page, search, limit, filters.status, filters.category, setPage, addToast])
+  }, [page, search, limit, filters.status, filters.availability, filters.category, setPage, addToast])
 
   useEffect(() => {
     load()
@@ -113,6 +120,11 @@ export default function VehiclesList() {
           value={filters.status || 'All'}
           onChange={(v) => setFilter('status', v === 'All' ? '' : v)}
           options={STATUS_OPTIONS}
+        />
+        <FilterDropdown
+          value={filters.availability || 'All'}
+          onChange={(v) => setFilter('availability', v === 'All' ? '' : v)}
+          options={AVAILABILITY_OPTIONS}
         />
         <FilterDropdown
           value={filters.category || 'All'}
@@ -154,6 +166,7 @@ export default function VehiclesList() {
                   <th className="px-4 py-3 font-medium">Vendor</th>
                   <th className="px-4 py-3 font-medium">Driver</th>
                   <th className="px-4 py-3 font-medium">Fuel</th>
+                  <th className="px-4 py-3 font-medium">Availability</th>
                   <th className="px-4 py-3 font-medium">Status</th>
                   <th className="px-4 py-3 font-medium w-12" />
                 </tr>
@@ -178,6 +191,9 @@ export default function VehiclesList() {
                     <td className="px-4 py-3 text-[12px]">{r.vendor?.name || '—'}</td>
                     <td className="px-4 py-3 text-[12px]">{r.driver?.name || '—'}</td>
                     <td className="px-4 py-3 text-[12px] text-text-secondary">{r.fuelType || '—'}</td>
+                    <td className="px-4 py-3">
+                      <StatusBadge status={r.availability === 'BUSY' ? 'BUSY' : 'FREE'} />
+                    </td>
                     <td className="px-4 py-3">
                       {can('vehicles.status') ? (
                         <StatusToggle

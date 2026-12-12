@@ -31,6 +31,8 @@ const STYLES = {
 
   // Drivers / vehicles
   available: 'bg-success-bg text-success ring-success/25',
+  free: 'bg-success-bg text-success ring-success/25',
+  busy: 'bg-warning-bg text-warning ring-warning/30',
   'on trip': 'bg-info-bg text-info ring-info/25',
   'off duty': 'bg-warning-bg text-warning ring-warning/25',
   maintenance: 'bg-warning-bg text-warning ring-warning/30',
@@ -74,6 +76,8 @@ const DOTS = {
   trip_started: 'bg-info',
   completed: 'bg-success',
   available: 'bg-success',
+  free: 'bg-success',
+  busy: 'bg-warning',
   'on trip': 'bg-info',
   'off duty': 'bg-warning',
   maintenance: 'bg-warning',

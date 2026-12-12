@@ -28,6 +28,12 @@ const STATUS_OPTIONS = [
   { value: 'INACTIVE', label: 'Inactive' },
 ]
 
+const AVAILABILITY_OPTIONS = [
+  { value: 'All', label: 'All availability' },
+  { value: 'FREE', label: 'Free' },
+  { value: 'BUSY', label: 'Busy' },
+]
+
 const VERIFY_OPTIONS = [
   { value: 'All', label: 'All verification' },
   { value: 'UNVERIFIED', label: 'Unverified' },
@@ -58,7 +64,7 @@ export default function DriversList() {
     hasActiveFilters,
   } = useListQuery({
     defaultLimit: 10,
-    filterKeys: ['status', 'verificationStatus', 'vendor', 'becameVendor'],
+    filterKeys: ['status', 'availability', 'verificationStatus', 'vendor', 'becameVendor'],
   })
 
   const [rows, setRows] = useState([])
@@ -81,6 +87,9 @@ export default function DriversList() {
       const params = { page, limit }
       if (search) params.search = search
       if (filters.status && filters.status !== 'All') params.status = filters.status
+      if (filters.availability && filters.availability !== 'All') {
+        params.availability = filters.availability
+      }
       if (filters.verificationStatus && filters.verificationStatus !== 'All') {
         params.verificationStatus = filters.verificationStatus
       }
@@ -109,6 +118,7 @@ export default function DriversList() {
     search,
     limit,
     filters.status,
+    filters.availability,
     filters.verificationStatus,
     filters.vendor,
     filters.becameVendor,
@@ -158,6 +168,13 @@ export default function DriversList() {
             onChange={(v) => setFilter('status', v === 'All' ? '' : v)}
             options={STATUS_OPTIONS}
             className="w-[140px]"
+          />
+          <FilterDropdown
+            label="Availability"
+            value={filters.availability || 'All'}
+            onChange={(v) => setFilter('availability', v === 'All' ? '' : v)}
+            options={AVAILABILITY_OPTIONS}
+            className="w-[150px]"
           />
           <FilterDropdown
             label="Verification"
@@ -213,6 +230,7 @@ export default function DriversList() {
                     'Phone',
                     'Licence',
                     'Verification',
+                    'Availability',
                     'Status',
                     'Become Vendor',
                     'Actions',
@@ -262,6 +280,9 @@ export default function DriversList() {
                       </td>
                       <td className="px-4 py-3">
                         <StatusBadge status={row.verificationStatus || 'UNVERIFIED'} />
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={row.availability === 'BUSY' ? 'BUSY' : 'FREE'} />
                       </td>
                       <td className="px-4 py-3">
                         <StatusToggle
