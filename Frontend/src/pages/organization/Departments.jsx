@@ -75,12 +75,22 @@ export default function Departments() {
     setModalOpen(true)
   }
 
+  const rowId = (row) => String(row?._id || row?.id || '')
+
   const handleSave = async () => {
-    if (!name.trim()) return
+    if (!name.trim()) {
+      addToast('Department name is required', 'error')
+      return
+    }
     setSaving(true)
     try {
       if (editing) {
-        await updateDepartment(editing._id || editing.id, { name: name.trim() })
+        const id = rowId(editing)
+        if (!id) {
+          addToast('Invalid department id', 'error')
+          return
+        }
+        await updateDepartment(id, { name: name.trim() })
         addToast('Department updated', 'success')
       } else {
         await createDepartment({ name: name.trim() })

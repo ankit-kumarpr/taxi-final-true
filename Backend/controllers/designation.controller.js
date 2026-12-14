@@ -156,7 +156,7 @@ const updateDesignation = async (req, res, next) => {
             return res.status(400).json({ success: false, message: "Invalid designation ID format" });
         }
 
-        const { name, permissions } = req.body;
+        const { name, department, permissions } = req.body;
         const { sanitizePermissionList } = require("../constants/permissions");
 
         const designation = await Designation.findById(req.params.id);
@@ -164,13 +164,53 @@ const updateDesignation = async (req, res, next) => {
             return res.status(404).json({ success: false, message: "Designation not found" });
         }
 
-        if (name) designation.name = name.trim();
+        if (name !== undefined) {
+            const trimmed = String(name || "").trim();
+            if (!trimmed) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Designation name is required",
+                });
+            }
+            designation.name = trimmed;
+        }
+
+        if (department !== undefined) {
+            if (!mongoose.Types.ObjectId.isValid(department)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid department ID format",
+                });
+            }
+            const deptExists = await Department.findById(department);
+            if (!deptExists) {
+                return res.status(404).json({
+                    success: false,
+                    message: "Department not found",
+                });
+            }
+            if (deptExists.status !== "ACTIVE") {
+                return res.status(400).json({
+                    success: false,
+                    message: "Cannot move designation under an INACTIVE department",
+                });
+            }
+            designation.department = department;
+        }
+
         if (permissions !== undefined) {
             designation.permissions = sanitizePermissionList(permissions);
         }
 
         await designation.save();
-        res.status(200).json({ success: true, data: designation });
+        const populated = await Designation.findById(designation._id)
+            .populate("department", "name status")
+            .lean();
+        res.status(200).json({
+            success: true,
+            data: populated || designation,
+            message: "Designation updated",
+        });
     } catch (error) {
         next(error); // 11000 caught by global handler
     }

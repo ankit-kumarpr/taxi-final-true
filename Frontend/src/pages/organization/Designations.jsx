@@ -86,11 +86,17 @@ export default function Designations() {
     setModalOpen(true)
   }
 
+  const refId = (value) => {
+    if (!value) return ''
+    if (typeof value === 'string') return value
+    return String(value._id || value.id || '')
+  }
+
   const openEdit = (row) => {
     setEditing(row)
     setForm({
       name: row.name || '',
-      department: row.department?._id || row.department || '',
+      department: refId(row.department),
     })
     setModalOpen(true)
   }
@@ -135,7 +141,12 @@ export default function Designations() {
     try {
       const payload = { name: form.name.trim(), department: form.department }
       if (editing) {
-        await updateDesignation(editing._id || editing.id, payload)
+        const id = refId(editing)
+        if (!id) {
+          addToast('Invalid designation id', 'error')
+          return
+        }
+        await updateDesignation(id, payload)
         addToast('Designation updated', 'success')
       } else {
         await createDesignation(payload)

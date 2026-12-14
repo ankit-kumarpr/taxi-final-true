@@ -76,8 +76,14 @@ export default function EmployeeForm() {
           phone: emp.phone || '',
           password: '',
           status: emp.status || 'ACTIVE',
-          department: emp.department?._id || emp.department || '',
-          designation: emp.designation?._id || emp.designation || '',
+          department:
+            (typeof emp.department === 'string'
+              ? emp.department
+              : emp.department?._id || emp.department?.id) || '',
+          designation:
+            (typeof emp.designation === 'string'
+              ? emp.designation
+              : emp.designation?._id || emp.designation?.id) || '',
           address: {
             street: emp.address?.street || '',
             locality: emp.address?.locality || '',

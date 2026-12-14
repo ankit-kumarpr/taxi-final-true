@@ -113,16 +113,32 @@ const updateDepartment = async (req, res, next) => {
         }
 
         const { name } = req.body;
+        if (name === undefined) {
+            return res.status(400).json({
+                success: false,
+                message: "Nothing to update — send name",
+            });
+        }
+        const trimmed = String(name || "").trim();
+        if (!trimmed) {
+            return res.status(400).json({
+                success: false,
+                message: "Department name is required",
+            });
+        }
 
         const dept = await Department.findById(req.params.id);
         if (!dept) {
             return res.status(404).json({ success: false, message: "Department not found" });
         }
 
-        if (name) dept.name = name.trim();
-
+        dept.name = trimmed;
         await dept.save();
-        res.status(200).json({ success: true, data: dept });
+        res.status(200).json({
+            success: true,
+            data: dept,
+            message: "Department updated",
+        });
     } catch (error) {
         next(error); // 11000 caught by global handler
     }
