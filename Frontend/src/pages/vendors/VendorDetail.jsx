@@ -216,6 +216,12 @@ export default function VendorDetail() {
               <span className="break-all">{vendor.email || '—'}</span>
             </p>
             <p className="flex items-center gap-2 text-text-secondary">
+              <span className="text-[11px] font-semibold text-primary shrink-0 w-[13px] text-center">
+                @
+              </span>
+              <span className="break-all">{vendor.username || '—'}</span>
+            </p>
+            <p className="flex items-center gap-2 text-text-secondary">
               <Phone size={13} className="shrink-0 text-primary" />
               {vendor.phone || '—'}
               {vendor.alternatePhone ? (

@@ -1,12 +1,20 @@
 import { ChevronDown } from 'lucide-react'
 
-export default function FilterDropdown({ label, value, onChange, options, className = '' }) {
+export default function FilterDropdown({
+  label,
+  value,
+  onChange,
+  options,
+  className = '',
+  disabled = false,
+}) {
   return (
     <div className={`relative ${className}`}>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="form-input appearance-none pr-8 cursor-pointer"
+        disabled={disabled}
+        className="form-input appearance-none pr-8 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
         aria-label={label}
       >
         {options.map((opt) => (

@@ -80,17 +80,26 @@ const vendorSchema = new mongoose.Schema(
         // Documents → Cloudinary
         documents: { type: [mediaSchema], default: [] },
 
-        // Login account
+        // Login account (optional)
         email: {
             type: String,
-            required: true,
+            default: null,
             unique: true,
+            sparse: true,
+            lowercase: true,
+            trim: true,
+        },
+        username: {
+            type: String,
+            default: null,
+            unique: true,
+            sparse: true,
             lowercase: true,
             trim: true,
         },
         password: {
             type: String,
-            required: true,
+            default: undefined,
             select: false,
         },
 

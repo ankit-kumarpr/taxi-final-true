@@ -65,6 +65,14 @@ const companySchema = new mongoose.Schema(
             min: 0,
             max: 100,
         },
+        /**
+         * Lead travel scheduling rules (Company Profile).
+         * When blockPastTravelTime is true, travel date+time must be
+         * at least leadTimeBufferMinutes ahead of now (company timezone).
+         */
+        blockPastTravelTime: { type: Boolean, default: true },
+        leadTimeBufferMinutes: { type: Number, default: 5, min: 0, max: 24 * 60 },
+        timezone: { type: String, default: "Asia/Kolkata", trim: true },
         updatedBy: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",

@@ -4,16 +4,23 @@ import { ArrowLeft, RotateCcw, Search } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import FormSection from '../../components/ui/FormSection'
 import FormField from '../../components/ui/FormField'
+import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { listTripTypes } from '../../api/tripTypes'
+import { listCarCategories } from '../../api/carCategories'
+import { getCompanyOps } from '../../api/company'
 import {
+  acceptQuotation,
   checkLeadDuplicates,
   createLead,
+  createQuotation,
   getLead,
   listLeads,
+  sendQuotation,
   updateLead,
   LEAD_SOURCES,
 } from '../../api/leads'
+import { todayInTimeZone, validateTravelNotTooSoon } from '../../utils/travelTimePolicy'
 
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'))
@@ -23,6 +30,9 @@ const emptyForm = {
   phone: '',
   email: '',
   tripType: '',
+  vehicleCategory: '',
+  tripPrice: '',
+  gstPercent: '',
   pickupLocation: '',
   dropLocation: '',
   travelDate: '',
@@ -57,6 +67,11 @@ function leadToForm(l) {
     phone: l.phone || '',
     email: l.email || '',
     tripType: l.tripType?.id || l.tripType?._id || '',
+    vehicleCategory: l.vehicleCategory?.id || l.vehicleCategory?._id || '',
+    tripPrice:
+      l.tripPrice != null && l.tripPrice !== '' ? String(l.tripPrice) : '',
+    gstPercent:
+      l.gstPercent != null && l.gstPercent !== '' ? String(l.gstPercent) : '',
     pickupLocation: l.pickupLocation || '',
     dropLocation: l.dropLocation || '',
     travelDate: l.travelDate || '',
@@ -75,12 +90,25 @@ export default function LeadForm() {
   const repeatFrom = searchParams.get('repeatFrom') || ''
   const isEdit = Boolean(code)
   const navigate = useNavigate()
+  const { can } = useAuth()
   const { addToast } = useToast()
 
   const [form, setForm] = useState(emptyForm)
   const [tripTypes, setTripTypes] = useState([])
+  const [carCategories, setCarCategories] = useState([])
+  const [travelPolicy, setTravelPolicy] = useState({
+    blockPastTravelTime: true,
+    leadTimeBufferMinutes: 5,
+    timezone: 'Asia/Kolkata',
+  })
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
+  const [savingMode, setSavingMode] = useState('') // 'lead' | 'quote'
+
+  const canSendQuote =
+    !isEdit && (can('leads.quotations_send') || can('leads.quotations') || can('leads.edit'))
+  const hasTripPrice = form.tripPrice !== '' && Number(form.tripPrice) > 0
+  const quoteButtonEnabled = canSendQuote && hasTripPrice && !saving
   const [loading, setLoading] = useState(isEdit || Boolean(repeatFrom))
   const [fallbackNeedsEndDate, setFallbackNeedsEndDate] = useState(false)
   const [duplicates, setDuplicates] = useState([])
@@ -102,6 +130,22 @@ export default function LeadForm() {
     listTripTypes({ limit: 100, page: 1, status: 'ACTIVE' })
       .then((json) => setTripTypes(Array.isArray(json.data) ? json.data : []))
       .catch(() => setTripTypes([]))
+    listCarCategories({ limit: 100, page: 1, status: 'ACTIVE' })
+      .then((json) => setCarCategories(Array.isArray(json.data) ? json.data : []))
+      .catch(() => setCarCategories([]))
+    getCompanyOps()
+      .then((json) => {
+        const d = json.data || {}
+        setTravelPolicy({
+          blockPastTravelTime: d.blockPastTravelTime !== false,
+          leadTimeBufferMinutes:
+            d.leadTimeBufferMinutes != null ? Number(d.leadTimeBufferMinutes) : 5,
+          timezone: d.timezone || 'Asia/Kolkata',
+        })
+      })
+      .catch(() => {
+        /* keep defaults */
+      })
   }, [])
 
   // Clear end date only after trip types load and selected type does not need it
@@ -237,12 +281,16 @@ export default function LeadForm() {
     }
   }, [repeatSearch, isEdit])
 
-  const validate = () => {
+  const validate = ({ requireEmailForQuote = false } = {}) => {
     const e = {}
     if (!form.name.trim()) e.name = 'Required'
     if (onlyDigits(form.phone, 10).length !== 10) e.phone = '10-digit phone required'
     if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       e.email = 'Invalid email'
+    }
+    if (requireEmailForQuote) {
+      if (!form.email.trim()) e.email = 'Email required to send quotation'
+      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) e.email = 'Invalid email'
     }
     if (!form.tripType) e.tripType = 'Select trip type'
     if (!form.pickupLocation.trim()) e.pickupLocation = 'Required'
@@ -255,28 +303,51 @@ export default function LeadForm() {
       }
     }
     if (!form.leadSource) e.leadSource = 'Required'
+    if (form.tripPrice !== '' && Number(form.tripPrice) < 0) e.tripPrice = 'Must be ≥ 0'
+    if (requireEmailForQuote && (form.tripPrice === '' || !(Number(form.tripPrice) > 0))) {
+      e.tripPrice = 'Trip price required to send quotation'
+    }
+    if (form.gstPercent !== '' && Number(form.gstPercent) < 0) e.gstPercent = 'Must be ≥ 0'
+    const travelTime = `${form.timeHour}:${form.timeMinute} ${form.timePeriod}`
+    const travelErr = validateTravelNotTooSoon({
+      travelDate: form.travelDate,
+      travelTime,
+      blockPastTravelTime: travelPolicy.blockPastTravelTime,
+      leadTimeBufferMinutes: travelPolicy.leadTimeBufferMinutes,
+      timezone: travelPolicy.timezone,
+    })
+    if (travelErr) {
+      e.travelDate = travelErr
+      e.travelTime = travelErr
+    }
     setErrors(e)
     return !Object.keys(e).length
   }
+
+  const buildLeadBody = () => ({
+    name: form.name.trim(),
+    phone: onlyDigits(form.phone, 10),
+    email: form.email.trim(),
+    tripType: form.tripType,
+    vehicleCategory: form.vehicleCategory || null,
+    tripPrice: form.tripPrice === '' ? null : Number(form.tripPrice),
+    gstPercent: form.gstPercent === '' ? null : Number(form.gstPercent),
+    pickupLocation: form.pickupLocation.trim(),
+    dropLocation: form.dropLocation.trim(),
+    travelDate: form.travelDate,
+    travelEndDate: needsEndDate ? form.travelEndDate : null,
+    travelTime: `${form.timeHour}:${form.timeMinute} ${form.timePeriod}`,
+    leadSource: form.leadSource,
+    remark: form.remark.trim(),
+  })
 
   const handleSubmit = async (ev) => {
     ev.preventDefault()
     if (!validate()) return
     setSaving(true)
+    setSavingMode('lead')
     try {
-      const body = {
-        name: form.name.trim(),
-        phone: onlyDigits(form.phone, 10),
-        email: form.email.trim(),
-        tripType: form.tripType,
-        pickupLocation: form.pickupLocation.trim(),
-        dropLocation: form.dropLocation.trim(),
-        travelDate: form.travelDate,
-        travelEndDate: needsEndDate ? form.travelEndDate : null,
-        travelTime: `${form.timeHour}:${form.timeMinute} ${form.timePeriod}`,
-        leadSource: form.leadSource,
-        remark: form.remark.trim(),
-      }
+      const body = buildLeadBody()
       if (isEdit) {
         const json = await updateLead(code, body)
         addToast('Lead updated', 'success')
@@ -301,6 +372,60 @@ export default function LeadForm() {
       addToast(err.message || 'Save failed', 'error')
     } finally {
       setSaving(false)
+      setSavingMode('')
+    }
+  }
+
+  /**
+   * Extra: create lead → quotation → email → accept.
+   * Then user lands on booking tab for payment / confirm (normal booking system).
+   * Existing Lead Detail quotation UI unchanged.
+   */
+  const handleCreateAndEmailQuotation = async () => {
+    if (isEdit || !canSendQuote) return
+    if (!validate({ requireEmailForQuote: true })) return
+    setSaving(true)
+    setSavingMode('quote')
+    let leadCode = ''
+    try {
+      const body = buildLeadBody()
+      const leadJson = await createLead(body)
+      leadCode = leadJson.data?.code || ''
+      if (!leadCode) throw new Error('Lead created but code missing')
+
+      const quoteJson = await createQuotation(leadCode, {
+        baseFare: Number(form.tripPrice),
+        gstPercent: form.gstPercent === '' ? 18 : Number(form.gstPercent),
+        vehicleCategory: form.vehicleCategory || undefined,
+        customerEmail: form.email.trim(),
+      })
+      const quotationId = quoteJson.data?.id || quoteJson.data?._id
+      if (!quotationId) throw new Error('Quotation created but id missing')
+
+      await sendQuotation(leadCode, quotationId, {
+        channels: ['EMAIL'],
+        emailTo: form.email.trim(),
+      })
+
+      await acceptQuotation(leadCode, quotationId)
+
+      addToast('Lead created, quotation emailed & accepted — continue booking / payment', 'success')
+      navigate(`/leads/${leadCode}?tab=booking`)
+    } catch (err) {
+      if (leadCode) {
+        addToast(
+          err.message
+            ? `Lead saved, but quote/send/accept failed: ${err.message}`
+            : 'Lead saved, but quote flow failed — open lead to retry',
+          'warning'
+        )
+        navigate(`/leads/${leadCode}?tab=booking`)
+      } else {
+        addToast(err.message || 'Create & email failed', 'error')
+      }
+    } finally {
+      setSaving(false)
+      setSavingMode('')
     }
   }
 
@@ -496,6 +621,11 @@ export default function LeadForm() {
               type="date"
               className="form-input"
               value={form.travelDate}
+              min={
+                travelPolicy.blockPastTravelTime
+                  ? todayInTimeZone(travelPolicy.timezone)
+                  : undefined
+              }
               onChange={(e) => set('travelDate', e.target.value)}
               disabled={saving}
             />
@@ -512,7 +642,16 @@ export default function LeadForm() {
               />
             </FormField>
           ) : null}
-          <FormField label="Travel time" required helper="12-hour · AM/PM">
+          <FormField
+            label="Travel time"
+            required
+            helper={
+              travelPolicy.blockPastTravelTime
+                ? `12-hour · min ${travelPolicy.leadTimeBufferMinutes} min from now`
+                : '12-hour · AM/PM'
+            }
+            error={errors.travelTime}
+          >
             <div className="flex flex-nowrap items-center gap-2 min-w-0">
               <select
                 className="form-input !w-[4.25rem] !min-w-[4.25rem] shrink-0"
@@ -550,6 +689,45 @@ export default function LeadForm() {
               </select>
             </div>
           </FormField>
+          <FormField label="Vehicle type" helper="Optional">
+            <select
+              className="form-input"
+              value={form.vehicleCategory}
+              onChange={(e) => set('vehicleCategory', e.target.value)}
+              disabled={saving}
+            >
+              <option value="">Select vehicle type</option>
+              {carCategories.map((c) => (
+                <option key={c._id || c.id} value={c._id || c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <FormField label="Trip price" helper="Optional" error={errors.tripPrice}>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              className="form-input"
+              value={form.tripPrice}
+              onChange={(e) => set('tripPrice', e.target.value)}
+              placeholder="Base fare estimate"
+              disabled={saving}
+            />
+          </FormField>
+          <FormField label="GST %" helper="Optional" error={errors.gstPercent}>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              className="form-input"
+              value={form.gstPercent}
+              onChange={(e) => set('gstPercent', e.target.value)}
+              placeholder="e.g. 18"
+              disabled={saving}
+            />
+          </FormField>
           <FormField label="Remark / requirement" helper="Optional" className="col-span-full">
             <textarea
               className="form-input min-h-[72px]"
@@ -561,12 +739,29 @@ export default function LeadForm() {
           </FormField>
         </FormSection>
 
-        <div className="flex justify-end gap-2 pt-2">
+        <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2">
           <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => navigate(-1)}>
             Cancel
           </button>
+          {!isEdit && canSendQuote ? (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={!quoteButtonEnabled}
+              title={
+                hasTripPrice
+                  ? 'Create lead, email quotation, accept — then booking/payment'
+                  : 'Enter trip price to enable'
+              }
+              onClick={handleCreateAndEmailQuotation}
+            >
+              {saving && savingMode === 'quote'
+                ? 'Creating & accepting…'
+                : 'Create, email & accept quotation'}
+            </button>
+          ) : null}
           <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving
+            {saving && savingMode === 'lead'
               ? 'Saving…'
               : isEdit
                 ? 'Update lead'
@@ -575,6 +770,11 @@ export default function LeadForm() {
                   : 'Create lead'}
           </button>
         </div>
+        {!isEdit && canSendQuote && !hasTripPrice ? (
+          <p className="text-[11px] text-text-secondary text-right">
+            Add trip price to enable “Create & email quotation”.
+          </p>
+        ) : null}
       </form>
     </div>
   )

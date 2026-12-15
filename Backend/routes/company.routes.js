@@ -5,12 +5,14 @@ const { receiveCompanyMedia } = require("../config/upload");
 const {
     getCompany,
     getCompanyBrand,
+    getCompanyOps,
     upsertCompany,
     deleteCompanyLogo,
     deleteCompanyQrCode,
 } = require("../controllers/company.controller");
 
 router.get("/brand", getCompanyBrand);
+router.get("/ops", getCompanyOps);
 router.get("/", requirePermission("company.view", "company.edit"), getCompany);
 
 router.put(

@@ -8,6 +8,8 @@ import Login from './pages/Login'
 import LeadsList from './pages/leads/LeadsList'
 import LeadForm from './pages/leads/LeadForm'
 import LeadDetail from './pages/leads/LeadDetail'
+import UnassignedBookings from './pages/bookings/UnassignedBookings'
+import AssignedBookings from './pages/bookings/AssignedBookings'
 
 import CustomersList from './pages/customers/CustomersList'
 import CustomerForm from './pages/customers/CustomerForm'
@@ -82,6 +84,8 @@ export default function App() {
             <Route element={<RequirePermission permissions={['leads.view']} />}>
               <Route path="leads" element={<LeadsList />} />
               <Route path="leads/:code" element={<LeadDetail />} />
+              <Route path="bookings/unassigned" element={<UnassignedBookings />} />
+              <Route path="bookings/assigned" element={<AssignedBookings />} />
             </Route>
 
             <Route element={<RequirePermission permissions={['customers.create']} />}>

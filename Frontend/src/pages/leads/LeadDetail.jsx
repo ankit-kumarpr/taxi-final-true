@@ -176,8 +176,10 @@ function quotationFormFromLead(lead) {
     specialNotes: lead?.remark || '',
     validityNotes: '',
     validUntil: '',
-    baseFare: '',
-    gstPercent: 18,
+    baseFare:
+      lead?.tripPrice != null && lead.tripPrice !== '' ? lead.tripPrice : '',
+    gstPercent:
+      lead?.gstPercent != null && lead.gstPercent !== '' ? lead.gstPercent : 18,
     discount: 0,
     additionalCharges: 0,
   }
@@ -1216,6 +1218,22 @@ export default function LeadDetail() {
               <Tile label="Pickup" value={lead.pickupLocation} />
               <Tile label="Drop" value={lead.dropLocation} />
               <Tile label="Vehicle" value={lead.vehicleCategory?.name || '—'} />
+              <Tile
+                label="Trip price"
+                value={
+                  lead.tripPrice != null && lead.tripPrice !== ''
+                    ? formatCurrency(lead.tripPrice)
+                    : '—'
+                }
+              />
+              <Tile
+                label="GST %"
+                value={
+                  lead.gstPercent != null && lead.gstPercent !== ''
+                    ? `${lead.gstPercent}%`
+                    : '—'
+                }
+              />
             </div>
           </div>
 
@@ -3495,17 +3513,39 @@ export default function LeadDetail() {
               </div>
             ) : null}
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 ml-auto max-w-md">
-              <Tile label="Subtotal" value={formatCurrency(invoiceView.subtotal)} />
-              <Tile
-                label={`GST (${invoiceView.gstPercent || 0}%)`}
-                value={formatCurrency(invoiceView.gstAmount)}
-              />
-              <Tile label="Discount" value={formatCurrency(invoiceView.discount)} />
-              <Tile label="Extra" value={formatCurrency(invoiceView.additionalCharges)} />
-              <Tile label="Grand total" value={formatCurrency(invoiceView.grandTotal)} />
-              <Tile label="Paid" value={formatCurrency(invoiceView.amountPaid)} />
-              <Tile label="Due" value={formatCurrency(invoiceView.amountDue)} />
+            <div className="ml-auto w-full max-w-sm rounded-lg border border-border bg-[#FAFAFC] p-3 space-y-2">
+              {[
+                ['Subtotal', formatCurrency(invoiceView.subtotal)],
+                [`GST (${invoiceView.gstPercent || 0}%)`, formatCurrency(invoiceView.gstAmount)],
+                ['Discount', formatCurrency(invoiceView.discount)],
+                ['Extra charges', formatCurrency(invoiceView.additionalCharges)],
+              ].map(([label, value]) => (
+                <div
+                  key={label}
+                  className="flex items-center justify-between gap-3 text-[12px]"
+                >
+                  <span className="text-text-secondary">{label}</span>
+                  <span className="font-medium tabular-nums text-text">{value}</span>
+                </div>
+              ))}
+              <div className="border-t border-border pt-2 flex items-center justify-between gap-3">
+                <span className="text-[13px] font-semibold text-text">Total amount</span>
+                <span className="text-[15px] font-semibold tabular-nums text-primary">
+                  {formatCurrency(invoiceView.grandTotal)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 text-[12px]">
+                <span className="text-text-secondary">Paid</span>
+                <span className="font-medium tabular-nums text-text">
+                  {formatCurrency(invoiceView.amountPaid)}
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t border-border pt-2">
+                <span className="text-[13px] font-semibold text-text">Amount due</span>
+                <span className="text-[15px] font-semibold tabular-nums text-text">
+                  {formatCurrency(invoiceView.amountDue)}
+                </span>
+              </div>
             </div>
 
             {Array.isArray(invoiceView.paymentSnapshot) && invoiceView.paymentSnapshot.length > 0 ? (

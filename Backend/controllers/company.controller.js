@@ -93,6 +93,26 @@ const getCompanyBrand = async (req, res, next) => {
     }
 };
 
+/** GET /admin/company/ops — lead scheduling rules (any logged-in admin) */
+const getCompanyOps = async (req, res, next) => {
+    try {
+        const company = await getOrCreateCompany();
+        res.status(200).json({
+            success: true,
+            data: {
+                blockPastTravelTime: company.blockPastTravelTime !== false,
+                leadTimeBufferMinutes:
+                    company.leadTimeBufferMinutes != null
+                        ? Number(company.leadTimeBufferMinutes)
+                        : 5,
+                timezone: company.timezone || "Asia/Kolkata",
+            },
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 /** PUT /admin/company — create / update profile + optional logo/qr uploads */
 const upsertCompany = async (req, res, next) => {
     try {
@@ -114,6 +134,33 @@ const upsertCompany = async (req, res, next) => {
             }
             company.defaultVendorSharePercent = Math.round(pct * 100) / 100;
             invalidateVendorShareCache();
+        }
+        if (body.blockPastTravelTime != null && body.blockPastTravelTime !== "") {
+            const v = body.blockPastTravelTime;
+            company.blockPastTravelTime =
+                v === true || v === "true" || v === "1" || v === 1;
+        }
+        if (body.leadTimeBufferMinutes != null && body.leadTimeBufferMinutes !== "") {
+            const mins = Number(body.leadTimeBufferMinutes);
+            if (!Number.isFinite(mins) || mins < 0 || mins > 24 * 60) {
+                return res.status(400).json({
+                    success: false,
+                    message: "leadTimeBufferMinutes must be between 0 and 1440",
+                });
+            }
+            company.leadTimeBufferMinutes = Math.round(mins);
+        }
+        if (body.timezone != null) {
+            const tz = String(body.timezone).trim() || "Asia/Kolkata";
+            try {
+                Intl.DateTimeFormat(undefined, { timeZone: tz });
+            } catch {
+                return res.status(400).json({
+                    success: false,
+                    message: "Invalid timezone",
+                });
+            }
+            company.timezone = tz;
         }
         if (body.termsAndConditions != null) {
             // Strip script tags — keep safe HTML from rich text editor
@@ -225,6 +272,7 @@ const deleteCompanyQrCode = async (req, res, next) => {
 module.exports = {
     getCompany,
     getCompanyBrand,
+    getCompanyOps,
     upsertCompany,
     deleteCompanyLogo,
     deleteCompanyQrCode,

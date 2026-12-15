@@ -110,6 +110,9 @@ export default function CompanyProfile() {
   const [website, setWebsite] = useState('')
   const [gstNumber, setGstNumber] = useState('')
   const [defaultVendorSharePercent, setDefaultVendorSharePercent] = useState('80')
+  const [blockPastTravelTime, setBlockPastTravelTime] = useState(true)
+  const [leadTimeBufferMinutes, setLeadTimeBufferMinutes] = useState('5')
+  const [timezone, setTimezone] = useState('Asia/Kolkata')
   const [termsAndConditions, setTermsAndConditions] = useState('')
   const [address, setAddress] = useState(emptyAddress)
   const [bank, setBank] = useState(emptyBank)
@@ -132,6 +135,13 @@ export default function CompanyProfile() {
         ? String(data.defaultVendorSharePercent)
         : '80'
     )
+    setBlockPastTravelTime(data?.blockPastTravelTime !== false)
+    setLeadTimeBufferMinutes(
+      data?.leadTimeBufferMinutes != null && data.leadTimeBufferMinutes !== ''
+        ? String(data.leadTimeBufferMinutes)
+        : '5'
+    )
+    setTimezone(data?.timezone || 'Asia/Kolkata')
     setTermsAndConditions(data?.termsAndConditions || '')
     setAddress({
       street: data?.registeredAddress?.street || '',
@@ -205,6 +215,11 @@ export default function CompanyProfile() {
       addToast('Vendor share % must be between 0 and 100', 'error')
       return
     }
+    const bufferMins = Number(leadTimeBufferMinutes)
+    if (!Number.isFinite(bufferMins) || bufferMins < 0 || bufferMins > 1440) {
+      addToast('Lead time buffer must be between 0 and 1440 minutes', 'error')
+      return
+    }
     setSaving(true)
     try {
       const payload = buildCompanyFormData({
@@ -214,6 +229,9 @@ export default function CompanyProfile() {
         website: website.trim(),
         gstNumber: gstNumber.trim(),
         defaultVendorSharePercent: sharePct,
+        blockPastTravelTime,
+        leadTimeBufferMinutes: Math.round(bufferMins),
+        timezone: timezone.trim() || 'Asia/Kolkata',
         termsAndConditions,
         registeredAddress: {
           street: address.street.trim(),
@@ -284,6 +302,10 @@ export default function CompanyProfile() {
                 Default vendor share: {defaultVendorSharePercent || '80'}%
               </p>
               <p className="text-[12px] text-text-secondary mt-0.5">
+                Lead travel: {blockPastTravelTime ? `min ${leadTimeBufferMinutes || 5} min ahead` : 'past allowed'}{' '}
+                · {timezone || 'Asia/Kolkata'}
+              </p>
+              <p className="text-[12px] text-text-secondary mt-0.5">
                 {[phone, email, website].filter(Boolean).join(' · ') || 'No contact details'}
               </p>
               <p className="text-[12px] text-text-secondary mt-2 flex items-start gap-1.5">
@@ -301,6 +323,9 @@ export default function CompanyProfile() {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {[
               ['Default vendor share %', `${defaultVendorSharePercent || '80'}%`],
+              ['Block past travel time', blockPastTravelTime ? 'Yes' : 'No'],
+              ['Lead time buffer', `${leadTimeBufferMinutes || 5} min`],
+              ['Timezone', timezone || 'Asia/Kolkata'],
               ['Bank name', bank.bankName],
               ['IFSC', bank.ifscCode],
               ['Account number', bank.accountNumber],
@@ -372,6 +397,45 @@ export default function CompanyProfile() {
                   onChange={(e) => setDefaultVendorSharePercent(e.target.value)}
                   placeholder="80"
                 />
+              </FormField>
+              <FormField
+                label="Block past travel time"
+                helper="When on, leads cannot use past / too-soon travel date+time"
+              >
+                <label className="inline-flex items-center gap-2 text-[13px] mt-2">
+                  <input
+                    type="checkbox"
+                    checked={blockPastTravelTime}
+                    onChange={(e) => setBlockPastTravelTime(e.target.checked)}
+                  />
+                  Enabled
+                </label>
+              </FormField>
+              <FormField
+                label="Lead time buffer (minutes)"
+                helper="Earliest allowed = now + this many minutes (e.g. 5)"
+              >
+                <input
+                  className="form-input"
+                  type="number"
+                  min={0}
+                  max={1440}
+                  step="1"
+                  value={leadTimeBufferMinutes}
+                  onChange={(e) => setLeadTimeBufferMinutes(e.target.value)}
+                  placeholder="5"
+                  disabled={!blockPastTravelTime}
+                />
+              </FormField>
+              <FormField label="Timezone" helper="Used for travel date/time checks">
+                <select
+                  className="form-input"
+                  value={timezone}
+                  onChange={(e) => setTimezone(e.target.value)}
+                >
+                  <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+                  <option value="UTC">UTC</option>
+                </select>
               </FormField>
               <FormField label="Phone">
                 <input

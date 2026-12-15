@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   CalendarClock,
   ChevronDown,
   Eye,
+  FileText,
   Filter,
   Pencil,
   Plus,
@@ -31,12 +32,26 @@ import {
   convertLead,
   getLeadStats,
   changeLeadStatus,
+  assignFleet,
+  startTrip,
+  createInvoice,
   LEAD_SOURCES,
   LEAD_STATUSES,
 } from '../../api/leads'
 import { CUSTOMER_TYPES } from '../../api/customers'
 import { listTripTypes } from '../../api/tripTypes'
+import { listVendors } from '../../api/vendors'
+import { listDrivers } from '../../api/drivers'
+import { listVehicles } from '../../api/vehicles'
 import { formatCurrency, formatDate } from '../../utils/format'
+
+const VIEW_OPTIONS = [
+  { value: 'All', label: 'All leads' },
+  { value: 'unassigned', label: 'Unassigned' },
+  { value: 'assigned', label: 'Assigned' },
+]
+const ASSIGNED_STATUS_CSV = 'ASSIGNED,TRIP_STARTED,COMPLETED'
+const OTHER_VENDOR = '__other__'
 
 const SOURCE_LABEL = Object.fromEntries(LEAD_SOURCES.map((s) => [s.value, s.label]))
 const STATUS_LABEL = Object.fromEntries(LEAD_STATUSES.map((s) => [s.value, s.label]))
@@ -71,11 +86,13 @@ export default function LeadsList() {
     setSearchInput,
     setPage,
     setFilter,
+    setFilters,
     clearFilters,
     hasActiveFilters,
   } = useListQuery({
     defaultLimit: 10,
     filterKeys: [
+      'view',
       'status',
       'leadSource',
       'tripType',
@@ -100,10 +117,28 @@ export default function LeadsList() {
   const [statusForm, setStatusForm] = useState({ status: '', reason: '', notes: '' })
   const [statusSaving, setStatusSaving] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [assignTarget, setAssignTarget] = useState(null)
+  const [assignBusy, setAssignBusy] = useState(false)
+  const [actionBusyCode, setActionBusyCode] = useState('')
+  const [fleetOptions, setFleetOptions] = useState({ vendors: [], drivers: [], vehicles: [] })
+  const [assignForm, setAssignForm] = useState({
+    vendor: '',
+    driver: '',
+    vehicle: '',
+    availabilityFilter: 'FREE',
+    notifyEmail: true,
+    notifyWhatsApp: true,
+    notifySms: true,
+  })
 
   const canConvert = can('leads.convert') || can('customers.create')
   const canChangeStatus = can('leads.status') || can('leads.edit')
   const canCancelBooking = can('leads.bookings_cancel')
+  const canAssign = can('leads.bookings_confirm') || can('leads.edit') || can('leads.view')
+  const canStartTrip =
+    can('leads.bookings_complete') || can('leads.bookings_confirm') || can('leads.edit')
+  const canCreateInvoice = can('invoices.create') || can('leads.edit')
+  const listView = filters.view || ''
 
   useEffect(() => {
     listTripTypes({ limit: 100, page: 1 })
@@ -122,7 +157,16 @@ export default function LeadsList() {
     try {
       const params = { page, limit }
       if (search) params.search = search
-      if (filters.status) params.status = filters.status
+      if (listView === 'unassigned') {
+        params.status = 'UNASSIGNED'
+      } else if (listView === 'assigned') {
+        const st = String(filters.status || '').toUpperCase()
+        params.status = ['ASSIGNED', 'TRIP_STARTED', 'COMPLETED'].includes(st)
+          ? st
+          : ASSIGNED_STATUS_CSV
+      } else if (filters.status) {
+        params.status = filters.status
+      }
       if (filters.leadSource) params.leadSource = filters.leadSource
       if (filters.tripType) params.tripType = filters.tripType
       if (filters.travelDateFrom) params.travelDateFrom = filters.travelDateFrom
@@ -150,6 +194,7 @@ export default function LeadsList() {
     page,
     search,
     limit,
+    listView,
     filters.status,
     filters.leadSource,
     filters.tripType,
@@ -167,10 +212,138 @@ export default function LeadsList() {
     loadStats()
   }, [load, loadStats])
 
-  const statusOptions = [
-    { value: 'All', label: 'All statuses' },
-    ...LEAD_STATUSES.map((s) => ({ value: s.value, label: s.label })),
-  ]
+  const statusOptions = useMemo(() => {
+    if (listView === 'assigned') {
+      return [
+        { value: 'All', label: 'All assigned' },
+        { value: 'ASSIGNED', label: 'Assigned' },
+        { value: 'TRIP_STARTED', label: 'Trip started' },
+        { value: 'COMPLETED', label: 'Completed' },
+      ]
+    }
+    if (listView === 'unassigned') {
+      return [{ value: 'UNASSIGNED', label: 'Unassigned' }]
+    }
+    return [
+      { value: 'All', label: 'All statuses' },
+      ...LEAD_STATUSES.map((s) => ({ value: s.value, label: s.label })),
+    ]
+  }, [listView])
+
+  const filteredFleetDrivers = useMemo(() => {
+    const rows = fleetOptions.drivers || []
+    let list = []
+    if (!assignForm.vendor) list = []
+    else if (assignForm.vendor === OTHER_VENDOR) list = rows.filter((d) => !d.vendor?.code)
+    else list = rows.filter((d) => d.vendor?.code === assignForm.vendor)
+    if (assignForm.availabilityFilter === 'BUSY') list = list.filter((d) => d.availability === 'BUSY')
+    else if (assignForm.availabilityFilter === 'FREE') list = list.filter((d) => d.availability !== 'BUSY')
+    return list
+  }, [fleetOptions.drivers, assignForm.vendor, assignForm.availabilityFilter])
+
+  const filteredFleetVehicles = useMemo(() => {
+    const rows = fleetOptions.vehicles || []
+    let list = []
+    if (!assignForm.vendor) list = []
+    else if (assignForm.vendor === OTHER_VENDOR) list = rows.filter((v) => !v.vendor?.code)
+    else list = rows.filter((v) => v.vendor?.code === assignForm.vendor)
+    if (assignForm.availabilityFilter === 'BUSY') list = list.filter((v) => v.availability === 'BUSY')
+    else if (assignForm.availabilityFilter === 'FREE') list = list.filter((v) => v.availability !== 'BUSY')
+    return list
+  }, [fleetOptions.vehicles, assignForm.vendor, assignForm.availabilityFilter])
+
+  const openAssignModal = async (row) => {
+    setAssignTarget(row)
+    setAssignForm({
+      vendor: row.booking?.vendor?.code || (row.booking?.driver ? OTHER_VENDOR : ''),
+      driver: row.booking?.driver?.code || '',
+      vehicle: row.booking?.vehicle?.code || '',
+      availabilityFilter: 'FREE',
+      notifyEmail: true,
+      notifyWhatsApp: true,
+      notifySms: true,
+    })
+    try {
+      const [v, d, veh] = await Promise.all([
+        listVendors({ limit: 200, status: 'ACTIVE' }).catch(() => ({ data: [] })),
+        listDrivers({ limit: 200, status: 'ACTIVE' }).catch(() => ({ data: [] })),
+        listVehicles({ limit: 200, status: 'ACTIVE' }).catch(() => ({ data: [] })),
+      ])
+      setFleetOptions({
+        vendors: v.data || v.rows || [],
+        drivers: d.data || d.rows || [],
+        vehicles: veh.data || veh.rows || [],
+      })
+    } catch {
+      setFleetOptions({ vendors: [], drivers: [], vehicles: [] })
+    }
+  }
+
+  const submitAssign = async () => {
+    if (!assignTarget) return
+    if (!assignForm.vendor || !assignForm.driver || !assignForm.vehicle) {
+      addToast('Vendor, driver and vehicle required', 'warning')
+      return
+    }
+    setAssignBusy(true)
+    try {
+      await assignFleet(assignTarget.code, {
+        vendor: assignForm.vendor === OTHER_VENDOR ? 'other' : assignForm.vendor,
+        driver: assignForm.driver,
+        vehicle: assignForm.vehicle,
+        notifyEmail: assignForm.notifyEmail,
+        notifyWhatsApp: assignForm.notifyWhatsApp,
+        notifySms: assignForm.notifySms,
+      })
+      addToast('Fleet assigned', 'success')
+      setAssignTarget(null)
+      load()
+      loadStats()
+    } catch (err) {
+      addToast(err.message || 'Assign failed', 'error')
+    } finally {
+      setAssignBusy(false)
+    }
+  }
+
+  const runStartTrip = async (row) => {
+    setActionBusyCode(row.code)
+    try {
+      await startTrip(row.code)
+      addToast('Trip started', 'success')
+      load()
+      loadStats()
+    } catch (err) {
+      addToast(err.message || 'Start trip failed', 'error')
+    } finally {
+      setActionBusyCode('')
+    }
+  }
+
+  const runCreateInvoice = async (row) => {
+    setActionBusyCode(row.code)
+    try {
+      await createInvoice(row.code)
+      addToast('Invoice created', 'success')
+      navigate(`/leads/${row.code}?tab=booking`)
+    } catch (err) {
+      addToast(err.message || 'Invoice failed', 'error')
+    } finally {
+      setActionBusyCode('')
+    }
+  }
+
+  const setListView = (next) => {
+    if (next === 'All' || !next) {
+      setFilters({ view: '', status: '' })
+      return
+    }
+    if (next === 'unassigned') {
+      setFilters({ view: 'unassigned', status: '' })
+      return
+    }
+    setFilters({ view: 'assigned', status: '' })
+  }
   const sourceOptions = [
     { value: 'All', label: 'All sources' },
     ...LEAD_SOURCES.map((s) => ({ value: s.value, label: s.label })),
@@ -300,12 +473,35 @@ export default function LeadsList() {
               label={c.label}
               value={c.value}
               accent={c.accent}
-              active={c.filter != null && filters.status === c.filter}
+              active={
+                c.filter != null &&
+                (c.filter === 'UNASSIGNED'
+                  ? listView === 'unassigned'
+                  : c.filter === 'ASSIGNED' ||
+                      c.filter === 'TRIP_STARTED' ||
+                      c.filter === 'COMPLETED'
+                    ? listView === 'assigned' &&
+                      (filters.status === c.filter ||
+                        (!filters.status && c.filter === 'ASSIGNED'))
+                    : !listView && filters.status === c.filter)
+              }
               onClick={() => {
-                if (c.filter != null) {
-                  setFilter('status', filters.status === c.filter ? '' : c.filter)
-                  setPage(1)
+                if (c.filter == null) return
+                if (c.filter === 'UNASSIGNED') {
+                  setListView(listView === 'unassigned' ? 'All' : 'unassigned')
+                  return
                 }
+                if (c.filter === 'ASSIGNED' || c.filter === 'TRIP_STARTED' || c.filter === 'COMPLETED') {
+                  setFilters({
+                    view: 'assigned',
+                    status: listView === 'assigned' && filters.status === c.filter ? '' : c.filter,
+                  })
+                  return
+                }
+                setFilters({
+                  view: '',
+                  status: filters.status === c.filter && !listView ? '' : c.filter,
+                })
               }}
             />
           ))}
@@ -319,6 +515,13 @@ export default function LeadsList() {
             onChange={setSearchInput}
             placeholder="Search ID, name, phone, email, locations…"
             className="flex-1 max-w-sm"
+          />
+          <FilterDropdown
+            label="List"
+            value={listView || 'All'}
+            onChange={setListView}
+            options={VIEW_OPTIONS}
+            className="w-[170px]"
           />
           <button
             type="button"
@@ -347,13 +550,30 @@ export default function LeadsList() {
           )}
         </div>
 
+        {listView === 'unassigned' ? (
+          <p className="text-[12px] text-text-secondary">
+            Confirmed bookings waiting for fleet — Assign directly from here.
+          </p>
+        ) : null}
+        {listView === 'assigned' ? (
+          <p className="text-[12px] text-text-secondary">
+            Fleet assigned / in trip / completed — start trip or create invoice without opening full
+            lead details.
+          </p>
+        ) : null}
+
         {filtersOpen ? (
           <div className="card p-4 space-y-4">
             <div className="flex flex-col sm:flex-row gap-3 flex-wrap">
               <FilterDropdown
-                value={filters.status || 'All'}
+                value={
+                  listView === 'unassigned'
+                    ? 'UNASSIGNED'
+                    : filters.status || 'All'
+                }
                 onChange={(v) => setFilter('status', v === 'All' ? '' : v)}
                 options={statusOptions}
+                disabled={listView === 'unassigned'}
               />
               <FilterDropdown
                 value={filters.leadSource || 'All'}
@@ -439,8 +659,19 @@ export default function LeadsList() {
                   <th className="px-4 py-3 font-medium">Pickup</th>
                   <th className="px-4 py-3 font-medium">Drop</th>
                   <th className="px-4 py-3 font-medium">Lead Status</th>
-                  <th className="px-4 py-3 font-medium">Next Follow-up</th>
-                  <th className="px-4 py-3 font-medium">Quotation</th>
+                  {listView === 'assigned' ? (
+                    <>
+                      <th className="px-4 py-3 font-medium">Driver</th>
+                      <th className="px-4 py-3 font-medium">Vehicle</th>
+                    </>
+                  ) : listView === 'unassigned' ? (
+                    <th className="px-4 py-3 font-medium">Booking</th>
+                  ) : (
+                    <th className="px-4 py-3 font-medium">Next Follow-up</th>
+                  )}
+                  <th className="px-4 py-3 font-medium">
+                    {listView === 'unassigned' || listView === 'assigned' ? 'Amount' : 'Quotation'}
+                  </th>
                   <th className="px-4 py-3 font-medium">Payment</th>
                   <th className="px-4 py-3 font-medium w-12" />
                 </tr>
@@ -519,18 +750,46 @@ export default function LeadsList() {
                       <td className="px-4 py-3">
                         <StatusBadge status={r.status} />
                       </td>
-                      <td className="px-4 py-3 text-[11px] text-text-secondary">
-                        {nf?.date ? (
-                          <>
-                            {formatDate(nf.date)}
-                            {nf.time ? ` ${nf.time}` : ''}
-                          </>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
+                      {listView === 'assigned' ? (
+                        <>
+                          <td className="px-4 py-3 text-[12px]">
+                            {r.booking?.driver?.name || '—'}
+                            {r.booking?.driver?.phone ? (
+                              <p className="text-[11px] text-text-secondary">
+                                {r.booking.driver.phone}
+                              </p>
+                            ) : null}
+                          </td>
+                          <td className="px-4 py-3 text-[12px] font-medium">
+                            {r.booking?.vehicle?.vehicleNumber || '—'}
+                          </td>
+                        </>
+                      ) : listView === 'unassigned' ? (
+                        <td className="px-4 py-3 text-[12px] font-medium text-primary">
+                          {r.booking?.uniqueId || r.booking?.code || '—'}
+                        </td>
+                      ) : (
+                        <td className="px-4 py-3 text-[11px] text-text-secondary">
+                          {nf?.date ? (
+                            <>
+                              {formatDate(nf.date)}
+                              {nf.time ? ` ${nf.time}` : ''}
+                            </>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      )}
                       <td className="px-4 py-3 text-[12px]">
-                        {r.quotationAmount != null ? (
+                        {listView === 'unassigned' || listView === 'assigned' ? (
+                          r.booking?.totalAmount != null || r.quotationAmount != null ? (
+                            <span className="font-medium">
+                              {formatCurrency(r.booking?.totalAmount ?? r.quotationAmount)}
+                            </span>
+                          ) : (
+                            '—'
+                          )
+                        ) : r.quotationAmount != null ? (
                           <div>
                             <span className="font-medium">{formatCurrency(r.quotationAmount)}</span>
                             {r.quotationStatus ? (
@@ -547,60 +806,117 @@ export default function LeadsList() {
                         {r.paymentStatus ? <StatusBadge status={r.paymentStatus} /> : '—'}
                       </td>
                       <td className="px-4 py-3">
-                        <ActionMenu
-                          items={[
-                            ...statusMenuItems,
-                            {
-                              key: 'view',
-                              label: 'View',
-                              icon: Eye,
-                              onClick: () => navigate(`/leads/${r.code}`),
-                            },
-                            {
-                              key: 'followup',
-                              label: 'Follow-up',
-                              icon: CalendarClock,
-                              tone: 'primary',
-                              onClick: () => navigate(`/leads/${r.code}?tab=followups`),
-                            },
-                            {
-                              key: 'edit',
-                              label: 'Edit',
-                              icon: Pencil,
-                              tone: 'primary',
-                              hidden: !can('leads.edit'),
-                              onClick: () => navigate(`/leads/${r.code}/edit`),
-                            },
-                            {
-                              key: 'repeat',
-                              label: 'Repeat trip',
-                              icon: RotateCcw,
-                              tone: 'primary',
-                              hidden: !can('leads.create'),
-                              onClick: () =>
-                                navigate(`/leads/new?repeatFrom=${encodeURIComponent(r.code)}`),
-                            },
-                            {
-                              key: 'convert',
-                              label: 'Convert to Customer',
-                              icon: UserPlus,
-                              tone: 'primary',
-                              hidden: !canConvert || becameCustomer,
-                              onClick: () => {
-                                setCustomerType('UNVERIFIED')
-                                setConvertTarget(r)
+                        <div className="flex items-center gap-1.5 justify-end">
+                          {listView === 'unassigned' && canAssign ? (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              onClick={() => openAssignModal(r)}
+                            >
+                              Assign
+                            </button>
+                          ) : null}
+                          {listView === 'assigned' && r.status === 'ASSIGNED' && canStartTrip ? (
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              disabled={actionBusyCode === r.code}
+                              onClick={() => runStartTrip(r)}
+                            >
+                              {actionBusyCode === r.code ? '…' : 'Start'}
+                            </button>
+                          ) : null}
+                          {listView === 'assigned' && r.status === 'COMPLETED' && canCreateInvoice ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              disabled={actionBusyCode === r.code}
+                              onClick={() => runCreateInvoice(r)}
+                            >
+                              <FileText size={13} /> Invoice
+                            </button>
+                          ) : null}
+                          {listView === 'assigned' && r.status === 'TRIP_STARTED' ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => navigate(`/leads/${r.code}?tab=booking`)}
+                            >
+                              Complete
+                            </button>
+                          ) : null}
+                          <ActionMenu
+                            items={[
+                              {
+                                key: 'assign',
+                                label: listView === 'assigned' ? 'Change fleet' : 'Assign fleet',
+                                icon: UserPlus,
+                                tone: 'primary',
+                                hidden: !canAssign || !['UNASSIGNED', 'ASSIGNED', 'TRIP_STARTED'].includes(r.status),
+                                onClick: () => openAssignModal(r),
                               },
-                            },
-                            {
-                              key: 'delete',
-                              label: 'Delete',
-                              icon: Trash2,
-                              tone: 'danger',
-                              hidden: !can('leads.delete'),
-                              onClick: () => setDeleteTarget(r),
-                            },
-                          ]}
-                        />
+                              {
+                                key: 'booking',
+                                label: 'Open booking',
+                                icon: FileText,
+                                tone: 'primary',
+                                hidden: !['UNASSIGNED', 'ASSIGNED', 'TRIP_STARTED', 'COMPLETED'].includes(r.status),
+                                onClick: () => navigate(`/leads/${r.code}?tab=booking`),
+                              },
+                              ...statusMenuItems,
+                              {
+                                key: 'view',
+                                label: 'View lead',
+                                icon: Eye,
+                                onClick: () => navigate(`/leads/${r.code}`),
+                              },
+                              {
+                                key: 'followup',
+                                label: 'Follow-up',
+                                icon: CalendarClock,
+                                tone: 'primary',
+                                hidden: listView === 'unassigned' || listView === 'assigned',
+                                onClick: () => navigate(`/leads/${r.code}?tab=followups`),
+                              },
+                              {
+                                key: 'edit',
+                                label: 'Edit',
+                                icon: Pencil,
+                                tone: 'primary',
+                                hidden: !can('leads.edit'),
+                                onClick: () => navigate(`/leads/${r.code}/edit`),
+                              },
+                              {
+                                key: 'repeat',
+                                label: 'Repeat trip',
+                                icon: RotateCcw,
+                                tone: 'primary',
+                                hidden: !can('leads.create'),
+                                onClick: () =>
+                                  navigate(`/leads/new?repeatFrom=${encodeURIComponent(r.code)}`),
+                              },
+                              {
+                                key: 'convert',
+                                label: 'Convert to Customer',
+                                icon: UserPlus,
+                                tone: 'primary',
+                                hidden: !canConvert || becameCustomer || listView === 'unassigned' || listView === 'assigned',
+                                onClick: () => {
+                                  setCustomerType('UNVERIFIED')
+                                  setConvertTarget(r)
+                                },
+                              },
+                              {
+                                key: 'delete',
+                                label: 'Delete',
+                                icon: Trash2,
+                                tone: 'danger',
+                                hidden: !can('leads.delete'),
+                                onClick: () => setDeleteTarget(r),
+                              },
+                            ]}
+                          />
+                        </div>
                       </td>
                     </tr>
                   )
@@ -743,6 +1059,139 @@ export default function LeadsList() {
               ))}
             </select>
           </FormField>
+        </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(assignTarget)}
+        onClose={() => !assignBusy && setAssignTarget(null)}
+        title={`Assign fleet — ${assignTarget?.uniqueId || assignTarget?.name || ''}`}
+        size="lg"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={assignBusy}
+              onClick={() => setAssignTarget(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={
+                assignBusy ||
+                !assignForm.vendor ||
+                !assignForm.driver ||
+                !assignForm.vehicle
+              }
+              onClick={submitAssign}
+            >
+              {assignBusy ? 'Saving…' : 'Assign & notify'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <p className="text-[12px] text-text-secondary">
+            {assignTarget?.name}
+            {assignTarget?.phone ? ` · ${assignTarget.phone}` : ''}
+            {assignTarget?.travelDate ? ` · ${formatDate(assignTarget.travelDate)}` : ''}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <FormField label="Vendor" required>
+              <select
+                className="form-input"
+                value={assignForm.vendor}
+                onChange={(e) =>
+                  setAssignForm((f) => ({
+                    ...f,
+                    vendor: e.target.value,
+                    driver: '',
+                    vehicle: '',
+                  }))
+                }
+              >
+                <option value="">Select vendor</option>
+                <option value={OTHER_VENDOR}>Other</option>
+                {fleetOptions.vendors.map((v) => (
+                  <option key={v.code || v.id} value={v.code || v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Availability">
+              <select
+                className="form-input"
+                value={assignForm.availabilityFilter}
+                onChange={(e) =>
+                  setAssignForm((f) => ({
+                    ...f,
+                    availabilityFilter: e.target.value,
+                    driver: '',
+                    vehicle: '',
+                  }))
+                }
+              >
+                <option value="All">All</option>
+                <option value="FREE">Free only</option>
+                <option value="BUSY">Busy only</option>
+              </select>
+            </FormField>
+            <FormField label="Driver" required>
+              <select
+                className="form-input"
+                value={assignForm.driver}
+                disabled={!assignForm.vendor}
+                onChange={(e) => setAssignForm((f) => ({ ...f, driver: e.target.value }))}
+              >
+                <option value="">Select driver</option>
+                {filteredFleetDrivers.map((d) => (
+                  <option key={d.code || d.id} value={d.code || d.id}>
+                    {d.name}
+                    {d.phone ? ` · ${d.phone}` : ''}
+                    {d.availability === 'BUSY' ? ' · Busy' : ''}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Vehicle" required>
+              <select
+                className="form-input"
+                value={assignForm.vehicle}
+                disabled={!assignForm.vendor}
+                onChange={(e) => setAssignForm((f) => ({ ...f, vehicle: e.target.value }))}
+              >
+                <option value="">Select vehicle</option>
+                {filteredFleetVehicles.map((veh) => (
+                  <option key={veh.code || veh.id} value={veh.code || veh.id}>
+                    {veh.vehicleNumber}
+                    {veh.availability === 'BUSY' ? ' · Busy' : ''}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          </div>
+          <div className="flex flex-wrap gap-3 text-[12px]">
+            {[
+              ['notifyEmail', 'Email'],
+              ['notifyWhatsApp', 'WhatsApp'],
+              ['notifySms', 'SMS'],
+            ].map(([key, label]) => (
+              <label key={key} className="inline-flex items-center gap-1.5">
+                <input
+                  type="checkbox"
+                  checked={Boolean(assignForm[key])}
+                  onChange={(e) =>
+                    setAssignForm((f) => ({ ...f, [key]: e.target.checked }))
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </div>
         </div>
       </Modal>
 

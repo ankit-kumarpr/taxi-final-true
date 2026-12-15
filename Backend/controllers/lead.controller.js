@@ -1,6 +1,7 @@
 const mongoose = require("mongoose");
 const Lead = require("../models/Lead");
 const TripType = require("../models/TripType");
+const CarCategory = require("../models/CarCategory");
 const LeadActivityLog = require("../models/LeadActivityLog");
 const LeadFollowUp = require("../models/LeadFollowUp");
 const Quotation = require("../models/Quotation");
@@ -14,6 +15,7 @@ const { allocateUniqueId } = require("../utils/idSeries");
 const { changeLeadStatus, logLeadActivity } = require("../utils/leadWorkflow");
 const { notifyAdmins } = require("../services/notification.service");
 const { releaseFleetIfIdle } = require("../utils/fleetAvailability");
+const { assertTravelNotTooSoon } = require("../utils/travelTimePolicy");
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -149,6 +151,7 @@ const toPublic = (doc) => {
             paymentStatus: obj.booking.paymentStatus || "",
             paymentMode: obj.booking.paymentMode || "",
             assignmentStatus: obj.booking.assignmentStatus || "UNASSIGNED",
+            tripStatus: obj.booking.tripStatus || "NOT_STARTED",
             vendor: obj.booking.vendor
                 ? {
                       id: String(obj.booking.vendor._id || obj.booking.vendor),
@@ -397,6 +400,56 @@ const parseLeadPayload = async (body, { partial = false, existing = null } = {})
         out.remark = String(body.remark || "").trim();
     }
 
+    // Optional enquiry estimate (prefilled into quotation later)
+    if (body.vehicleCategory !== undefined) {
+        const raw = body.vehicleCategory;
+        if (raw === "" || raw == null) {
+            out.vehicleCategory = null;
+        } else {
+            const ref = String(raw).trim();
+            if (!mongoose.Types.ObjectId.isValid(ref)) {
+                const err = new Error("Invalid vehicle type");
+                err.status = 400;
+                throw err;
+            }
+            const cat = await CarCategory.findById(ref).select("_id");
+            if (!cat) {
+                const err = new Error("Vehicle type not found");
+                err.status = 400;
+                throw err;
+            }
+            out.vehicleCategory = cat._id;
+        }
+    }
+
+    if (body.tripPrice !== undefined) {
+        if (body.tripPrice === "" || body.tripPrice == null) {
+            out.tripPrice = null;
+        } else {
+            const n = Number(body.tripPrice);
+            if (!Number.isFinite(n) || n < 0) {
+                const err = new Error("Trip price must be a non-negative number");
+                err.status = 400;
+                throw err;
+            }
+            out.tripPrice = n;
+        }
+    }
+
+    if (body.gstPercent !== undefined) {
+        if (body.gstPercent === "" || body.gstPercent == null) {
+            out.gstPercent = null;
+        } else {
+            const n = Number(body.gstPercent);
+            if (!Number.isFinite(n) || n < 0) {
+                const err = new Error("GST % must be a non-negative number");
+                err.status = 400;
+                throw err;
+            }
+            out.gstPercent = n;
+        }
+    }
+
     // Status changes go through dedicated changeLeadStatusEndpoint — never via update
 
     return out;
@@ -519,6 +572,10 @@ const checkLeadDuplicates = async (req, res, next) => {
 const createLead = async (req, res, next) => {
     try {
         const payload = await parseLeadPayload(req.body || {}, { partial: false });
+        await assertTravelNotTooSoon({
+            travelDate: payload.travelDate,
+            travelTime: payload.travelTime,
+        });
         const duplicates = await findDuplicateLeads({
             name: payload.name,
             phone: payload.phone,
@@ -628,11 +685,17 @@ const getLeads = async (req, res, next) => {
         const filter = {};
 
         if (status) {
-            const st = String(status).toUpperCase();
-            if (!LEAD_STATUSES.includes(st)) {
-                return res.status(400).json({ success: false, message: "Invalid status" });
+            // Single status or comma-separated: ASSIGNED,TRIP_STARTED,COMPLETED
+            const parts = String(status)
+                .split(",")
+                .map((s) => s.trim().toUpperCase())
+                .filter(Boolean);
+            const invalid = parts.find((st) => !LEAD_STATUSES.includes(st));
+            if (invalid) {
+                return res.status(400).json({ success: false, message: `Invalid status: ${invalid}` });
             }
-            filter.status = st;
+            if (parts.length === 1) filter.status = parts[0];
+            else if (parts.length > 1) filter.status = { $in: parts };
         }
 
         if (leadSource) {
@@ -790,10 +853,16 @@ const getLeads = async (req, res, next) => {
                 .populate("vehicleCategory", "name")
                 .populate("assignedTo", "name email")
                 .populate("convertedCustomer", "code uniqueId name customerType status")
-                .populate(
-                    "booking",
-                    "uniqueId status paymentStatus paymentMode totalAmount totalReceived assignmentStatus"
-                )
+                .populate({
+                    path: "booking",
+                    select:
+                        "uniqueId code status paymentStatus paymentMode totalAmount totalReceived assignmentStatus vendor driver vehicle tripStatus",
+                    populate: [
+                        { path: "vendor", select: "code uniqueId name phone" },
+                        { path: "driver", select: "code uniqueId name phone" },
+                        { path: "vehicle", select: "code uniqueId vehicleNumber" },
+                    ],
+                })
                 .populate("acceptedQuotation", "uniqueId grandTotal status")
                 .skip(skip)
                 .limit(limitNum)
@@ -895,6 +964,11 @@ const updateLead = async (req, res, next) => {
         }
         const payload = await parseLeadPayload(req.body || {}, {
             partial: true,
+            existing: doc,
+        });
+        await assertTravelNotTooSoon({
+            travelDate: payload.travelDate != null ? payload.travelDate : doc.travelDate,
+            travelTime: payload.travelTime != null ? payload.travelTime : doc.travelTime,
             existing: doc,
         });
         Object.assign(doc, payload);

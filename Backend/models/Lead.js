@@ -75,6 +75,9 @@ const leadSchema = new mongoose.Schema(
             ref: "CarCategory",
             default: null,
         },
+        /** Optional enquiry estimate — prefilled into quotation when set */
+        tripPrice: { type: Number, default: null, min: 0 },
+        gstPercent: { type: Number, default: null, min: 0 },
         pickupLocation: { type: String, required: true, trim: true },
         dropLocation: { type: String, required: true, trim: true },
         travelDate: { type: Date, required: true },

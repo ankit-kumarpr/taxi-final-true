@@ -131,6 +131,7 @@ const buildFilter = (query) => {
             { phone: rx },
             { alternatePhone: rx },
             { email: rx },
+            { username: rx },
             { gstNumber: rx },
             { panNumber: rx },
             { "address.city": rx },
@@ -141,7 +142,7 @@ const buildFilter = (query) => {
     return filter;
 };
 
-const validateCore = ({ name, vendorType, phone, email, password, isCreate, address }) => {
+const validateCore = ({ name, vendorType, phone, email, username, password, isCreate, address }) => {
     if (!name || !String(name).trim()) {
         const err = new Error("Company / vendor name is required");
         err.status = 400;
@@ -160,20 +161,29 @@ const validateCore = ({ name, vendorType, phone, email, password, isCreate, addr
         throw err;
     }
 
-    if (!email || !String(email).trim()) {
-        const err = new Error("Login email is required");
+    // Login email / username / password are optional; validate only when provided
+    const loginEmail = email != null ? String(email).trim().toLowerCase() : "";
+    const loginUsername = username != null ? String(username).trim().toLowerCase() : "";
+    const loginPass = password != null ? String(password) : "";
+    if (loginEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginEmail)) {
+        const err = new Error("Enter a valid login email");
         err.status = 400;
         throw err;
     }
-
-    if (isCreate) {
-        if (!password || String(password).length < 6) {
-            const err = new Error("Password must be at least 6 characters");
-            err.status = 400;
-            throw err;
-        }
-    } else if (password != null && String(password).trim() !== "" && String(password).length < 6) {
+    if (loginUsername && !/^[a-z0-9._-]{3,40}$/.test(loginUsername)) {
+        const err = new Error(
+            "Username must be 3–40 chars (letters, numbers, . _ -)"
+        );
+        err.status = 400;
+        throw err;
+    }
+    if (loginPass && loginPass.length < 6) {
         const err = new Error("Password must be at least 6 characters");
+        err.status = 400;
+        throw err;
+    }
+    if (loginPass && !loginEmail && !loginUsername) {
+        const err = new Error("Email or username is required when setting a password");
         err.status = 400;
         throw err;
     }
@@ -261,8 +271,11 @@ const applyPayload = (doc, body, { phoneDigits, pincode }, isCreate) => {
 
     doc.name = String(body.name).trim();
     doc.vendorType = body.vendorType;
-    doc.contactPerson = body.contactPerson != null ? String(body.contactPerson).trim() : "";
-    doc.ownerName = body.ownerName != null ? String(body.ownerName).trim() : "";
+    // TODO: re-enable when Contact Person / Owner Name are collected again on vendor form
+    // doc.contactPerson = body.contactPerson != null ? String(body.contactPerson).trim() : "";
+    // doc.ownerName = body.ownerName != null ? String(body.ownerName).trim() : "";
+    if (doc.contactPerson == null) doc.contactPerson = "";
+    if (doc.ownerName == null) doc.ownerName = "";
     doc.phone = phoneDigits;
     doc.alternatePhone = digitsOnly(body.alternatePhone, 10);
     doc.gstNumber = body.gstNumber != null ? String(body.gstNumber).trim().toUpperCase() : "";
@@ -294,12 +307,15 @@ const applyPayload = (doc, body, { phoneDigits, pincode }, isCreate) => {
     };
 
     if (body.email != null) {
-        doc.email = String(body.email).trim().toLowerCase();
+        const nextEmail = String(body.email).trim().toLowerCase();
+        doc.email = nextEmail || null;
+    }
+    if (body.username != null) {
+        const nextUsername = String(body.username).trim().toLowerCase();
+        doc.username = nextUsername || null;
     }
 
-    if (isCreate) {
-        doc.password = String(body.password);
-    } else if (body.password != null && String(body.password).trim() !== "") {
+    if (body.password != null && String(body.password).trim() !== "") {
         doc.password = String(body.password);
     }
 
@@ -376,10 +392,32 @@ const createVendor = async (req, res, next) => {
             vendorType: body.vendorType,
             phone: body.phone,
             email: body.email,
+            username: body.username,
             password: body.password,
             isCreate: true,
             address,
         });
+
+        const loginEmail = String(body.email || "").trim().toLowerCase();
+        const loginUsername = String(body.username || "").trim().toLowerCase();
+        if (loginEmail) {
+            const emailClash = await Vendor.findOne({ email: loginEmail });
+            if (emailClash) {
+                return res.status(409).json({
+                    success: false,
+                    message: "A vendor with this email already exists",
+                });
+            }
+        }
+        if (loginUsername) {
+            const usernameClash = await Vendor.findOne({ username: loginUsername });
+            if (usernameClash) {
+                return res.status(409).json({
+                    success: false,
+                    message: "A vendor with this username already exists",
+                });
+            }
+        }
 
         const typeDoc = await VendorType.findById(body.vendorType);
         if (!typeDoc) {
@@ -516,6 +554,7 @@ const convertDriverToVendor = async (req, res, next) => {
             vendorType: payload.vendorType,
             phone: payload.phone,
             email: payload.email,
+            username: payload.username,
             password: payload.password,
             isCreate: true,
             address,
@@ -532,12 +571,25 @@ const convertDriverToVendor = async (req, res, next) => {
             });
         }
 
-        const emailClash = await Vendor.findOne({ email: String(payload.email).trim().toLowerCase() });
-        if (emailClash) {
-            return res.status(409).json({
-                success: false,
-                message: "A vendor with this email already exists",
-            });
+        const loginEmail = String(payload.email || "").trim().toLowerCase();
+        const loginUsername = String(payload.username || "").trim().toLowerCase();
+        if (loginEmail) {
+            const emailClash = await Vendor.findOne({ email: loginEmail });
+            if (emailClash) {
+                return res.status(409).json({
+                    success: false,
+                    message: "A vendor with this email already exists",
+                });
+            }
+        }
+        if (loginUsername) {
+            const usernameClash = await Vendor.findOne({ username: loginUsername });
+            if (usernameClash) {
+                return res.status(409).json({
+                    success: false,
+                    message: "A vendor with this username already exists",
+                });
+            }
         }
 
         const uploaded = await collectUploadedDocs(req);
@@ -698,6 +750,7 @@ const updateVendor = async (req, res, next) => {
             vendorType: body.vendorType != null ? body.vendorType : doc.vendorType,
             phone: body.phone != null ? body.phone : doc.phone,
             email: body.email != null ? body.email : doc.email,
+            username: body.username != null ? body.username : doc.username,
             password: body.password,
             isCreate: false,
             address: {
@@ -717,6 +770,37 @@ const updateVendor = async (req, res, next) => {
             }
         }
 
+        const nextEmail =
+            body.email != null ? String(body.email).trim().toLowerCase() : doc.email;
+        const nextUsername =
+            body.username != null
+                ? String(body.username).trim().toLowerCase()
+                : doc.username;
+        if (nextEmail) {
+            const emailClash = await Vendor.findOne({
+                email: nextEmail,
+                _id: { $ne: doc._id },
+            });
+            if (emailClash) {
+                return res.status(409).json({
+                    success: false,
+                    message: "A vendor with this email already exists",
+                });
+            }
+        }
+        if (nextUsername) {
+            const usernameClash = await Vendor.findOne({
+                username: nextUsername,
+                _id: { $ne: doc._id },
+            });
+            if (usernameClash) {
+                return res.status(409).json({
+                    success: false,
+                    message: "A vendor with this username already exists",
+                });
+            }
+        }
+
         const uploaded = await collectUploadedDocs(req);
         const removeIds = parseJsonField(body.removeDocumentIds, []);
 
@@ -727,6 +811,7 @@ const updateVendor = async (req, res, next) => {
                 name: body.name != null ? body.name : doc.name,
                 vendorType: body.vendorType != null ? body.vendorType : String(doc.vendorType),
                 email: body.email != null ? body.email : doc.email,
+                username: body.username != null ? body.username : doc.username,
                 address,
                 emergencyContact: parseJsonField(body.emergencyContact, doc.emergencyContact || {}),
                 bank: parseJsonField(body.bank, doc.bank || {}),
@@ -822,6 +907,7 @@ const exportVendors = async (req, res, next) => {
             Phone: v.phone || "",
             "Alternate Phone": v.alternatePhone || "",
             Email: v.email || "",
+            Username: v.username || "",
             GST: v.gstNumber || "",
             PAN: v.panNumber || "",
             Aadhaar: v.aadhaarNumber || "",

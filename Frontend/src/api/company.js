@@ -7,6 +7,9 @@ export function buildCompanyFormData({
   website,
   gstNumber,
   defaultVendorSharePercent,
+  blockPastTravelTime,
+  leadTimeBufferMinutes,
+  timezone,
   termsAndConditions,
   registeredAddress,
   bankDetails,
@@ -24,6 +27,13 @@ export function buildCompanyFormData({
   if (defaultVendorSharePercent != null && defaultVendorSharePercent !== '') {
     fd.append('defaultVendorSharePercent', String(defaultVendorSharePercent))
   }
+  if (blockPastTravelTime != null) {
+    fd.append('blockPastTravelTime', blockPastTravelTime ? 'true' : 'false')
+  }
+  if (leadTimeBufferMinutes != null && leadTimeBufferMinutes !== '') {
+    fd.append('leadTimeBufferMinutes', String(leadTimeBufferMinutes))
+  }
+  if (timezone != null) fd.append('timezone', timezone)
   if (termsAndConditions != null) fd.append('termsAndConditions', termsAndConditions)
   if (registeredAddress) fd.append('registeredAddress', JSON.stringify(registeredAddress))
   if (bankDetails) fd.append('bankDetails', JSON.stringify(bankDetails))
@@ -38,6 +48,9 @@ export const getCompany = () => apiRequest('/admin/company')
 
 /** Sidebar / favicon — any authenticated admin */
 export const getCompanyBrand = () => apiRequest('/admin/company/brand')
+
+/** Lead travel rules — any authenticated admin */
+export const getCompanyOps = () => apiRequest('/admin/company/ops')
 
 export const saveCompany = (payload) => {
   const body = payload instanceof FormData ? payload : buildCompanyFormData(payload)

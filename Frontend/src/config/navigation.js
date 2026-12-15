@@ -14,7 +14,26 @@ import {
 export const NAVIGATION = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, permissions: ['dashboard.view'] },
 
-  { to: '/leads', label: 'Leads', icon: CalendarDays, permissions: ['leads.view'] },
+  {
+    label: 'Leads',
+    icon: CalendarDays,
+    permissions: ['leads.view'],
+    children: [
+      { to: '/leads', label: 'All Leads', icon: CalendarDays, permissions: ['leads.view'] },
+      {
+        to: '/bookings/unassigned',
+        label: 'Unassigned',
+        icon: CalendarDays,
+        permissions: ['leads.view'],
+      },
+      {
+        to: '/bookings/assigned',
+        label: 'Assigned',
+        icon: CalendarDays,
+        permissions: ['leads.view'],
+      },
+    ],
+  },
   { to: '/customers', label: 'Customers', icon: Users, permissions: ['customers.view'] },
   { to: '/drivers', label: 'Drivers', icon: UserCheck, permissions: ['drivers.view'] },
   {

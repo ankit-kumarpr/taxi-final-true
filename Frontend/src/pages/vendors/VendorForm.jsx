@@ -57,6 +57,7 @@ const emptyForm = {
     ifscCode: '',
   },
   email: '',
+  username: '',
   password: '',
   confirmPassword: '',
   status: 'ACTIVE',
@@ -99,6 +100,8 @@ export default function VendorForm() {
   const [vendorTypes, setVendorTypes] = useState([])
   const [files, setFiles] = useState({})
   const [otherFiles, setOtherFiles] = useState([])
+  const [fileInputKeys, setFileInputKeys] = useState({})
+  const [otherInputKey, setOtherInputKey] = useState(0)
   const [existingDocs, setExistingDocs] = useState([])
   const [removeDocumentIds, setRemoveDocumentIds] = useState([])
   const [showPassword, setShowPassword] = useState(false)
@@ -161,6 +164,7 @@ export default function VendorForm() {
             ifscCode: v.bank?.ifscCode || '',
           },
           email: v.email || '',
+          username: v.username || '',
           password: '',
           confirmPassword: '',
           status: v.status || 'ACTIVE',
@@ -316,13 +320,23 @@ export default function VendorForm() {
       }
     }
     if (index === 4) {
-      if (!form.email.trim()) next.email = 'Required'
-      if (!isEdit || isConvert) {
-        if (!form.password || form.password.length < 6) next.password = 'Min 6 characters'
-        if (form.password !== form.confirmPassword) next.confirmPassword = 'Passwords do not match'
-      } else if (form.password) {
+      // Login fields are all optional
+      const email = form.email.trim()
+      const username = form.username.trim().toLowerCase()
+      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        next.email = 'Enter a valid email'
+      }
+      if (username && !/^[a-z0-9._-]{3,40}$/.test(username)) {
+        next.username = '3–40 chars: letters, numbers, . _ -'
+      }
+      if (form.password) {
+        if (!email && !username) {
+          next.email = 'Email or username required with password'
+        }
         if (form.password.length < 6) next.password = 'Min 6 characters'
         if (form.password !== form.confirmPassword) next.confirmPassword = 'Passwords do not match'
+      } else if (form.confirmPassword) {
+        next.confirmPassword = 'Enter password first'
       }
     }
     setErrors(next)
@@ -339,6 +353,10 @@ export default function VendorForm() {
 
   const goBack = () => setStep((s) => Math.max(s - 1, 0))
 
+  const bumpFileInput = (key) => {
+    setFileInputKeys((k) => ({ ...k, [key]: (k[key] || 0) + 1 }))
+  }
+
   const onPickFile = (key, fileList) => {
     const file = fileList?.[0] || null
     if (!file) {
@@ -352,9 +370,19 @@ export default function VendorForm() {
     const err = validateFile(file)
     if (err) {
       addToast(err, 'error')
+      bumpFileInput(key)
       return
     }
     setFiles((f) => ({ ...f, [key]: file }))
+  }
+
+  const clearNewFile = (key) => {
+    setFiles((f) => {
+      const next = { ...f }
+      delete next[key]
+      return next
+    })
+    bumpFileInput(key)
   }
 
   const onPickOthers = (fileList) => {
@@ -363,15 +391,28 @@ export default function VendorForm() {
       const err = validateFile(file)
       if (err) {
         addToast(err, 'error')
+        setOtherInputKey((k) => k + 1)
         return
       }
     }
-    setOtherFiles(picked)
+    setOtherFiles((prev) => [...prev, ...picked])
+    setOtherInputKey((k) => k + 1)
+  }
+
+  const clearOtherFile = (index) => {
+    setOtherFiles((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const clearAllOtherFiles = () => {
+    setOtherFiles([])
+    setOtherInputKey((k) => k + 1)
   }
 
   const markRemoveDoc = (docId) => {
     if (!docId) return
-    setRemoveDocumentIds((ids) => [...ids, String(docId)])
+    setRemoveDocumentIds((ids) =>
+      ids.includes(String(docId)) ? ids : [...ids, String(docId)]
+    )
   }
 
   const handleSubmit = async () => {
@@ -388,8 +429,9 @@ export default function VendorForm() {
       const payload = {
         name: form.name.trim(),
         vendorType: form.vendorType,
-        contactPerson: form.contactPerson.trim(),
-        ownerName: form.ownerName.trim(),
+        // TODO: re-enable when Contact Person / Owner Name fields are shown again
+        // contactPerson: form.contactPerson.trim(),
+        // ownerName: form.ownerName.trim(),
         phone: form.phone,
         alternatePhone: form.alternatePhone,
         gstNumber: form.gstNumber.trim(),
@@ -416,6 +458,7 @@ export default function VendorForm() {
           ifscCode: form.bank.ifscCode.trim(),
         },
         email: form.email.trim(),
+        username: form.username.trim().toLowerCase(),
         password: form.password,
         status: form.status,
         useGlobalShare: form.useGlobalShare,
@@ -560,6 +603,7 @@ export default function VendorForm() {
                   />
                 )}
               </FormField>
+              {/* TODO: re-enable Contact Person / Owner Name when needed
               <FormField label="Contact Person Name">
                 <input
                   className="form-input"
@@ -574,6 +618,7 @@ export default function VendorForm() {
                   onChange={(e) => setField('ownerName', e.target.value)}
                 />
               </FormField>
+              */}
               <FormField label="Mobile Number" required error={errors.phone}>
                 <input
                   className="form-input"
@@ -759,26 +804,40 @@ export default function VendorForm() {
               {FILE_FIELDS.map((field) => (
                 <FormField key={field.key} label={`${field.label} (optional)`}>
                   <input
+                    key={`${field.key}-${fileInputKeys[field.key] || 0}`}
                     type="file"
-                    accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                    accept=".jpg,.jpeg,.png,.webp,.avif,.pdf,image/jpeg,image/png,image/webp,image/avif,application/pdf"
                     className="form-input py-2"
                     onChange={(e) => onPickFile(field.key, e.target.files)}
                   />
                   {files[field.key] ? (
-                    <p className="form-helper mt-1">{files[field.key].name}</p>
+                    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md border border-border bg-[#FAFAFC] px-2.5 py-1.5">
+                      <p className="text-[12px] text-text truncate" title={files[field.key].name}>
+                        New: {files[field.key].name}
+                      </p>
+                      <button
+                        type="button"
+                        className="text-[12px] font-medium text-danger shrink-0"
+                        onClick={() => clearNewFile(field.key)}
+                      >
+                        Remove
+                      </button>
+                    </div>
                   ) : existingByKey[field.key] ? (
-                    <div className="mt-1 flex items-center gap-2 text-[12px]">
+                    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md border border-border bg-[#FAFAFC] px-2.5 py-1.5">
                       <a
                         href={existingByKey[field.key].url}
                         target="_blank"
                         rel="noreferrer"
-                        className="text-primary hover:underline"
+                        className="text-[12px] text-primary hover:underline truncate"
                       >
-                        Current file
+                        {existingByKey[field.key].originalName ||
+                          existingByKey[field.key].name ||
+                          'Current file'}
                       </a>
                       <button
                         type="button"
-                        className="text-danger"
+                        className="text-[12px] font-medium text-danger shrink-0"
                         onClick={() => markRemoveDoc(docKey(existingByKey[field.key]))}
                       >
                         Remove
@@ -789,23 +848,65 @@ export default function VendorForm() {
               ))}
               <FormField label="Other Documents (optional)" className="sm:col-span-2">
                 <input
+                  key={`others-${otherInputKey}`}
                   type="file"
                   multiple
-                  accept=".jpg,.jpeg,.png,.pdf,image/jpeg,image/png,application/pdf"
+                  accept=".jpg,.jpeg,.png,.webp,.avif,.pdf,image/jpeg,image/png,image/webp,image/avif,application/pdf"
                   className="form-input py-2"
                   onChange={(e) => onPickOthers(e.target.files)}
                 />
                 {otherFiles.length > 0 && (
-                  <p className="form-helper mt-1">{otherFiles.length} new file(s) selected</p>
+                  <ul className="mt-2 space-y-1.5">
+                    {otherFiles.map((file, index) => (
+                      <li
+                        key={`${file.name}-${file.size}-${index}`}
+                        className="flex items-center justify-between gap-2 rounded-md border border-border bg-[#FAFAFC] px-2.5 py-1.5"
+                      >
+                        <p className="text-[12px] text-text truncate" title={file.name}>
+                          New: {file.name}
+                        </p>
+                        <button
+                          type="button"
+                          className="text-[12px] font-medium text-danger shrink-0"
+                          onClick={() => clearOtherFile(index)}
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                    {otherFiles.length > 1 ? (
+                      <li>
+                        <button
+                          type="button"
+                          className="text-[11px] text-text-secondary hover:text-danger"
+                          onClick={clearAllOtherFiles}
+                        >
+                          Remove all new files
+                        </button>
+                      </li>
+                    ) : null}
+                  </ul>
                 )}
                 {existingOthers.length > 0 && (
-                  <ul className="mt-2 space-y-1">
+                  <ul className="mt-2 space-y-1.5">
                     {existingOthers.map((d) => (
-                      <li key={docKey(d)} className="flex items-center gap-2 text-[12px]">
-                        <a href={d.url} target="_blank" rel="noreferrer" className="text-primary hover:underline">
+                      <li
+                        key={docKey(d)}
+                        className="flex items-center justify-between gap-2 rounded-md border border-border bg-[#FAFAFC] px-2.5 py-1.5"
+                      >
+                        <a
+                          href={d.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[12px] text-primary hover:underline truncate"
+                        >
                           {d.name || d.originalName || 'Document'}
                         </a>
-                        <button type="button" className="text-danger" onClick={() => markRemoveDoc(docKey(d))}>
+                        <button
+                          type="button"
+                          className="text-[12px] font-medium text-danger shrink-0"
+                          onClick={() => markRemoveDoc(docKey(d))}
+                        >
                           Remove
                         </button>
                       </li>
@@ -821,21 +922,32 @@ export default function VendorForm() {
           <div>
             <h2 className="text-[18px] font-semibold text-text mb-1">Login account</h2>
             <p className="text-[12px] text-text-secondary mb-5">
-              Vendor isi email/password se login karega
+              Sab optional hai. Email, username aur password abhi skip kar sakte ho — baad mein edit se
+              add.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <FormField label="Email" required error={errors.email}>
+              <FormField label="Email" error={errors.email}>
                 <input
                   type="email"
                   className="form-input"
                   value={form.email}
                   onChange={(e) => setField('email', e.target.value)}
-                  autoComplete="off"
+                  placeholder="e.g. vendor@example.com"
+                  autoComplete="email"
+                />
+              </FormField>
+              <FormField label="Username" error={errors.username}>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={form.username}
+                  onChange={(e) => setField('username', e.target.value)}
+                  placeholder="e.g. shatabadi.travels"
+                  autoComplete="username"
                 />
               </FormField>
               <FormField
-                label={isEdit ? 'Password (leave blank to keep)' : 'Password'}
-                required={!isEdit}
+                label={isEdit ? 'Password (leave blank to keep)' : 'Password (optional)'}
                 error={errors.password}
               >
                 <div className="relative">
@@ -856,11 +968,7 @@ export default function VendorForm() {
                   </button>
                 </div>
               </FormField>
-              <FormField
-                label="Confirm Password"
-                required={!isEdit || Boolean(form.password)}
-                error={errors.confirmPassword}
-              >
+              <FormField label="Confirm Password (optional)" error={errors.confirmPassword}>
                 <div className="relative">
                   <input
                     type={showConfirm ? 'text' : 'password'}

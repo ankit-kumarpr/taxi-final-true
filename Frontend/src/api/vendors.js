@@ -38,6 +38,7 @@ export function buildVendorFormData(payload = {}) {
     emergencyContact,
     bank,
     email,
+    username,
     password,
     status,
     useGlobalShare,
@@ -49,8 +50,9 @@ export function buildVendorFormData(payload = {}) {
 
   if (name != null) fd.append('name', name)
   if (vendorType != null) fd.append('vendorType', vendorType)
-  if (contactPerson != null) fd.append('contactPerson', contactPerson)
-  if (ownerName != null) fd.append('ownerName', ownerName)
+  // TODO: re-enable when Contact Person / Owner Name fields are shown again
+  // if (contactPerson != null) fd.append('contactPerson', contactPerson)
+  // if (ownerName != null) fd.append('ownerName', ownerName)
   if (phone != null) fd.append('phone', phone)
   if (alternatePhone != null) fd.append('alternatePhone', alternatePhone)
   if (gstNumber != null) fd.append('gstNumber', gstNumber)
@@ -60,7 +62,9 @@ export function buildVendorFormData(payload = {}) {
   if (address) fd.append('address', JSON.stringify(address))
   if (emergencyContact) fd.append('emergencyContact', JSON.stringify(emergencyContact))
   if (bank) fd.append('bank', JSON.stringify(bank))
-  if (email != null) fd.append('email', email)
+  // Login fields optional — send even when empty so backend can clear/skip
+  if (email != null) fd.append('email', String(email).trim())
+  if (username != null) fd.append('username', String(username).trim().toLowerCase())
   if (password) fd.append('password', password)
   if (status) fd.append('status', status)
   if (useGlobalShare != null) fd.append('useGlobalShare', useGlobalShare ? 'true' : 'false')
