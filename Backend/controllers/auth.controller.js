@@ -15,31 +15,49 @@ const timingSafeCompare = (a, b) => {
 
 const isProd = process.env.NODE_ENV === "production";
 
-const refreshCookieOptions = {
+/**
+ * Vercel (FE) + Render (BE) = cross-site cookies.
+ * Browsers only keep them with SameSite=None; Secure.
+ * Set CROSS_SITE_COOKIES=1 on Render if NODE_ENV is not production.
+ */
+const crossSiteCookies =
+    isProd ||
+    String(process.env.CROSS_SITE_COOKIES || "").trim() === "1" ||
+    String(process.env.COOKIE_SAMESITE || "")
+        .trim()
+        .toLowerCase() === "none";
+
+const cookieBase = {
     httpOnly: true,
-    secure: isProd,
-    sameSite: isProd ? "none" : "lax",
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    path: "/",
+    secure: crossSiteCookies,
+    sameSite: crossSiteCookies ? "none" : "lax",
+};
+
+const parseExpiryMs = (raw, fallbackMs) => {
+    const s = String(raw || "").trim();
+    if (!s) return fallbackMs;
+    const m = s.match(/^(\d+)([smhd])$/i);
+    if (!m) return fallbackMs;
+    const n = Number(m[1]);
+    const unit = m[2].toLowerCase();
+    const mult = unit === "s" ? 1000 : unit === "m" ? 60_000 : unit === "h" ? 3_600_000 : 86_400_000;
+    return n * mult;
+};
+
+const refreshCookieOptions = {
+    ...cookieBase,
+    maxAge: parseExpiryMs(process.env.REFRESH_TOKEN_EXPIRY, 7 * 24 * 60 * 60 * 1000),
 };
 
 const accessCookieOptions = {
-    httpOnly: true,
-    secure: isProd,
-    sameSite: isProd ? "none" : "lax",
-    maxAge: 15 * 60 * 1000,
+    ...cookieBase,
+    maxAge: parseExpiryMs(process.env.ACCESS_TOKEN_EXPIRY, 60 * 60 * 1000),
 };
 
 const clearAuthCookies = (res) => {
-    res.clearCookie("refreshToken", {
-        httpOnly: true,
-        secure: isProd,
-        sameSite: isProd ? "none" : "lax",
-    });
-    res.clearCookie("accessToken", {
-        httpOnly: true,
-        secure: isProd,
-        sameSite: isProd ? "none" : "lax",
-    });
+    res.clearCookie("refreshToken", { ...cookieBase });
+    res.clearCookie("accessToken", { ...cookieBase });
 };
 
 const MAX_LOGIN_ATTEMPTS = 5;

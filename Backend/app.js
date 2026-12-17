@@ -57,10 +57,12 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS
 app.use(
     cors({
         origin: (origin, callback) => {
+            // Non-browser / same-origin tools
             if (!origin) return callback(null, true);
             const cleanOrigin = origin.trim().replace(/\/+$/, "");
-            if (allowedOrigins.includes(cleanOrigin) || allowedOrigins.includes("*")) {
-                return callback(null, true);
+            if (allowedOrigins.includes("*") || allowedOrigins.includes(cleanOrigin)) {
+                // Must echo exact origin when credentials: true (Vercel ↔ Render)
+                return callback(null, cleanOrigin);
             }
             return callback(new Error(`CORS policy: origin '${origin}' is not allowed`));
         },
