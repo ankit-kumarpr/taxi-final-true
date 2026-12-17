@@ -13,27 +13,6 @@ const timingSafeCompare = (a, b) => {
     }
 };
 
-const isProd = process.env.NODE_ENV === "production";
-
-/**
- * Vercel (FE) + Render (BE) = cross-site cookies.
- * Browsers only keep them with SameSite=None; Secure.
- * Set CROSS_SITE_COOKIES=1 on Render if NODE_ENV is not production.
- */
-const crossSiteCookies =
-    isProd ||
-    String(process.env.CROSS_SITE_COOKIES || "").trim() === "1" ||
-    String(process.env.COOKIE_SAMESITE || "")
-        .trim()
-        .toLowerCase() === "none";
-
-const cookieBase = {
-    httpOnly: true,
-    path: "/",
-    secure: crossSiteCookies,
-    sameSite: crossSiteCookies ? "none" : "lax",
-};
-
 const parseExpiryMs = (raw, fallbackMs) => {
     const s = String(raw || "").trim();
     if (!s) return fallbackMs;
@@ -41,31 +20,67 @@ const parseExpiryMs = (raw, fallbackMs) => {
     if (!m) return fallbackMs;
     const n = Number(m[1]);
     const unit = m[2].toLowerCase();
-    const mult = unit === "s" ? 1000 : unit === "m" ? 60_000 : unit === "h" ? 3_600_000 : 86_400_000;
+    const mult =
+        unit === "s" ? 1000 : unit === "m" ? 60_000 : unit === "h" ? 3_600_000 : 86_400_000;
     return n * mult;
 };
 
-const refreshCookieOptions = {
-    ...cookieBase,
-    maxAge: parseExpiryMs(process.env.REFRESH_TOKEN_EXPIRY, 7 * 24 * 60 * 60 * 1000),
+/**
+ * Vercel → Render is cross-site. Browsers reject Lax cookies in that case.
+ * Decide from request Origin (not only NODE_ENV) so misconfigured Render still works.
+ */
+const buildCookieBase = (req) => {
+    const origin = String(req?.headers?.origin || "").trim().toLowerCase();
+    const host = String(req?.headers?.host || "").toLowerCase();
+    const envForceNone =
+        String(process.env.CROSS_SITE_COOKIES || "").trim() === "1" ||
+        String(process.env.COOKIE_SAMESITE || "")
+            .trim()
+            .toLowerCase() === "none" ||
+        process.env.NODE_ENV === "production";
+    const envForceLax =
+        String(process.env.COOKIE_SAMESITE || "")
+            .trim()
+            .toLowerCase() === "lax";
+
+    const originIsLocal =
+        !origin ||
+        origin.includes("localhost") ||
+        origin.includes("127.0.0.1");
+    const hostIsLocal = host.includes("localhost") || host.includes("127.0.0.1");
+
+    // Cross-site when browser Origin is a real remote site (e.g. *.vercel.app)
+    const crossSite = envForceLax
+        ? false
+        : envForceNone || (!originIsLocal && Boolean(origin)) || (!hostIsLocal && !originIsLocal);
+
+    return {
+        httpOnly: true,
+        path: "/",
+        secure: crossSite,
+        sameSite: crossSite ? "none" : "lax",
+    };
 };
 
-const accessCookieOptions = {
-    ...cookieBase,
-    maxAge: parseExpiryMs(process.env.ACCESS_TOKEN_EXPIRY, 60 * 60 * 1000),
-};
-
-const clearAuthCookies = (res) => {
-    res.clearCookie("refreshToken", { ...cookieBase });
-    res.clearCookie("accessToken", { ...cookieBase });
+const clearAuthCookies = (res, req) => {
+    const base = buildCookieBase(req);
+    res.clearCookie("refreshToken", base);
+    res.clearCookie("accessToken", base);
 };
 
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOGIN_LOCK_MS = 15 * 60 * 1000;
 
-const setAuthCookies = (res, accessToken, refreshToken) => {
-    res.cookie("accessToken", accessToken, accessCookieOptions);
-    res.cookie("refreshToken", refreshToken, refreshCookieOptions);
+const setAuthCookies = (res, accessToken, refreshToken, req) => {
+    const base = buildCookieBase(req);
+    res.cookie("accessToken", accessToken, {
+        ...base,
+        maxAge: parseExpiryMs(process.env.ACCESS_TOKEN_EXPIRY, 60 * 60 * 1000),
+    });
+    res.cookie("refreshToken", refreshToken, {
+        ...base,
+        maxAge: parseExpiryMs(process.env.REFRESH_TOKEN_EXPIRY, 7 * 24 * 60 * 60 * 1000),
+    });
 };
 
 const buildAdminPayload = async (userDoc) => {
@@ -189,7 +204,7 @@ const login = async (req, res, next) => {
         admin.loginLockUntil = null;
         await admin.save();
 
-        setAuthCookies(res, accessToken, refresh);
+        setAuthCookies(res, accessToken, refresh, req);
         return res.status(200).json({
             success: true,
             message: "Login successful",
@@ -228,7 +243,7 @@ const refreshToken = async (req, res, next) => {
                 account.refreshToken = null;
                 await account.save();
             }
-            clearAuthCookies(res);
+            clearAuthCookies(res, req);
             return res.status(401).json({
                 success: false,
                 message: "Invalid refresh token — please login again",
@@ -241,7 +256,7 @@ const refreshToken = async (req, res, next) => {
         if (refreshTv !== userTv) {
             account.refreshToken = null;
             await account.save();
-            clearAuthCookies(res);
+            clearAuthCookies(res, req);
             return res.status(401).json({
                 success: false,
                 message: "Session revoked — please login again",
@@ -252,7 +267,7 @@ const refreshToken = async (req, res, next) => {
         if (account.status === "BLOCKED" || account.status === "INACTIVE") {
             account.refreshToken = null;
             await account.save();
-            clearAuthCookies(res);
+            clearAuthCookies(res, req);
             return res.status(403).json({
                 success: false,
                 message: "Account is not allowed to refresh token",
@@ -265,7 +280,7 @@ const refreshToken = async (req, res, next) => {
         account.refreshToken = hashToken(newRefreshToken);
         await account.save();
 
-        setAuthCookies(res, newAccessToken, newRefreshToken);
+        setAuthCookies(res, newAccessToken, newRefreshToken, req);
 
         res.status(200).json({
             success: true,
@@ -284,7 +299,7 @@ const logout = async (req, res, next) => {
             $inc: { tokenVersion: 1 },
         });
 
-        clearAuthCookies(res);
+        clearAuthCookies(res, req);
 
         res.status(200).json({ success: true, message: "Logged out successfully" });
     } catch (error) {
@@ -394,7 +409,7 @@ const updateMyProfile = async (req, res, next) => {
 
         await user.save();
         if (newPassword) {
-            clearAuthCookies(res);
+            clearAuthCookies(res, req);
         }
         return res.status(200).json({
             success: true,
