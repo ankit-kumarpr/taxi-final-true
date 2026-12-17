@@ -190,7 +190,7 @@ function quotationFormFromLead(lead) {
     baseFare:
       lead?.tripPrice != null && lead.tripPrice !== '' ? lead.tripPrice : '',
     gstPercent:
-      lead?.gstPercent != null && lead.gstPercent !== '' ? lead.gstPercent : 18,
+      lead?.gstPercent != null && lead.gstPercent !== '' ? lead.gstPercent : '',
     discount: 0,
     tollCharges: lead?.tollCharges != null && lead.tollCharges !== '' ? lead.tollCharges : 0,
     parkingCharges:
@@ -857,7 +857,10 @@ export default function LeadDetail() {
         travelEndDate: qtForm.travelEndDate || null,
         totalDays: calcTotalDays(qtForm.travelDate, qtForm.travelEndDate, qtForm.totalDays || 1),
         baseFare: Number(qtForm.baseFare),
-        gstPercent: Number(qtForm.gstPercent),
+        gstPercent:
+          qtForm.gstPercent === '' || qtForm.gstPercent == null
+            ? 0
+            : Number(qtForm.gstPercent) || 0,
         discount: Number(qtForm.discount) || 0,
         tollCharges: Number(qtForm.tollCharges) || 0,
         parkingCharges: Number(qtForm.parkingCharges) || 0,
@@ -1572,7 +1575,7 @@ export default function LeadDetail() {
                                     validityNotes: q.validityNotes || '',
                                     validUntil: q.validUntil || '',
                                     baseFare: q.baseFare,
-                                    gstPercent: q.gstPercent ?? 18,
+                                    gstPercent: q.gstPercent ?? '',
                                     discount: q.discount ?? 0,
                                     tollCharges: q.tollCharges ?? 0,
                                     parkingCharges: q.parkingCharges ?? 0,

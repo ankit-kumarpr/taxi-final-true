@@ -26,7 +26,7 @@ export const LEAD_STATUSES = [
 /** Client-side quotation totals (server validates on save). */
 export function calcQuotationTotals({
   baseFare = 0,
-  gstPercent = 18,
+  gstPercent = 0,
   discount = 0,
   additionalCharges = 0,
   tollCharges = 0,

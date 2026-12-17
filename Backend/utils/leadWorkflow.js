@@ -207,7 +207,7 @@ const logLeadActivity = async ({
 
 const calcQuotationTotals = ({
     baseFare = 0,
-    gstPercent = 18,
+    gstPercent = 0,
     discount = 0,
     additionalCharges = 0,
     tollCharges = 0,

@@ -178,7 +178,7 @@ const parseQuotationBody = async (body, lead, { partial = false, existing = null
 
     const totals = calcQuotationTotals({
         baseFare: body.baseFare != null ? body.baseFare : existing?.baseFare ?? 0,
-        gstPercent: body.gstPercent != null ? body.gstPercent : existing?.gstPercent ?? 18,
+        gstPercent: body.gstPercent != null ? body.gstPercent : existing?.gstPercent ?? 0,
         discount: body.discount != null ? body.discount : existing?.discount ?? 0,
         tollCharges: hasBreakdownInput ? moneyField("tollCharges") : existing?.tollCharges ?? 0,
         parkingCharges: hasBreakdownInput

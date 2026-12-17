@@ -946,7 +946,7 @@ export default function LeadForm() {
       const extras = extraChargesTotal()
       const quoteJson = await createQuotation(leadCode, {
         baseFare: Number(form.tripPrice),
-        gstPercent: form.gstPercent === '' ? 18 : Number(form.gstPercent),
+        gstPercent: form.gstPercent === '' ? 0 : Number(form.gstPercent) || 0,
         tollCharges: Number(form.tollCharges) || 0,
         parkingCharges: Number(form.parkingCharges) || 0,
         otherCharges: Number(form.otherCharges) || 0,
@@ -1039,7 +1039,7 @@ export default function LeadForm() {
       const extras = extraChargesTotal()
       const quoteJson = await createQuotation(leadCode, {
         baseFare: Number(form.tripPrice),
-        gstPercent: form.gstPercent === '' ? 18 : Number(form.gstPercent),
+        gstPercent: form.gstPercent === '' ? 0 : Number(form.gstPercent) || 0,
         tollCharges: Number(form.tollCharges) || 0,
         parkingCharges: Number(form.parkingCharges) || 0,
         otherCharges: Number(form.otherCharges) || 0,
@@ -1148,7 +1148,7 @@ export default function LeadForm() {
           const extras = extraChargesTotal()
           const quoteJson = await createQuotation(leadCode, {
             baseFare: Number(form.tripPrice),
-            gstPercent: form.gstPercent === '' ? 18 : Number(form.gstPercent),
+            gstPercent: form.gstPercent === '' ? 0 : Number(form.gstPercent) || 0,
             tollCharges: Number(form.tollCharges) || 0,
             parkingCharges: Number(form.parkingCharges) || 0,
             otherCharges: Number(form.otherCharges) || 0,

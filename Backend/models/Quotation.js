@@ -82,7 +82,7 @@ const quotationSchema = new mongoose.Schema(
 
         /** Pricing (INR) */
         baseFare: { type: Number, required: true, min: 0 },
-        gstPercent: { type: Number, default: 18, min: 0, max: 100 },
+        gstPercent: { type: Number, default: 0, min: 0, max: 100 },
         gstAmount: { type: Number, default: 0, min: 0 },
         discount: { type: Number, default: 0, min: 0 },
         /** Breakdown (from lead); additionalCharges = sum for totals/compat */
