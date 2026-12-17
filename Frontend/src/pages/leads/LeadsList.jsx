@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import {
   CalendarClock,
   ChevronDown,
+  Download,
   Eye,
   FileText,
   Filter,
@@ -23,6 +24,15 @@ import Pagination from '../../components/ui/Pagination'
 import ConfirmationDialog from '../../components/ui/ConfirmationDialog'
 import Modal from '../../components/ui/Modal'
 import FormField from '../../components/ui/FormField'
+import BookingRowDetailsModal from '../../components/ui/BookingRowDetailsModal'
+import DriverFareFields, {
+  driverFareBodyFromForm,
+  driverFareDeficit,
+  driverFareOverConfirmMessage,
+  isDriverFareOverTotal,
+  moneyToInput,
+  resolveBookingTotalFare,
+} from '../../components/ui/DriverFareFields'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { useListQuery } from '../../hooks/useListQuery'
@@ -33,24 +43,28 @@ import {
   getLeadStats,
   changeLeadStatus,
   assignFleet,
-  startTrip,
+  completeTrip,
   createInvoice,
+  exportLeadsExcel,
+  exportLeadsPdf,
   LEAD_SOURCES,
   LEAD_STATUSES,
 } from '../../api/leads'
 import { CUSTOMER_TYPES } from '../../api/customers'
+import CustomerTypeBadge, { customerTypeLabel } from '../../components/ui/CustomerTypeBadge'
 import { listTripTypes } from '../../api/tripTypes'
 import { listVendors } from '../../api/vendors'
 import { listDrivers } from '../../api/drivers'
 import { listVehicles } from '../../api/vehicles'
-import { formatCurrency, formatDate } from '../../utils/format'
+import { formatCurrency, formatDate, formatTravelRange } from '../../utils/format'
 
 const VIEW_OPTIONS = [
   { value: 'All', label: 'All leads' },
   { value: 'unassigned', label: 'Unassigned' },
   { value: 'assigned', label: 'Assigned' },
+  { value: 'completed', label: 'Completed' },
 ]
-const ASSIGNED_STATUS_CSV = 'ASSIGNED,TRIP_STARTED,COMPLETED'
+const ASSIGNED_STATUS_CSV = 'ASSIGNED,TRIP_STARTED'
 const OTHER_VENDOR = '__other__'
 
 const SOURCE_LABEL = Object.fromEntries(LEAD_SOURCES.map((s) => [s.value, s.label]))
@@ -118,14 +132,21 @@ export default function LeadsList() {
   const [statusSaving, setStatusSaving] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [assignTarget, setAssignTarget] = useState(null)
+  const [detailsTarget, setDetailsTarget] = useState(null)
   const [assignBusy, setAssignBusy] = useState(false)
+  const [fareOverConfirm, setFareOverConfirm] = useState(null)
+  const fareOverActionRef = useRef(null)
   const [actionBusyCode, setActionBusyCode] = useState('')
+  const [completeTarget, setCompleteTarget] = useState(null)
+  const [exportBusy, setExportBusy] = useState('')
   const [fleetOptions, setFleetOptions] = useState({ vendors: [], drivers: [], vehicles: [] })
   const [assignForm, setAssignForm] = useState({
     vendor: '',
     driver: '',
     vehicle: '',
     availabilityFilter: 'FREE',
+    driverFare: '',
+    driverAdvancePaid: '',
     notifyEmail: true,
     notifyWhatsApp: true,
     notifySms: true,
@@ -135,10 +156,61 @@ export default function LeadsList() {
   const canChangeStatus = can('leads.status') || can('leads.edit')
   const canCancelBooking = can('leads.bookings_cancel')
   const canAssign = can('leads.bookings_confirm') || can('leads.edit') || can('leads.view')
-  const canStartTrip =
+  const canCompleteTrip =
     can('leads.bookings_complete') || can('leads.bookings_confirm') || can('leads.edit')
   const canCreateInvoice = can('invoices.create') || can('leads.edit')
   const listView = filters.view || ''
+
+  const buildFilterParams = useCallback(() => {
+    const params = {}
+    if (search) params.search = search
+    if (listView === 'unassigned') {
+      params.status = 'UNASSIGNED'
+    } else if (listView === 'assigned') {
+      const st = String(filters.status || '').toUpperCase()
+      params.status = ['ASSIGNED', 'TRIP_STARTED'].includes(st) ? st : ASSIGNED_STATUS_CSV
+    } else if (listView === 'completed') {
+      params.status = 'COMPLETED'
+    } else if (filters.status) {
+      params.status = filters.status
+    }
+    if (filters.leadSource) params.leadSource = filters.leadSource
+    if (filters.tripType) params.tripType = filters.tripType
+    if (filters.travelDateFrom) params.travelDateFrom = filters.travelDateFrom
+    if (filters.travelDateTo) params.travelDateTo = filters.travelDateTo
+    if (filters.mobile) params.mobile = filters.mobile
+    if (filters.leadId) params.leadId = filters.leadId
+    if (filters.paymentStatus) params.paymentStatus = filters.paymentStatus
+    return params
+  }, [
+    search,
+    listView,
+    filters.status,
+    filters.leadSource,
+    filters.tripType,
+    filters.travelDateFrom,
+    filters.travelDateTo,
+    filters.mobile,
+    filters.leadId,
+    filters.paymentStatus,
+  ])
+
+  const handleExport = async (kind) => {
+    if (!can('leads.view')) {
+      addToast('No export permission', 'error')
+      return
+    }
+    setExportBusy(kind)
+    try {
+      if (kind === 'excel') await exportLeadsExcel(buildFilterParams())
+      else await exportLeadsPdf(buildFilterParams())
+      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success')
+    } catch (err) {
+      addToast(err.message || 'Export failed', 'error')
+    } finally {
+      setExportBusy('')
+    }
+  }
 
   useEffect(() => {
     listTripTypes({ limit: 100, page: 1 })
@@ -161,9 +233,9 @@ export default function LeadsList() {
         params.status = 'UNASSIGNED'
       } else if (listView === 'assigned') {
         const st = String(filters.status || '').toUpperCase()
-        params.status = ['ASSIGNED', 'TRIP_STARTED', 'COMPLETED'].includes(st)
-          ? st
-          : ASSIGNED_STATUS_CSV
+        params.status = ['ASSIGNED', 'TRIP_STARTED'].includes(st) ? st : ASSIGNED_STATUS_CSV
+      } else if (listView === 'completed') {
+        params.status = 'COMPLETED'
       } else if (filters.status) {
         params.status = filters.status
       }
@@ -217,12 +289,14 @@ export default function LeadsList() {
       return [
         { value: 'All', label: 'All assigned' },
         { value: 'ASSIGNED', label: 'Assigned' },
-        { value: 'TRIP_STARTED', label: 'Trip started' },
-        { value: 'COMPLETED', label: 'Completed' },
+        { value: 'TRIP_STARTED', label: 'Assigned (legacy)' },
       ]
     }
     if (listView === 'unassigned') {
       return [{ value: 'UNASSIGNED', label: 'Unassigned' }]
+    }
+    if (listView === 'completed') {
+      return [{ value: 'COMPLETED', label: 'Completed' }]
     }
     return [
       { value: 'All', label: 'All statuses' },
@@ -259,6 +333,8 @@ export default function LeadsList() {
       driver: row.booking?.driver?.code || '',
       vehicle: row.booking?.vehicle?.code || '',
       availabilityFilter: 'FREE',
+      driverFare: moneyToInput(row.booking?.driverFare),
+      driverAdvancePaid: moneyToInput(row.booking?.driverAdvancePaid),
       notifyEmail: true,
       notifyWhatsApp: true,
       notifySms: true,
@@ -279,45 +355,44 @@ export default function LeadsList() {
     }
   }
 
-  const submitAssign = async () => {
+  const submitAssign = () => {
     if (!assignTarget) return
     if (!assignForm.vendor || !assignForm.driver || !assignForm.vehicle) {
       addToast('Vendor, driver and vehicle required', 'warning')
       return
     }
-    setAssignBusy(true)
-    try {
-      await assignFleet(assignTarget.code, {
-        vendor: assignForm.vendor === OTHER_VENDOR ? 'other' : assignForm.vendor,
-        driver: assignForm.driver,
-        vehicle: assignForm.vehicle,
-        notifyEmail: assignForm.notifyEmail,
-        notifyWhatsApp: assignForm.notifyWhatsApp,
-        notifySms: assignForm.notifySms,
+    const totalFare = resolveBookingTotalFare(assignTarget)
+    const run = async () => {
+      setAssignBusy(true)
+      try {
+        await assignFleet(assignTarget.code, {
+          vendor: assignForm.vendor === OTHER_VENDOR ? 'other' : assignForm.vendor,
+          driver: assignForm.driver,
+          vehicle: assignForm.vehicle,
+          ...driverFareBodyFromForm(assignForm),
+          notifyEmail: assignForm.notifyEmail,
+          notifyWhatsApp: assignForm.notifyWhatsApp,
+          notifySms: assignForm.notifySms,
+        })
+        addToast('Fleet assigned', 'success')
+        setAssignTarget(null)
+        load()
+        loadStats()
+      } catch (err) {
+        addToast(err.message || 'Assign failed', 'error')
+      } finally {
+        setAssignBusy(false)
+      }
+    }
+    if (isDriverFareOverTotal(assignForm.driverFare, totalFare)) {
+      fareOverActionRef.current = run
+      setFareOverConfirm({
+        message: driverFareOverConfirmMessage(assignForm.driverFare, totalFare),
+        loss: driverFareDeficit(assignForm.driverFare, totalFare),
       })
-      addToast('Fleet assigned', 'success')
-      setAssignTarget(null)
-      load()
-      loadStats()
-    } catch (err) {
-      addToast(err.message || 'Assign failed', 'error')
-    } finally {
-      setAssignBusy(false)
+      return
     }
-  }
-
-  const runStartTrip = async (row) => {
-    setActionBusyCode(row.code)
-    try {
-      await startTrip(row.code)
-      addToast('Trip started', 'success')
-      load()
-      loadStats()
-    } catch (err) {
-      addToast(err.message || 'Start trip failed', 'error')
-    } finally {
-      setActionBusyCode('')
-    }
+    run()
   }
 
   const runCreateInvoice = async (row) => {
@@ -325,9 +400,36 @@ export default function LeadsList() {
     try {
       await createInvoice(row.code)
       addToast('Invoice created', 'success')
-      navigate(`/leads/${row.code}?tab=booking`)
+      load()
+      loadStats()
     } catch (err) {
       addToast(err.message || 'Invoice failed', 'error')
+    } finally {
+      setActionBusyCode('')
+    }
+  }
+
+  const runCompleteAndInvoice = async () => {
+    const row = completeTarget
+    if (!row?.code) return
+    setActionBusyCode(row.code)
+    setCompleteTarget(null)
+    try {
+      await completeTrip(row.code)
+      try {
+        await createInvoice(row.code)
+        addToast('Trip completed · invoice generated', 'success')
+      } catch (invErr) {
+        addToast(
+          invErr.message ||
+            'Trip completed, but invoice failed — Completed list se Invoice banao',
+          'warning'
+        )
+      }
+      load()
+      loadStats()
+    } catch (err) {
+      addToast(err.message || 'Complete trip failed', 'error')
     } finally {
       setActionBusyCode('')
     }
@@ -400,13 +502,18 @@ export default function LeadsList() {
           value: stats.QUOTATION_SENT ?? 0,
           filter: 'QUOTATION_SENT',
         },
-        { key: 'UNASSIGNED', label: 'Unassigned', value: stats.UNASSIGNED ?? 0, filter: 'UNASSIGNED' },
-        { key: 'ASSIGNED', label: 'Assigned', value: stats.ASSIGNED ?? 0, filter: 'ASSIGNED' },
         {
-          key: 'TRIP_STARTED',
-          label: 'Trip Started',
-          value: stats.TRIP_STARTED ?? 0,
-          filter: 'TRIP_STARTED',
+          key: 'QUOTATION_ACCEPTED',
+          label: 'Quotation Accepted',
+          value: stats.QUOTATION_ACCEPTED ?? 0,
+          filter: 'QUOTATION_ACCEPTED',
+        },
+        { key: 'UNASSIGNED', label: 'Unassigned', value: stats.UNASSIGNED ?? 0, filter: 'UNASSIGNED' },
+        {
+          key: 'ASSIGNED',
+          label: 'Assigned',
+          value: (stats.ASSIGNED ?? 0) + (stats.TRIP_STARTED ?? 0),
+          filter: 'ASSIGNED',
         },
         { key: 'COMPLETED', label: 'Completed', value: stats.COMPLETED ?? 0, filter: 'COMPLETED' },
         { key: 'LOST', label: 'Lost', value: stats.LOST ?? 0, filter: 'LOST' },
@@ -446,6 +553,26 @@ export default function LeadsList() {
             >
               <RefreshCw size={14} />
             </button>
+            {can('leads.view') ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={Boolean(exportBusy)}
+                  onClick={() => handleExport('excel')}
+                >
+                  <Download size={14} /> {exportBusy === 'excel' ? '…' : 'Excel'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={Boolean(exportBusy)}
+                  onClick={() => handleExport('pdf')}
+                >
+                  <FileText size={14} /> {exportBusy === 'pdf' ? '…' : 'PDF'}
+                </button>
+              </>
+            ) : null}
             {can('leads.create') ? (
               <>
                 <button
@@ -478,7 +605,6 @@ export default function LeadsList() {
                 (c.filter === 'UNASSIGNED'
                   ? listView === 'unassigned'
                   : c.filter === 'ASSIGNED' ||
-                      c.filter === 'TRIP_STARTED' ||
                       c.filter === 'COMPLETED'
                     ? listView === 'assigned' &&
                       (filters.status === c.filter ||
@@ -491,10 +617,17 @@ export default function LeadsList() {
                   setListView(listView === 'unassigned' ? 'All' : 'unassigned')
                   return
                 }
-                if (c.filter === 'ASSIGNED' || c.filter === 'TRIP_STARTED' || c.filter === 'COMPLETED') {
+                if (c.filter === 'ASSIGNED') {
+                  setFilters({
+                    view: listView === 'assigned' && !filters.status ? '' : 'assigned',
+                    status: '',
+                  })
+                  return
+                }
+                if (c.filter === 'COMPLETED') {
                   setFilters({
                     view: 'assigned',
-                    status: listView === 'assigned' && filters.status === c.filter ? '' : c.filter,
+                    status: listView === 'assigned' && filters.status === 'COMPLETED' ? '' : 'COMPLETED',
                   })
                   return
                 }
@@ -557,8 +690,12 @@ export default function LeadsList() {
         ) : null}
         {listView === 'assigned' ? (
           <p className="text-[12px] text-text-secondary">
-            Fleet assigned / in trip / completed — start trip or create invoice without opening full
-            lead details.
+            Fleet assigned / in trip — start trip or complete from here.
+          </p>
+        ) : null}
+        {listView === 'completed' ? (
+          <p className="text-[12px] text-text-secondary">
+            Completed trips — fleet, payment, and invoice from here.
           </p>
         ) : null}
 
@@ -569,11 +706,13 @@ export default function LeadsList() {
                 value={
                   listView === 'unassigned'
                     ? 'UNASSIGNED'
-                    : filters.status || 'All'
+                    : listView === 'completed'
+                      ? 'COMPLETED'
+                      : filters.status || 'All'
                 }
                 onChange={(v) => setFilter('status', v === 'All' ? '' : v)}
                 options={statusOptions}
-                disabled={listView === 'unassigned'}
+                disabled={listView === 'unassigned' || listView === 'completed'}
               />
               <FilterDropdown
                 value={filters.leadSource || 'All'}
@@ -647,39 +786,54 @@ export default function LeadsList() {
             }
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left min-w-[1100px]">
+          <div className="overflow-hidden">
+            <table className="w-full text-left table-fixed">
               <thead>
-                <tr className="border-b border-border bg-[#FAFAFC] text-[11px] uppercase tracking-wide text-text-secondary">
-                  <th className="px-4 py-3 font-medium w-14">Sr. No</th>
-                  <th className="px-4 py-3 font-medium">Lead ID</th>
-                  <th className="px-4 py-3 font-medium">Customer</th>
-                  <th className="px-4 py-3 font-medium">Mobile</th>
-                  <th className="px-4 py-3 font-medium">Travel Date</th>
-                  <th className="px-4 py-3 font-medium">Pickup</th>
-                  <th className="px-4 py-3 font-medium">Drop</th>
-                  <th className="px-4 py-3 font-medium">Lead Status</th>
-                  {listView === 'assigned' ? (
-                    <>
-                      <th className="px-4 py-3 font-medium">Driver</th>
-                      <th className="px-4 py-3 font-medium">Vehicle</th>
-                    </>
+                <tr className="border-b border-border bg-surface-muted text-[10px] uppercase tracking-wide text-text-secondary">
+                  <th className="pl-3 pr-1 py-2 font-medium w-8">#</th>
+                  <th className="px-1.5 py-2 font-medium w-[9%]">Lead ID</th>
+                  <th className="px-1.5 py-2 font-medium w-[13%]">Customer</th>
+                  <th className="px-1.5 py-2 font-medium w-[8%]">Type</th>
+                  <th className="px-1.5 py-2 font-medium w-[9%]">Mobile</th>
+                  <th className="px-1.5 py-2 font-medium w-[11%]">Travel</th>
+                  <th className="px-1.5 py-2 font-medium w-[10%]">Pickup</th>
+                  <th className="px-1.5 py-2 font-medium w-[10%]">Drop</th>
+                  <th className="px-1.5 py-2 font-medium w-[8%]">Zone</th>
+                  <th className="px-1.5 py-2 font-medium w-[9%]">Status</th>
+                  {listView === 'assigned' || listView === 'completed' ? (
+                    <th className="px-1.5 py-2 font-medium w-[10%]">Fleet</th>
                   ) : listView === 'unassigned' ? (
-                    <th className="px-4 py-3 font-medium">Booking</th>
-                  ) : (
-                    <th className="px-4 py-3 font-medium">Next Follow-up</th>
-                  )}
-                  <th className="px-4 py-3 font-medium">
-                    {listView === 'unassigned' || listView === 'assigned' ? 'Amount' : 'Quotation'}
+                    <th className="px-1.5 py-2 font-medium w-[9%]">Booking</th>
+                  ) : null}
+                  <th className="px-1.5 py-2 font-medium w-[7%]">
+                    {listView === 'unassigned' ||
+                    listView === 'assigned' ||
+                    listView === 'completed'
+                      ? 'Amt'
+                      : 'Fare'}
                   </th>
-                  <th className="px-4 py-3 font-medium">Payment</th>
-                  <th className="px-4 py-3 font-medium w-12" />
+                  <th className="px-1.5 py-2 font-medium w-[7%]">Pay</th>
+                  <th className="px-1 py-2 font-medium w-10" />
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r, index) => {
                   const becameCustomer = Boolean(r.convertedCustomer?.code || r.becameCustomer)
-                  const nf = r.nextFollowUp
+                  const customerTypeValue = String(
+                    r.convertedCustomer?.customerType || ''
+                  ).toUpperCase()
+                  const isB2bOrVerified =
+                    customerTypeValue === 'B2B' || customerTypeValue === 'VERIFIED'
+                  // Make customer for Normal / not-yet Verified|B2B (even if already linked as Normal)
+                  const showMakeCustomer =
+                    canConvert &&
+                    !isB2bOrVerified &&
+                    listView !== 'unassigned' &&
+                    listView !== 'assigned' &&
+                    listView !== 'completed'
+                  const typeLabel = customerTypeValue
+                    ? customerTypeLabel(customerTypeValue)
+                    : 'Normal'
                   const srNo = (page - 1) * (pagination.limit || limit) + index + 1
                   const statusMenuItems = LEAD_STATUSES.filter((s) => {
                     if (!MANUAL_STATUS_VALUES.has(s.value)) return false
@@ -689,7 +843,8 @@ export default function LeadsList() {
                       s.value === 'ASSIGNED' ||
                       s.value === 'TRIP_STARTED' ||
                       s.value === 'COMPLETED' ||
-                      s.value === 'QUOTATION_SENT'
+                      s.value === 'QUOTATION_SENT' ||
+                      s.value === 'QUOTATION_ACCEPTED'
                     ) {
                       return false
                     }
@@ -703,110 +858,133 @@ export default function LeadsList() {
                   }))
 
                   return (
-                    <tr key={r.code} className="border-b border-border last:border-0 hover:bg-[#FAFAFC]/50">
-                      <td className="px-4 py-3 text-[12px] text-text-secondary tabular-nums">{srNo}</td>
-                      <td className="px-4 py-3 text-[12px] font-semibold tracking-wide text-primary">
-                        <Link to={`/leads/${r.code}`}>{r.uniqueId || '—'}</Link>
+                    <tr key={r.code} className="border-b border-border last:border-0 hover:bg-surface-muted/50">
+                      <td className="pl-3 pr-2 py-2 text-[11px] text-text-secondary tabular-nums">{srNo}</td>
+                      <td className="px-2 py-2 text-[11px] font-semibold tracking-wide text-primary truncate">
+                        <Link to={`/leads/${r.code}`} title={r.uniqueId || ''}>
+                          {r.uniqueId || '—'}
+                        </Link>
                       </td>
-                      <td className="px-4 py-3">
-                        <Link to={`/leads/${r.code}`} className="font-medium text-[13px] text-primary">
+                      <td className="px-2 py-2 min-w-0">
+                        <Link
+                          to={`/leads/${r.code}`}
+                          className="font-medium text-[12px] text-primary block truncate"
+                          title={r.name}
+                        >
                           {r.name}
                         </Link>
                         {r.email ? (
-                          <p className="text-[11px] text-text-secondary truncate max-w-[140px]">{r.email}</p>
+                          <p className="text-[10px] text-text-secondary truncate" title={r.email}>
+                            {r.email}
+                          </p>
                         ) : null}
-                        {becameCustomer ? (
-                          <Link
+                      </td>
+                      <td className="px-2 py-2">
+                        {becameCustomer && r.convertedCustomer?.code ? (
+                          <CustomerTypeBadge
+                            type={customerTypeValue || 'UNVERIFIED'}
+                            label={typeLabel}
                             to={`/customers/${r.convertedCustomer.code}`}
-                            className={`inline-flex mt-0.5 items-center rounded px-1.5 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${
-                              r.convertedCustomer?.customerType === 'VERIFIED'
-                                ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/15'
-                                : r.convertedCustomer?.customerType === 'B2B'
-                                  ? 'bg-sky-50 text-sky-700 ring-sky-600/15'
-                                  : 'bg-amber-50 text-amber-800 ring-amber-600/15'
-                            }`}
-                          >
-                            {CUSTOMER_TYPES.find(
-                              (t) => t.value === r.convertedCustomer?.customerType
-                            )?.label ||
-                              r.convertedCustomer?.customerType ||
-                              'Unverified'}
-                          </Link>
-                        ) : null}
+                            size="xs"
+                          />
+                        ) : (
+                          <CustomerTypeBadge type="UNVERIFIED" size="xs" />
+                        )}
                       </td>
-                      <td className="px-4 py-3 text-[12px] font-medium">{r.phone}</td>
-                      <td className="px-4 py-3 text-[12px]">
-                        <p>{formatDate(r.travelDate)}</p>
+                      <td className="px-2 py-2 text-[11px] font-medium whitespace-nowrap">{r.phone}</td>
+                      <td className="px-2 py-2 text-[11px] whitespace-nowrap">
+                        <p title={formatTravelRange(r.travelDate, r.travelEndDate)}>
+                          {formatTravelRange(r.travelDate, r.travelEndDate)}
+                        </p>
                         {r.travelTime ? (
-                          <p className="text-[11px] text-text-secondary">{r.travelTime}</p>
+                          <p className="text-[10px] text-text-secondary">{r.travelTime}</p>
                         ) : null}
                       </td>
-                      <td className="px-4 py-3 text-[12px] max-w-[120px] truncate" title={r.pickupLocation}>
-                        {r.pickupLocation}
+                      <td
+                        className="px-1.5 py-2 text-[11px] truncate"
+                        title={r.pickupLocation || ''}
+                      >
+                        {r.pickupLocation || '—'}
                       </td>
-                      <td className="px-4 py-3 text-[12px] max-w-[120px] truncate" title={r.dropLocation}>
-                        {r.dropLocation}
+                      <td
+                        className="px-1.5 py-2 text-[11px] truncate"
+                        title={r.dropLocation || ''}
+                      >
+                        {r.dropLocation || '—'}
                       </td>
-                      <td className="px-4 py-3">
-                        <StatusBadge status={r.status} />
-                      </td>
-                      {listView === 'assigned' ? (
-                        <>
-                          <td className="px-4 py-3 text-[12px]">
-                            {r.booking?.driver?.name || '—'}
-                            {r.booking?.driver?.phone ? (
-                              <p className="text-[11px] text-text-secondary">
-                                {r.booking.driver.phone}
-                              </p>
-                            ) : null}
-                          </td>
-                          <td className="px-4 py-3 text-[12px] font-medium">
-                            {r.booking?.vehicle?.vehicleNumber || '—'}
-                          </td>
-                        </>
-                      ) : listView === 'unassigned' ? (
-                        <td className="px-4 py-3 text-[12px] font-medium text-primary">
-                          {r.booking?.uniqueId || r.booking?.code || '—'}
-                        </td>
-                      ) : (
-                        <td className="px-4 py-3 text-[11px] text-text-secondary">
-                          {nf?.date ? (
-                            <>
-                              {formatDate(nf.date)}
-                              {nf.time ? ` ${nf.time}` : ''}
-                            </>
-                          ) : (
-                            '—'
-                          )}
-                        </td>
-                      )}
-                      <td className="px-4 py-3 text-[12px]">
-                        {listView === 'unassigned' || listView === 'assigned' ? (
-                          r.booking?.totalAmount != null || r.quotationAmount != null ? (
-                            <span className="font-medium">
-                              {formatCurrency(r.booking?.totalAmount ?? r.quotationAmount)}
-                            </span>
-                          ) : (
-                            '—'
-                          )
-                        ) : r.quotationAmount != null ? (
-                          <div>
-                            <span className="font-medium">{formatCurrency(r.quotationAmount)}</span>
-                            {r.quotationStatus ? (
-                              <div className="mt-0.5">
-                                <StatusBadge status={r.quotationStatus} />
-                              </div>
-                            ) : null}
-                          </div>
+                      <td className="px-1.5 py-2 text-[11px] truncate" title={r.zone?.name || ''}>
+                        {r.zone?.name ? (
+                          <span className="inline-flex items-center gap-1 min-w-0 max-w-full">
+                            <span
+                              className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: r.zone.color || '#2563EB' }}
+                            />
+                            <span className="truncate">{r.zone.name}</span>
+                          </span>
                         ) : (
                           '—'
                         )}
                       </td>
-                      <td className="px-4 py-3">
-                        {r.paymentStatus ? <StatusBadge status={r.paymentStatus} /> : '—'}
+                      <td className="px-2 py-2 overflow-hidden align-middle">
+                        <StatusBadge
+                          status={r.status}
+                          className="!max-w-full !px-1.5 !text-[10px]"
+                        />
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1.5 justify-end">
+                      {listView === 'assigned' || listView === 'completed' ? (
+                        <td className="px-1.5 py-2 text-[11px] min-w-0">
+                          <p className="truncate" title={r.booking?.driver?.name || ''}>
+                            {r.booking?.driver?.name || '—'}
+                          </p>
+                          <p
+                            className="text-[10px] font-medium text-text-secondary truncate"
+                            title={r.booking?.vehicle?.vehicleNumber || ''}
+                          >
+                            {r.booking?.vehicle?.vehicleNumber || '—'}
+                          </p>
+                        </td>
+                      ) : listView === 'unassigned' ? (
+                        <td className="px-1.5 py-2 text-[11px] font-medium text-primary truncate">
+                          {r.booking?.uniqueId || r.booking?.code || '—'}
+                        </td>
+                      ) : null}
+                      <td className="px-2 py-2 text-[11px] font-medium whitespace-nowrap overflow-hidden">
+                        {listView === 'unassigned' ||
+                        listView === 'assigned' ||
+                        listView === 'completed'
+                          ? r.booking?.totalAmount != null || r.quotationAmount != null
+                            ? formatCurrency(r.booking?.totalAmount ?? r.quotationAmount)
+                            : '—'
+                          : r.tripPrice != null && r.tripPrice !== ''
+                            ? formatCurrency(r.tripPrice)
+                            : r.quotationAmount != null
+                              ? formatCurrency(r.quotationAmount)
+                              : '—'}
+                      </td>
+                      <td className="px-2 py-2 overflow-hidden align-middle">
+                        {r.paymentStatus ? (
+                          <StatusBadge
+                            status={r.paymentStatus}
+                            className="!max-w-full !px-1.5 !text-[10px]"
+                          />
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="px-1 py-2">
+                        <div className="flex items-center gap-1 justify-end">
+                          {listView === 'unassigned' ||
+                          listView === 'assigned' ||
+                          listView === 'completed' ? (
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm px-2"
+                              title="Details"
+                              onClick={() => setDetailsTarget(r)}
+                            >
+                              <Eye size={13} />
+                            </button>
+                          ) : null}
                           {listView === 'unassigned' && canAssign ? (
                             <button
                               type="button"
@@ -816,43 +994,49 @@ export default function LeadsList() {
                               Assign
                             </button>
                           ) : null}
-                          {listView === 'assigned' && r.status === 'ASSIGNED' && canStartTrip ? (
+                          {listView === 'completed' && canCreateInvoice ? (
                             <button
                               type="button"
                               className="btn btn-primary btn-sm"
-                              disabled={actionBusyCode === r.code}
-                              onClick={() => runStartTrip(r)}
-                            >
-                              {actionBusyCode === r.code ? '…' : 'Start'}
-                            </button>
-                          ) : null}
-                          {listView === 'assigned' && r.status === 'COMPLETED' && canCreateInvoice ? (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
                               disabled={actionBusyCode === r.code}
                               onClick={() => runCreateInvoice(r)}
                             >
                               <FileText size={13} /> Invoice
                             </button>
                           ) : null}
-                          {listView === 'assigned' && r.status === 'TRIP_STARTED' ? (
+                          {listView === 'assigned' &&
+                          (r.status === 'ASSIGNED' || r.status === 'TRIP_STARTED') &&
+                          canCompleteTrip ? (
                             <button
                               type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => navigate(`/leads/${r.code}?tab=booking`)}
+                              className="btn btn-primary btn-sm"
+                              disabled={actionBusyCode === r.code}
+                              onClick={() => setCompleteTarget(r)}
                             >
-                              Complete
+                              {actionBusyCode === r.code ? '…' : 'Complete'}
                             </button>
                           ) : null}
                           <ActionMenu
                             items={[
                               {
+                                key: 'details',
+                                label: 'Details',
+                                icon: Eye,
+                                hidden:
+                                  listView !== 'unassigned' &&
+                                  listView !== 'assigned' &&
+                                  listView !== 'completed',
+                                onClick: () => setDetailsTarget(r),
+                              },
+                              {
                                 key: 'assign',
                                 label: listView === 'assigned' ? 'Change fleet' : 'Assign fleet',
                                 icon: UserPlus,
                                 tone: 'primary',
-                                hidden: !canAssign || !['UNASSIGNED', 'ASSIGNED', 'TRIP_STARTED'].includes(r.status),
+                                hidden:
+                                  listView === 'completed' ||
+                                  !canAssign ||
+                                  !['UNASSIGNED', 'ASSIGNED', 'TRIP_STARTED'].includes(r.status),
                                 onClick: () => openAssignModal(r),
                               },
                               {
@@ -875,7 +1059,10 @@ export default function LeadsList() {
                                 label: 'Follow-up',
                                 icon: CalendarClock,
                                 tone: 'primary',
-                                hidden: listView === 'unassigned' || listView === 'assigned',
+                                hidden:
+                                  listView === 'unassigned' ||
+                                  listView === 'assigned' ||
+                                  listView === 'completed',
                                 onClick: () => navigate(`/leads/${r.code}?tab=followups`),
                               },
                               {
@@ -897,10 +1084,11 @@ export default function LeadsList() {
                               },
                               {
                                 key: 'convert',
-                                label: 'Convert to Customer',
+                                label: 'Make customer',
                                 icon: UserPlus,
                                 tone: 'primary',
-                                hidden: !canConvert || becameCustomer || listView === 'unassigned' || listView === 'assigned',
+                                // Normal / unlinked — pick Verified or B2B (or keep Normal)
+                                hidden: !showMakeCustomer,
                                 onClick: () => {
                                   setCustomerType('UNVERIFIED')
                                   setConvertTarget(r)
@@ -1017,15 +1205,21 @@ export default function LeadsList() {
                 setConverting(true)
                 try {
                   const json = await convertLead(convertTarget.code, { customerType })
-                  addToast('Lead converted to customer', 'success')
+                  addToast(
+                    json?.upgraded
+                      ? json.message || 'Customer type updated'
+                      : json?.alreadyLinked
+                        ? json.message || 'Already linked to customer'
+                        : 'Lead converted to customer',
+                    json?.alreadyLinked && !json?.upgraded ? 'warning' : 'success'
+                  )
                   setConvertTarget(null)
-                  navigate(`/customers/${json.data?.code}`)
+                  load()
                 } catch (err) {
-                  const existingCode = err?.data?.data?.code
-                  if (existingCode) {
-                    addToast(err.message || 'Already converted', 'error')
+                  if (err?.data?.data?.code) {
+                    addToast(err.message || 'Already converted', 'warning')
                     setConvertTarget(null)
-                    navigate(`/customers/${existingCode}`)
+                    load()
                     return
                   }
                   addToast(err.message || 'Convert failed', 'error')
@@ -1041,9 +1235,10 @@ export default function LeadsList() {
       >
         <div className="space-y-3">
           <p className="text-[13px] text-text-secondary">
-            Create a customer from{' '}
+            Create or upgrade customer for{' '}
             <span className="font-medium text-text">{convertTarget?.name}</span>
-            {convertTarget?.phone ? ` (${convertTarget.phone})` : ''}. Default type is Unverified.
+            {convertTarget?.phone ? ` (${convertTarget.phone})` : ''}. Normal can be upgraded to
+            Verified or B2B.
           </p>
           <FormField label="Customer type" required>
             <select
@@ -1061,6 +1256,17 @@ export default function LeadsList() {
           </FormField>
         </div>
       </Modal>
+
+      <BookingRowDetailsModal
+        open={Boolean(detailsTarget)}
+        row={detailsTarget}
+        onClose={() => setDetailsTarget(null)}
+        canAssign={canAssign}
+        onAssign={(row) => {
+          setDetailsTarget(null)
+          openAssignModal(row)
+        }}
+      />
 
       <Modal
         open={Boolean(assignTarget)}
@@ -1097,7 +1303,9 @@ export default function LeadsList() {
           <p className="text-[12px] text-text-secondary">
             {assignTarget?.name}
             {assignTarget?.phone ? ` · ${assignTarget.phone}` : ''}
-            {assignTarget?.travelDate ? ` · ${formatDate(assignTarget.travelDate)}` : ''}
+            {assignTarget?.travelDate
+              ? ` · ${formatTravelRange(assignTarget.travelDate, assignTarget.travelEndDate)}`
+              : ''}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FormField label="Vendor" required>
@@ -1174,6 +1382,13 @@ export default function LeadsList() {
               </select>
             </FormField>
           </div>
+          <DriverFareFields
+            totalFare={resolveBookingTotalFare(assignTarget)}
+            driverFare={assignForm.driverFare}
+            driverAdvancePaid={assignForm.driverAdvancePaid}
+            disabled={assignBusy}
+            onChange={(patch) => setAssignForm((f) => ({ ...f, ...patch }))}
+          />
           <div className="flex flex-wrap gap-3 text-[12px]">
             {[
               ['notifyEmail', 'Email'],
@@ -1194,6 +1409,44 @@ export default function LeadsList() {
           </div>
         </div>
       </Modal>
+
+      <ConfirmationDialog
+        open={Boolean(fareOverConfirm)}
+        title="Driver fare above total"
+        message={
+          fareOverConfirm?.message ||
+          'Driver fare is higher than total fare. Margin will go negative. Continue?'
+        }
+        confirmLabel={
+          fareOverConfirm?.loss != null
+            ? `Confirm (−${formatCurrency(fareOverConfirm.loss)})`
+            : 'Continue'
+        }
+        danger
+        onConfirm={() => {
+          const fn = fareOverActionRef.current
+          fareOverActionRef.current = null
+          setFareOverConfirm(null)
+          if (typeof fn === 'function') fn()
+        }}
+        onClose={() => {
+          fareOverActionRef.current = null
+          setFareOverConfirm(null)
+        }}
+      />
+
+      <ConfirmationDialog
+        open={Boolean(completeTarget)}
+        title="Complete trip?"
+        message={
+          completeTarget
+            ? `${completeTarget.uniqueId || completeTarget.name}: trip complete hogi, Completed me chali jayegi, aur invoice generate hogi.`
+            : ''
+        }
+        confirmLabel="Complete & invoice"
+        onConfirm={runCompleteAndInvoice}
+        onClose={() => setCompleteTarget(null)}
+      />
 
       <ConfirmationDialog
         open={Boolean(deleteTarget)}

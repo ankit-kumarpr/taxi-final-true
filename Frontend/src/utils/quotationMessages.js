@@ -1,4 +1,4 @@
-import { formatCurrency, formatDate } from './format'
+import { formatCurrency, formatDate, formatTravelRange } from './format'
 
 /**
  * Keep in sync with Backend/utils/quotationMessages.js
@@ -10,6 +10,7 @@ export function buildQuotationMessages({
   customerName = 'Customer',
   quotationNo = '',
   travelDate,
+  travelEndDate = null,
   pickupAddress = '',
   dropAddress = '',
   vehicleType = '',
@@ -21,7 +22,9 @@ export function buildQuotationMessages({
   const name = String(customerName || 'Customer').trim() || 'Customer'
   const qNo = String(quotationNo || '').trim() || '—'
   const amount = formatCurrency(grandTotal)
-  const dateLabel = formatDate(travelDate)
+  const dateLabel = formatTravelRange(travelDate, travelEndDate)
+  const endLabel =
+    travelEndDate && String(dateLabel).includes('–') ? formatDate(travelEndDate) : null
   const route = [pickupAddress, dropAddress].filter(Boolean).join(' → ') || '—'
   const vehicle = String(vehicleType || '').trim() || '—'
   const trip = String(travelType || '').trim()
@@ -42,6 +45,7 @@ export function buildQuotationMessages({
     ``,
     `• Quotation No: *${qNo}*`,
     `• Travel Date: ${dateLabel}`,
+    endLabel ? `• End Date: ${endLabel}` : null,
     trip ? `• Travel Type: ${trip}` : null,
     `• Route: ${route}`,
     `• Vehicle: ${vehicle}`,
@@ -70,6 +74,7 @@ export function buildQuotationMessages({
     ``,
     `Quotation No   : ${qNo}`,
     `Travel Date    : ${dateLabel}`,
+    endLabel ? `End Date       : ${endLabel}` : null,
     trip ? `Travel Type    : ${trip}` : null,
     `Route          : ${route}`,
     `Vehicle        : ${vehicle}`,
@@ -95,5 +100,10 @@ export function buildQuotationMessages({
     ? `${brand}: Hi ${name}, quotation ${qNo} for ${dateLabel} is ready. Total ${amount}. View PDF: ${pdfLink}`
     : `${brand}: Hi ${name}, quotation ${qNo} for ${dateLabel} is ready. Total ${amount}. Please check your email/WhatsApp for the PDF.`
 
-  return { whatsapp, emailSubject, email, sms }
+  return {
+    whatsapp,
+    emailSubject,
+    email,
+    sms: String(sms).slice(0, 160),
+  }
 }

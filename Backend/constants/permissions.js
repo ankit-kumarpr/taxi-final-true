@@ -90,6 +90,11 @@ const PERMISSION_GROUPS = [
             { key: "trip_types.edit", label: "Edit trip type" },
             { key: "trip_types.status", label: "Change trip type status" },
             { key: "trip_types.delete", label: "Delete trip type" },
+            { key: "zones.view", label: "View zones" },
+            { key: "zones.create", label: "Create zone" },
+            { key: "zones.edit", label: "Edit zone" },
+            { key: "zones.status", label: "Change zone status" },
+            { key: "zones.delete", label: "Delete zone" },
         ],
     },
     {
@@ -104,17 +109,8 @@ const PERMISSION_GROUPS = [
         key: "accounts",
         label: "Accounts",
         permissions: [
-            { key: "accounts.view", label: "View accounts dashboard & money lists" },
-            { key: "accounts.payments", label: "Void / manage payment records" },
-            { key: "accounts.ledger", label: "Day book — expenses, opening, sync" },
-            { key: "accounts.export", label: "Export accounts CSV" },
-        ],
-    },
-    {
-        key: "reports",
-        label: "Reports",
-        permissions: [
-            { key: "reports.view", label: "View reports" },
+            { key: "accounts.view", label: "View accounts payment details" },
+            { key: "accounts.export", label: "Export accounts PDF / Excel" },
         ],
     },
     {

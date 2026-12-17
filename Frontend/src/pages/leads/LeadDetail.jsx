@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
@@ -25,6 +25,14 @@ import StatusBadge from '../../components/ui/StatusBadge'
 import ConfirmationDialog from '../../components/ui/ConfirmationDialog'
 import Modal from '../../components/ui/Modal'
 import FormField from '../../components/ui/FormField'
+import DriverFareFields, {
+  driverFareBodyFromForm,
+  driverFareDeficit,
+  driverFareOverConfirmMessage,
+  isDriverFareOverTotal,
+  moneyToInput,
+  resolveBookingTotalFare,
+} from '../../components/ui/DriverFareFields'
 import EmptyState from '../../components/ui/EmptyState'
 import Pagination from '../../components/ui/Pagination'
 import { useAuth } from '../../context/AuthContext'
@@ -61,7 +69,7 @@ import {
   getPaymentSummary,
   confirmBooking,
   assignFleet,
-  startTrip,
+  updateFleetDriverFare,
   completeTrip,
   getLeadBooking,
   getRazorpayStatus,
@@ -77,12 +85,14 @@ import {
   LEAD_STATUSES,
 } from '../../api/leads'
 import { CUSTOMER_TYPES } from '../../api/customers'
+import CustomerTypeBadge, { customerTypeLabel } from '../../components/ui/CustomerTypeBadge'
 import { listCarCategories } from '../../api/carCategories'
 import { listVendors } from '../../api/vendors'
 import { listDrivers } from '../../api/drivers'
 import { listVehicles } from '../../api/vehicles'
 import { getCompany } from '../../api/company'
-import { formatCurrency, formatDate, formatDateTime } from '../../utils/format'
+import { calcTotalDays, formatCurrency, formatDate, formatDateTime, formatTravelRange } from '../../utils/format'
+import { defaultSendChannels } from '../../utils/sendChannels'
 import { buildQuotationMessages } from '../../utils/quotationMessages'
 
 const SOURCE_LABEL = Object.fromEntries(LEAD_SOURCES.map((s) => [s.value, s.label]))
@@ -139,7 +149,7 @@ const OTHER_VENDOR = '__other__'
 
 function Tile({ label, value, children }) {
   return (
-    <div className="rounded-lg bg-[#FAFAFC] border border-border px-3 py-2.5">
+    <div className="rounded-lg bg-surface-muted border border-border px-3 py-2.5">
       <p className="text-[11px] text-text-secondary mb-0.5">{label}</p>
       {children || <p className="text-[13px] font-medium text-text break-words">{value ?? '—'}</p>}
     </div>
@@ -181,7 +191,14 @@ function quotationFormFromLead(lead) {
     gstPercent:
       lead?.gstPercent != null && lead.gstPercent !== '' ? lead.gstPercent : 18,
     discount: 0,
-    additionalCharges: 0,
+    tollCharges: lead?.tollCharges != null && lead.tollCharges !== '' ? lead.tollCharges : 0,
+    parkingCharges:
+      lead?.parkingCharges != null && lead.parkingCharges !== '' ? lead.parkingCharges : 0,
+    otherCharges: lead?.otherCharges != null && lead.otherCharges !== '' ? lead.otherCharges : 0,
+    additionalCharges:
+      (Number(lead?.tollCharges) || 0) +
+      (Number(lead?.parkingCharges) || 0) +
+      (Number(lead?.otherCharges) || 0),
   }
 }
 
@@ -303,11 +320,16 @@ export default function LeadDetail() {
     vehicle: '',
     availabilityFilter: 'All',
     changeReason: '',
+    driverFare: '',
+    driverAdvancePaid: '',
     notifyEmail: true,
     notifyWhatsApp: true,
     notifySms: true,
   })
   const [assignBusy, setAssignBusy] = useState(false)
+  const [fareBusy, setFareBusy] = useState(false)
+  const [fareOverConfirm, setFareOverConfirm] = useState(null) // { message, loss } | null
+  const fareOverActionRef = useRef(null)
   const [tripBusy, setTripBusy] = useState(false)
   const [invoices, setInvoices] = useState([])
   const [invoiceBusy, setInvoiceBusy] = useState(false)
@@ -362,6 +384,9 @@ export default function LeadDetail() {
       baseFare: qtForm.baseFare === '' ? 0 : qtForm.baseFare,
       gstPercent: qtForm.gstPercent,
       discount: qtForm.discount,
+      tollCharges: qtForm.tollCharges,
+      parkingCharges: qtForm.parkingCharges,
+      otherCharges: qtForm.otherCharges,
       additionalCharges: qtForm.additionalCharges,
     })
   }, [qtForm])
@@ -499,6 +524,7 @@ export default function LeadDetail() {
       customerName: q.customerName || lead?.name || '',
       quotationNo: q.uniqueId || '',
       travelDate: q.travelDate,
+      travelEndDate: q.travelEndDate,
       pickupAddress: q.pickupAddress || '',
       dropAddress: q.dropAddress || '',
       vehicleType: q.vehicleType || '',
@@ -507,11 +533,12 @@ export default function LeadDetail() {
       pdfLink: q.pdf?.cloudUrl || (q.pdf?.url?.startsWith?.('http') ? q.pdf.url : ''),
     })
     setSendMsgs(msgs)
-    setSendChannels({
-      WHATSAPP: true,
-      EMAIL: Boolean(q.customerEmail || lead?.email),
-      SMS: false,
-    })
+    setSendChannels(
+      defaultSendChannels({
+        email: q.customerEmail || lead?.email,
+        phone: q.customerPhone || lead?.phone,
+      })
+    )
     setSendTarget(q)
   }
 
@@ -542,6 +569,8 @@ export default function LeadDetail() {
                 vendor: b.vendor?.code || b.vendor?.id || (b.driver || b.vehicle ? OTHER_VENDOR : f.vendor),
                 driver: b.driver?.code || b.driver?.id || f.driver,
                 vehicle: b.vehicle?.code || b.vehicle?.id || f.vehicle,
+                driverFare: moneyToInput(b.driverFare),
+                driverAdvancePaid: moneyToInput(b.driverAdvancePaid),
               }))
             }
           })
@@ -700,14 +729,21 @@ export default function LeadDetail() {
     setConverting(true)
     try {
       const json = await convertLead(lead.code, { customerType })
-      addToast('Lead converted to customer', 'success')
+      addToast(
+        json?.upgraded
+          ? json.message || 'Customer type updated'
+          : json?.alreadyLinked
+            ? json.message || 'Already linked to customer'
+            : 'Lead converted to customer',
+        json?.alreadyLinked && !json?.upgraded ? 'warning' : 'success'
+      )
       setConvertOpen(false)
-      navigate(`/customers/${json.data?.code}`)
+      await refreshLead()
     } catch (err) {
-      const existingCode = err?.data?.data?.code
-      if (existingCode) {
-        addToast(err.message || 'Already converted', 'error')
-        navigate(`/customers/${existingCode}`)
+      if (err?.data?.data?.code) {
+        addToast(err.message || 'Already converted', 'warning')
+        setConvertOpen(false)
+        await refreshLead()
         return
       }
       addToast(err.message || 'Convert failed', 'error')
@@ -796,10 +832,18 @@ export default function LeadDetail() {
     try {
       const body = {
         ...qtForm,
+        travelEndDate: qtForm.travelEndDate || null,
+        totalDays: calcTotalDays(qtForm.travelDate, qtForm.travelEndDate, qtForm.totalDays || 1),
         baseFare: Number(qtForm.baseFare),
         gstPercent: Number(qtForm.gstPercent),
         discount: Number(qtForm.discount) || 0,
-        additionalCharges: Number(qtForm.additionalCharges) || 0,
+        tollCharges: Number(qtForm.tollCharges) || 0,
+        parkingCharges: Number(qtForm.parkingCharges) || 0,
+        otherCharges: Number(qtForm.otherCharges) || 0,
+        additionalCharges:
+          (Number(qtForm.tollCharges) || 0) +
+          (Number(qtForm.parkingCharges) || 0) +
+          (Number(qtForm.otherCharges) || 0),
         vehicleCategory: qtForm.vehicleCategory || undefined,
       }
       if (qtModal?.id) {
@@ -887,7 +931,7 @@ export default function LeadDetail() {
         </div>
       )
     }
-    if (st === 'QUOTATION_SENT') {
+    if (st === 'QUOTATION_SENT' || st === 'QUOTATION_ACCEPTED') {
       return (
         <div className="flex flex-wrap gap-2">
           {(canQuotations || can('leads.view')) ? (
@@ -930,11 +974,9 @@ export default function LeadDetail() {
       const label =
         st === 'COMPLETED'
           ? 'Invoice / booking'
-          : st === 'TRIP_STARTED'
+          : st === 'ASSIGNED' || st === 'TRIP_STARTED'
             ? 'Complete trip / payment'
-            : st === 'ASSIGNED'
-              ? 'Start trip'
-              : 'Assign vendor / driver / vehicle'
+            : 'Assign vendor / driver / vehicle'
       return (
         <button type="button" className="btn btn-primary btn-sm" onClick={() => setTab('booking')}>
           {label}
@@ -985,21 +1027,15 @@ export default function LeadDetail() {
             <span>{lead.phone}</span>
             <StatusBadge status={lead.status} />
             {becameCustomer ? (
-              <span
-                className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${
-                  lead.convertedCustomer?.customerType === 'VERIFIED'
-                    ? 'bg-emerald-50 text-emerald-700 ring-emerald-600/15'
-                    : lead.convertedCustomer?.customerType === 'B2B'
-                      ? 'bg-sky-50 text-sky-700 ring-sky-600/15'
-                      : 'bg-amber-50 text-amber-800 ring-amber-600/15'
-                }`}
-              >
-                Customer ·{' '}
-                {CUSTOMER_TYPES.find((t) => t.value === lead.convertedCustomer?.customerType)
-                  ?.label ||
-                  lead.convertedCustomer?.customerType ||
-                  'Unverified'}
-              </span>
+              <CustomerTypeBadge
+                type={lead.convertedCustomer?.customerType || 'UNVERIFIED'}
+                prefix="Customer · "
+                to={
+                  lead.convertedCustomer?.code
+                    ? `/customers/${lead.convertedCustomer.code}`
+                    : undefined
+                }
+              />
             ) : null}
             {lead.customerApproved ? (
               <span className="inline-flex items-center rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-600/15">
@@ -1032,7 +1068,9 @@ export default function LeadDetail() {
                 <RotateCcw size={14} /> Repeat trip
               </button>
             )}
-            {canConvert && !becameCustomer && (
+            {canConvert &&
+              String(lead.convertedCustomer?.customerType || '').toUpperCase() !== 'B2B' &&
+              String(lead.convertedCustomer?.customerType || '').toUpperCase() !== 'VERIFIED' && (
               <button
                 type="button"
                 className="btn btn-secondary"
@@ -1041,17 +1079,14 @@ export default function LeadDetail() {
                   setConvertOpen(true)
                 }}
               >
-                <UserPlus size={14} /> Convert to Customer
+                <UserPlus size={14} /> Make customer
               </button>
             )}
             {becameCustomer && lead.convertedCustomer?.code && (
               <Link to={`/customers/${lead.convertedCustomer.code}`} className="btn btn-secondary">
                 View Customer
                 {lead.convertedCustomer?.customerType
-                  ? ` (${
-                      CUSTOMER_TYPES.find((t) => t.value === lead.convertedCustomer.customerType)
-                        ?.label || lead.convertedCustomer.customerType
-                    })`
+                  ? ` (${customerTypeLabel(lead.convertedCustomer.customerType)})`
                   : ''}
               </Link>
             )}
@@ -1139,6 +1174,7 @@ export default function LeadDetail() {
               <Tile label="Lead ID" value={lead.uniqueId || '—'} />
               <Tile label="Name" value={lead.name} />
               <Tile label="Phone" value={lead.phone} />
+              <Tile label="Alternate phone" value={lead.alternatePhone || '—'} />
               <Tile label="Email" value={lead.email || '—'} />
               <Tile label="Lead source" value={SOURCE_LABEL[lead.leadSource] || lead.leadSource} />
               <Tile label="Assigned" value={lead.assignedTo?.name || '—'} />
@@ -1146,13 +1182,7 @@ export default function LeadDetail() {
                 label="Customer"
                 value={
                   becameCustomer
-                    ? `${
-                        CUSTOMER_TYPES.find(
-                          (t) => t.value === lead.convertedCustomer?.customerType
-                        )?.label ||
-                        lead.convertedCustomer?.customerType ||
-                        'Unverified'
-                      }${
+                    ? `${customerTypeLabel(lead.convertedCustomer?.customerType || 'UNVERIFIED')}${
                         lead.convertedCustomer?.uniqueId
                           ? ` · ${lead.convertedCustomer.uniqueId}`
                           : ''
@@ -1212,11 +1242,29 @@ export default function LeadDetail() {
             <h3 className="text-[14px] font-semibold mb-3">Trip enquiry</h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <Tile label="Trip type" value={lead.tripType?.name} />
-              <Tile label="Travel date" value={formatDate(lead.travelDate)} />
-              {lead.travelEndDate ? <Tile label="End date" value={formatDate(lead.travelEndDate)} /> : null}
+              <Tile
+                label="Travel date"
+                value={formatTravelRange(lead.travelDate, lead.travelEndDate)}
+              />
               <Tile label="Travel time" value={lead.travelTime} />
               <Tile label="Pickup" value={lead.pickupLocation} />
               <Tile label="Drop" value={lead.dropLocation} />
+              <Tile
+                label="Zone"
+                value={
+                  lead.zone?.name ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className="inline-block w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: lead.zone.color || '#2563EB' }}
+                      />
+                      {lead.zone.name}
+                    </span>
+                  ) : (
+                    '—'
+                  )
+                }
+              />
               <Tile label="Vehicle" value={lead.vehicleCategory?.name || '—'} />
               <Tile
                 label="Trip price"
@@ -1231,6 +1279,30 @@ export default function LeadDetail() {
                 value={
                   lead.gstPercent != null && lead.gstPercent !== ''
                     ? `${lead.gstPercent}%`
+                    : '—'
+                }
+              />
+              <Tile
+                label="Toll"
+                value={
+                  lead.tollCharges != null && lead.tollCharges !== ''
+                    ? formatCurrency(lead.tollCharges)
+                    : '—'
+                }
+              />
+              <Tile
+                label="Parking"
+                value={
+                  lead.parkingCharges != null && lead.parkingCharges !== ''
+                    ? formatCurrency(lead.parkingCharges)
+                    : '—'
+                }
+              />
+              <Tile
+                label="Other charges"
+                value={
+                  lead.otherCharges != null && lead.otherCharges !== ''
+                    ? formatCurrency(lead.otherCharges)
                     : '—'
                 }
               />
@@ -1408,7 +1480,7 @@ export default function LeadDetail() {
             </div>
             {!terminal &&
               canQuotations &&
-              ['NEW', 'FOLLOW_UP', 'QUOTATION_SENT'].includes(lead.status) && (
+              ['NEW', 'FOLLOW_UP', 'QUOTATION_SENT', 'QUOTATION_ACCEPTED'].includes(lead.status) && (
               <button
                 type="button"
                 className="btn btn-primary"
@@ -1430,7 +1502,7 @@ export default function LeadDetail() {
             <div className="card overflow-x-auto">
               <table className="w-full text-left min-w-[720px]">
                 <thead>
-                  <tr className="border-b border-border bg-[#FAFAFC] text-[11px] uppercase text-text-secondary">
+                  <tr className="border-b border-border bg-surface-muted text-[11px] uppercase text-text-secondary">
                     <th className="px-4 py-3">ID / Rev</th>
                     <th className="px-4 py-3">Status</th>
                     <th className="px-4 py-3">Grand total</th>
@@ -1480,6 +1552,9 @@ export default function LeadDetail() {
                                     baseFare: q.baseFare,
                                     gstPercent: q.gstPercent ?? 18,
                                     discount: q.discount ?? 0,
+                                    tollCharges: q.tollCharges ?? 0,
+                                    parkingCharges: q.parkingCharges ?? 0,
+                                    otherCharges: q.otherCharges ?? 0,
                                     additionalCharges: q.additionalCharges ?? 0,
                                   })
                                 }}
@@ -1685,10 +1760,28 @@ export default function LeadDetail() {
                           : '—',
                       ],
                       ['Vehicle', bookingInfo.booking.vehicle?.vehicleNumber || '—'],
+                      [
+                        'Driver fare',
+                        bookingInfo.booking.driverFare != null
+                          ? formatCurrency(bookingInfo.booking.driverFare)
+                          : '—',
+                      ],
+                      [
+                        'Advanced',
+                        bookingInfo.booking.driverAdvancePaid != null
+                          ? formatCurrency(bookingInfo.booking.driverAdvancePaid)
+                          : '—',
+                      ],
+                      [
+                        'Drv pending',
+                        bookingInfo.booking.driverPending != null
+                          ? formatCurrency(bookingInfo.booking.driverPending)
+                          : '—',
+                      ],
                     ].map(([label, value]) => (
                       <div
                         key={label}
-                        className="rounded-md bg-[#FAFAFC] px-2 py-1.5 min-w-0"
+                        className="rounded-md bg-surface-muted px-2 py-1.5 min-w-0"
                       >
                         <p className="text-[10px] uppercase tracking-wide text-text-secondary">
                           {label}
@@ -1721,12 +1814,12 @@ export default function LeadDetail() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-[13px] font-semibold flex items-center gap-1.5">
                       <UserPlus size={14} className="text-primary" />{' '}
-                      {lead.status === 'TRIP_STARTED' ? 'Change fleet' : 'Assign fleet'}
+                      {bookingInfo?.booking?.driver ? 'Change fleet' : 'Assign fleet'}
                     </h3>
                     <span className="text-[10px] text-text-secondary">
-                      {lead.status === 'TRIP_STARTED'
-                        ? 'Trip started — reason required · notify auto'
-                        : 'Change anytime before trip start · Email / WA / SMS auto'}
+                      {bookingInfo?.booking?.driver
+                        ? 'Already assigned — reason required to change · notify auto'
+                        : 'Assign vendor / driver / vehicle · Email / WA / SMS auto'}
                     </span>
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
@@ -1845,12 +1938,12 @@ export default function LeadDetail() {
                       ) : null}
                     </FormField>
                   </div>
-                  {lead.status === 'TRIP_STARTED' ? (
+                  {bookingInfo?.booking?.driver ? (
                     <FormField
                       label="Reason for change"
                       required
                       className="!mb-0"
-                      helper="Mandatory after trip start"
+                      helper="Mandatory when changing fleet after assignment"
                     >
                       <input
                         className="form-input !py-1.5 text-[12px]"
@@ -1861,6 +1954,76 @@ export default function LeadDetail() {
                         placeholder="e.g. Driver unavailable / vehicle breakdown"
                       />
                     </FormField>
+                  ) : null}
+                  <DriverFareFields
+                    compact
+                    totalFare={
+                      resolveBookingTotalFare(bookingInfo?.booking) ??
+                      resolveBookingTotalFare(lead)
+                    }
+                    driverFare={assignForm.driverFare}
+                    driverAdvancePaid={assignForm.driverAdvancePaid}
+                    disabled={assignBusy || fareBusy}
+                    onChange={(patch) => setAssignForm((f) => ({ ...f, ...patch }))}
+                  />
+                  {bookingInfo?.booking?.driver ? (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        disabled={fareBusy || assignBusy}
+                        onClick={() => {
+                          const totalFare =
+                            resolveBookingTotalFare(bookingInfo?.booking) ??
+                            resolveBookingTotalFare(lead)
+                          const run = async () => {
+                            setFareBusy(true)
+                            try {
+                              const json = await updateFleetDriverFare(
+                                code,
+                                driverFareBodyFromForm(assignForm)
+                              )
+                              const b = json.data?.booking
+                              setBookingInfo((prev) => ({
+                                ...(prev || {}),
+                                booking: {
+                                  ...(prev?.booking || {}),
+                                  ...(b || {}),
+                                  driverFare: b?.driverFare ?? null,
+                                  driverAdvancePaid: b?.driverAdvancePaid ?? null,
+                                  driverPending: b?.driverPending ?? null,
+                                },
+                              }))
+                              setAssignForm((f) => ({
+                                ...f,
+                                driverFare: moneyToInput(b?.driverFare),
+                                driverAdvancePaid: moneyToInput(b?.driverAdvancePaid),
+                              }))
+                              addToast('Driver fare saved', 'success')
+                              loadActivity()
+                            } catch (err) {
+                              addToast(err.message || 'Fare update failed', 'error')
+                            } finally {
+                              setFareBusy(false)
+                            }
+                          }
+                          if (isDriverFareOverTotal(assignForm.driverFare, totalFare)) {
+                            fareOverActionRef.current = run
+                            setFareOverConfirm({
+                              message: driverFareOverConfirmMessage(
+                                assignForm.driverFare,
+                                totalFare
+                              ),
+                              loss: driverFareDeficit(assignForm.driverFare, totalFare),
+                            })
+                            return
+                          }
+                          run()
+                        }}
+                      >
+                        {fareBusy ? 'Saving…' : 'Save driver fare'}
+                      </button>
+                    </div>
                   ) : null}
                   <div className="flex flex-wrap items-center gap-3">
                     <label className="flex items-center gap-1.5 text-[11px]">
@@ -1901,124 +2064,112 @@ export default function LeadDetail() {
                         !assignForm.vendor ||
                         !assignForm.driver ||
                         !assignForm.vehicle ||
-                        (lead.status === 'TRIP_STARTED' &&
+                        (bookingInfo?.booking?.driver &&
                           String(assignForm.changeReason || '').trim().length < 3)
                       }
-                      onClick={async () => {
+                      onClick={() => {
                         if (
-                          lead.status === 'TRIP_STARTED' &&
+                          bookingInfo?.booking?.driver &&
                           String(assignForm.changeReason || '').trim().length < 3
                         ) {
-                          addToast('Trip start ke baad change ke liye reason likho', 'warning')
+                          addToast('Enter a reason to change fleet after assignment', 'warning')
                           return
                         }
-                        setAssignBusy(true)
-                        try {
-                          const json = await assignFleet(code, {
-                            vendor:
-                              assignForm.vendor === OTHER_VENDOR ? 'other' : assignForm.vendor,
-                            driver: assignForm.driver,
-                            vehicle: assignForm.vehicle,
-                            changeReason:
-                              lead.status === 'TRIP_STARTED'
+                        const totalFare =
+                          resolveBookingTotalFare(bookingInfo?.booking) ??
+                          resolveBookingTotalFare(lead)
+                        const run = async () => {
+                          setAssignBusy(true)
+                          try {
+                            const json = await assignFleet(code, {
+                              vendor:
+                                assignForm.vendor === OTHER_VENDOR ? 'other' : assignForm.vendor,
+                              driver: assignForm.driver,
+                              vehicle: assignForm.vehicle,
+                              changeReason: bookingInfo?.booking?.driver
                                 ? String(assignForm.changeReason || '').trim()
                                 : undefined,
-                            notifyEmail: assignForm.notifyEmail,
-                            notifyWhatsApp: assignForm.notifyWhatsApp,
-                            notifySms: assignForm.notifySms,
-                          })
-                          const n = json.data?.notifications
-                          const bits = []
-                          if (n?.email?.sent) bits.push('Email')
-                          if (n?.whatsapp?.shareUrl) bits.push('WhatsApp')
-                          if (n?.sms?.shareUrl) bits.push('SMS')
-                          addToast(
-                            bits.length
-                              ? `Fleet saved · notify: ${bits.join(', ')}`
-                              : lead.status === 'TRIP_STARTED'
-                                ? 'Fleet changed (reason saved)'
-                                : 'Fleet assigned',
-                            'success'
-                          )
-                          setBookingInfo((prev) => ({
-                            ...(prev || {}),
-                            booking: json.data?.booking || prev?.booking,
-                          }))
-                          setAssignForm((f) => ({ ...f, changeReason: '' }))
-                          // Refresh availability labels (Busy / Free)
-                          Promise.all([
-                            listVendors({ limit: 200, status: 'ACTIVE' }).catch(() => ({ data: [] })),
-                            listDrivers({ limit: 200, status: 'ACTIVE' }).catch(() => ({ data: [] })),
-                            listVehicles({ limit: 200, status: 'ACTIVE' }).catch(() => ({ data: [] })),
-                          ]).then(([v, d, veh]) => {
-                            setFleetOptions({
-                              vendors: v.data || v.rows || [],
-                              drivers: d.data || d.rows || [],
-                              vehicles: veh.data || veh.rows || [],
+                              ...driverFareBodyFromForm(assignForm),
+                              notifyEmail: assignForm.notifyEmail,
+                              notifyWhatsApp: assignForm.notifyWhatsApp,
+                              notifySms: assignForm.notifySms,
                             })
-                          })
-                          // Auto-open WA / SMS share links
-                          if (n?.whatsapp?.shareUrl) {
-                            window.open(n.whatsapp.shareUrl, '_blank', 'noopener,noreferrer')
+                            const n = json.data?.notifications
+                            const bits = []
+                            if (n?.email?.sent) bits.push('Email')
+                            if (n?.whatsapp?.shareUrl) bits.push('WhatsApp')
+                            if (n?.sms?.shareUrl) bits.push('SMS')
+                            addToast(
+                              bits.length
+                                ? `Fleet saved · notify: ${bits.join(', ')}`
+                                : bookingInfo?.booking?.driver
+                                  ? 'Fleet changed (reason saved)'
+                                  : 'Fleet assigned',
+                              'success'
+                            )
+                            setBookingInfo((prev) => ({
+                              ...(prev || {}),
+                              booking: json.data?.booking || prev?.booking,
+                            }))
+                            setAssignForm((f) => ({ ...f, changeReason: '' }))
+                            Promise.all([
+                              listVendors({ limit: 200, status: 'ACTIVE' }).catch(() => ({
+                                data: [],
+                              })),
+                              listDrivers({ limit: 200, status: 'ACTIVE' }).catch(() => ({
+                                data: [],
+                              })),
+                              listVehicles({ limit: 200, status: 'ACTIVE' }).catch(() => ({
+                                data: [],
+                              })),
+                            ]).then(([v, d, veh]) => {
+                              setFleetOptions({
+                                vendors: v.data || v.rows || [],
+                                drivers: d.data || d.rows || [],
+                                vehicles: veh.data || veh.rows || [],
+                              })
+                            })
+                            if (n?.whatsapp?.shareUrl) {
+                              window.open(n.whatsapp.shareUrl, '_blank', 'noopener,noreferrer')
+                            }
+                            if (n?.sms?.shareUrl) {
+                              setTimeout(() => {
+                                window.open(n.sms.shareUrl, '_blank', 'noopener,noreferrer')
+                              }, 400)
+                            }
+                            await refreshLead()
+                            loadActivity()
+                          } catch (err) {
+                            addToast(err.message || 'Assignment failed', 'error')
+                          } finally {
+                            setAssignBusy(false)
                           }
-                          if (n?.sms?.shareUrl) {
-                            setTimeout(() => {
-                              window.open(n.sms.shareUrl, '_blank', 'noopener,noreferrer')
-                            }, 400)
-                          }
-                          await refreshLead()
-                          loadActivity()
-                        } catch (err) {
-                          addToast(err.message || 'Assignment failed', 'error')
-                        } finally {
-                          setAssignBusy(false)
                         }
+                        if (isDriverFareOverTotal(assignForm.driverFare, totalFare)) {
+                          fareOverActionRef.current = run
+                          setFareOverConfirm({
+                            message: driverFareOverConfirmMessage(
+                              assignForm.driverFare,
+                              totalFare
+                            ),
+                            loss: driverFareDeficit(assignForm.driverFare, totalFare),
+                          })
+                          return
+                        }
+                        run()
                       }}
                     >
                       {assignBusy
                         ? '…'
-                        : lead.status === 'TRIP_STARTED'
+                        : bookingInfo?.booking?.driver
                           ? 'Change & notify'
-                          : lead.status === 'ASSIGNED'
-                            ? 'Update assignment'
-                            : 'Assign & notify'}
+                          : 'Assign & notify'}
                     </button>
                   </div>
                 </div>
               ) : null}
 
-              {lead.status === 'ASSIGNED' ? (
-                <div className="card p-3 flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-[13px] font-semibold">Trip</h3>
-                    <p className="text-[11px] text-text-secondary">Admin only — start when ready</p>
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={tripBusy || !bookingInfo?.booking?.driver}
-                    onClick={async () => {
-                      setTripBusy(true)
-                      try {
-                        await startTrip(code)
-                        addToast('Trip started', 'success')
-                        await refreshLead()
-                        loadActivity()
-                        const j = await getLeadBooking(code)
-                        setBookingInfo(j.data)
-                      } catch (err) {
-                        addToast(err.message || 'Start trip failed', 'error')
-                      } finally {
-                        setTripBusy(false)
-                      }
-                    }}
-                  >
-                    {tripBusy ? 'Starting…' : 'Start trip'}
-                  </button>
-                </div>
-              ) : null}
-
-              {lead.status === 'TRIP_STARTED' ? (
+              {lead.status === 'ASSIGNED' || lead.status === 'TRIP_STARTED' ? (
                 <div className="card p-3 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-[13px] font-semibold">Remaining payment → complete</h3>
@@ -2231,11 +2382,12 @@ export default function LeadDetail() {
                               className="btn btn-secondary btn-sm !px-2 !py-0.5 text-[11px]"
                               onClick={() => {
                                 setInvoiceSend(inv)
-                                setInvSendChannels({
-                                  EMAIL: Boolean(inv.customerEmail || lead.email),
-                                  WHATSAPP: false,
-                                  SMS: false,
-                                })
+                                setInvSendChannels(
+                                  defaultSendChannels({
+                                    email: inv.customerEmail || lead.email,
+                                    phone: inv.customerPhone || lead.phone,
+                                  })
+                                )
                               }}
                             >
                               <Send size={11} />
@@ -2269,7 +2421,7 @@ export default function LeadDetail() {
             </>
           ) : (
             <>
-              <div className="card p-5 bg-[#FAFAFC] space-y-2">
+              <div className="card p-5 bg-surface-muted space-y-2">
                 <h3 className="text-[14px] font-semibold">Accepted quotation amount</h3>
                 {!acceptedQuote && !bookingAmount ? (
                   <p className="text-[13px] text-warning">
@@ -2331,6 +2483,11 @@ export default function LeadDetail() {
                   <FormField label="Travel date">
                     <input type="date" className="form-input" value={tripForm.travelDate} readOnly />
                   </FormField>
+                  {tripForm.travelEndDate ? (
+                    <FormField label="End date">
+                      <input type="date" className="form-input" value={tripForm.travelEndDate} readOnly />
+                    </FormField>
+                  ) : null}
                   <FormField label="Pickup time">
                     <input className="form-input" value={tripForm.pickupTime} readOnly />
                   </FormField>
@@ -2551,7 +2708,16 @@ export default function LeadDetail() {
                           label={
                             payConfig.paymentMode === 'BOTH'
                               ? 'Company amount now (auto)'
-                              : 'Amount received now (auto from quotation)'
+                              : payConfig.collectionType === 'HALF'
+                                ? 'Amount received now (editable for advance)'
+                                : 'Amount received now (full payment)'
+                          }
+                          helper={
+                            !advancePaid &&
+                            payConfig.paymentMode !== 'BOTH' &&
+                            payConfig.collectionType === 'FULL'
+                              ? 'Full payment — amount locked to total'
+                              : undefined
                           }
                         >
                           <input
@@ -2560,6 +2726,11 @@ export default function LeadDetail() {
                             min={0}
                             value={payForm.amount}
                             disabled={advancePaid}
+                            readOnly={
+                              !advancePaid &&
+                              payConfig.paymentMode !== 'BOTH' &&
+                              payConfig.collectionType === 'FULL'
+                            }
                             onChange={(e) =>
                               setPayForm((p) => ({ ...p, amount: e.target.value }))
                             }
@@ -2581,6 +2752,31 @@ export default function LeadDetail() {
                         ) : null}
                       </div>
 
+                      {bookingAmount > 0 && !advancePaid ? (
+                        <div className="rounded-lg border border-border bg-surface-muted px-3 py-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+                          <span className="text-text-secondary">
+                            Total{' '}
+                            <span className="font-semibold text-text">
+                              {formatCurrency(bookingAmount)}
+                            </span>
+                          </span>
+                          <span className="text-text-secondary">
+                            Paying now{' '}
+                            <span className="font-semibold text-text">
+                              {formatCurrency(Math.max(0, Number(payForm.amount) || 0))}
+                            </span>
+                          </span>
+                          <span className="text-text-secondary">
+                            Pending{' '}
+                            <span className="font-semibold text-warning">
+                              {formatCurrency(
+                                Math.max(0, bookingAmount - (Number(payForm.amount) || 0))
+                              )}
+                            </span>
+                          </span>
+                        </div>
+                      ) : null}
+
                       {payConfig.paymentMode === 'BOTH' && bookingAmount > 0 ? (
                         <p className="text-[12px] text-text-secondary">
                           Total {formatCurrency(bookingAmount)} · Company now{' '}
@@ -2590,7 +2786,7 @@ export default function LeadDetail() {
                       ) : null}
 
                       {!advancePaid && payForm.paymentMethod === 'RAZORPAY' ? (
-                        <div className="rounded-lg border border-border bg-[#FAFAFC] p-3 space-y-2">
+                        <div className="rounded-lg border border-border bg-surface-muted p-3 space-y-2">
                           <p className="text-[12px] text-text-secondary">
                             {razorpayReady
                               ? payConfig.paymentMode === 'BOTH'
@@ -2905,7 +3101,28 @@ export default function LeadDetail() {
                   type="date"
                   className="form-input"
                   value={qtForm.travelDate}
-                  onChange={(e) => setQtForm((f) => ({ ...f, travelDate: e.target.value }))}
+                  onChange={(e) =>
+                    setQtForm((f) => ({
+                      ...f,
+                      travelDate: e.target.value,
+                      totalDays: calcTotalDays(e.target.value, f.travelEndDate, f.totalDays || 1),
+                    }))
+                  }
+                />
+              </FormField>
+              <FormField label="End date">
+                <input
+                  type="date"
+                  className="form-input"
+                  value={qtForm.travelEndDate || ''}
+                  min={qtForm.travelDate || undefined}
+                  onChange={(e) =>
+                    setQtForm((f) => ({
+                      ...f,
+                      travelEndDate: e.target.value,
+                      totalDays: calcTotalDays(f.travelDate, e.target.value, f.totalDays || 1),
+                    }))
+                  }
                 />
               </FormField>
               <FormField label="Pickup time">
@@ -2930,7 +3147,7 @@ export default function LeadDetail() {
                 onChange={(e) => setQtForm((f) => ({ ...f, dropAddress: e.target.value }))}
               />
             </FormField>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 border-t border-border pt-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 border-t border-border pt-3">
               <FormField label="Base fare (INR)" required>
                 <input
                   type="number"
@@ -2957,20 +3174,49 @@ export default function LeadDetail() {
                   onChange={(e) => setQtForm((f) => ({ ...f, discount: e.target.value }))}
                 />
               </FormField>
-              <FormField label="Additional">
+              <FormField label="Toll">
                 <input
                   type="number"
                   min={0}
                   className="form-input"
-                  value={qtForm.additionalCharges}
-                  onChange={(e) => setQtForm((f) => ({ ...f, additionalCharges: e.target.value }))}
+                  value={qtForm.tollCharges ?? ''}
+                  onChange={(e) => setQtForm((f) => ({ ...f, tollCharges: e.target.value }))}
+                />
+              </FormField>
+              <FormField label="Parking">
+                <input
+                  type="number"
+                  min={0}
+                  className="form-input"
+                  value={qtForm.parkingCharges ?? ''}
+                  onChange={(e) => setQtForm((f) => ({ ...f, parkingCharges: e.target.value }))}
+                />
+              </FormField>
+              <FormField label="Other charges">
+                <input
+                  type="number"
+                  min={0}
+                  className="form-input"
+                  value={qtForm.otherCharges ?? ''}
+                  onChange={(e) => setQtForm((f) => ({ ...f, otherCharges: e.target.value }))}
                 />
               </FormField>
             </div>
             {qtTotals && (
-              <div className="rounded-lg bg-primary-light/40 border border-primary/20 px-4 py-3 text-[13px]">
+              <div className="rounded-lg bg-primary-light/40 border border-primary/20 px-4 py-3 text-[13px] space-y-0.5">
+                {(Number(qtTotals.tollCharges) > 0 ||
+                  Number(qtTotals.parkingCharges) > 0 ||
+                  Number(qtTotals.otherCharges) > 0) && (
+                  <p className="text-text-secondary">
+                    Extras: Toll {formatCurrency(qtTotals.tollCharges || 0)}
+                    {' · '}Parking {formatCurrency(qtTotals.parkingCharges || 0)}
+                    {' · '}Other {formatCurrency(qtTotals.otherCharges || 0)}
+                  </p>
+                )}
                 <p>GST: {formatCurrency(qtTotals.gstAmount)}</p>
-                <p className="font-semibold text-[15px] mt-1">Grand total: {formatCurrency(qtTotals.grandTotal)}</p>
+                <p className="font-semibold text-[15px] mt-1">
+                  Grand total: {formatCurrency(qtTotals.grandTotal)}
+                </p>
               </div>
             )}
             <FormField label="Special notes">
@@ -3029,6 +3275,7 @@ export default function LeadDetail() {
                         customerName: sendTarget.customerName || lead?.name || '',
                         quotationNo: sendTarget.uniqueId || '',
                         travelDate: sendTarget.travelDate,
+                        travelEndDate: sendTarget.travelEndDate,
                         pickupAddress: sendTarget.pickupAddress || '',
                         dropAddress: sendTarget.dropAddress || '',
                         vehicleType: sendTarget.vehicleType || '',
@@ -3103,19 +3350,33 @@ export default function LeadDetail() {
           <div>
             <p className="text-[13px] font-medium text-text mb-2">Channels</p>
             <div className="flex flex-wrap gap-4">
-              {['WHATSAPP', 'EMAIL', 'SMS'].map((ch) => (
-                <label key={ch} className="flex items-center gap-2 text-[13px]">
-                  <input
-                    type="checkbox"
-                    checked={sendChannels[ch]}
-                    onChange={(e) => setSendChannels((s) => ({ ...s, [ch]: e.target.checked }))}
-                  />
-                  {ch === 'WHATSAPP' ? 'WhatsApp' : ch === 'EMAIL' ? 'Email' : 'SMS'}
-                </label>
-              ))}
+              {['WHATSAPP', 'EMAIL', 'SMS'].map((ch) => {
+                const hasEmail = Boolean(
+                  String(sendTarget?.customerEmail || lead?.email || '').trim()
+                )
+                const emailDisabled = ch === 'EMAIL' && !hasEmail
+                return (
+                  <label
+                    key={ch}
+                    className={`flex items-center gap-2 text-[13px] ${
+                      emailDisabled ? 'opacity-50 cursor-not-allowed' : ''
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={sendChannels[ch]}
+                      disabled={emailDisabled}
+                      onChange={(e) =>
+                        setSendChannels((s) => ({ ...s, [ch]: e.target.checked }))
+                      }
+                    />
+                    {ch === 'WHATSAPP' ? 'WhatsApp' : ch === 'EMAIL' ? 'Email' : 'SMS'}
+                  </label>
+                )
+              })}
             </div>
             <p className="text-[11px] text-text-secondary mt-1.5">
-              Message below is company-branded. Edit before sending if needed.
+              Tick channels, edit message if needed, then Send.
             </p>
           </div>
 
@@ -3185,7 +3446,9 @@ export default function LeadDetail() {
       >
         <div className="space-y-3">
           <p className="text-[13px] text-text-secondary">
-            Create a customer from <span className="font-medium text-text">{lead.name}</span> ({lead.phone}).
+            Create or upgrade customer for{' '}
+            <span className="font-medium text-text">{lead.name}</span> ({lead.phone}). Normal can be
+            upgraded to Verified or B2B.
           </p>
           <FormField label="Customer type" required>
             <select
@@ -3262,6 +3525,31 @@ export default function LeadDetail() {
           />
         </FormField>
       </Modal>
+
+      <ConfirmationDialog
+        open={Boolean(fareOverConfirm)}
+        title="Driver fare above total"
+        message={
+          fareOverConfirm?.message ||
+          'Driver fare is higher than total fare. Margin will go negative. Continue?'
+        }
+        confirmLabel={
+          fareOverConfirm?.loss != null
+            ? `Confirm (−${formatCurrency(fareOverConfirm.loss)})`
+            : 'Continue'
+        }
+        danger
+        onConfirm={() => {
+          const fn = fareOverActionRef.current
+          fareOverActionRef.current = null
+          setFareOverConfirm(null)
+          if (typeof fn === 'function') fn()
+        }}
+        onClose={() => {
+          fareOverActionRef.current = null
+          setFareOverConfirm(null)
+        }}
+      />
 
       <ConfirmationDialog
         open={Boolean(fuDelete)}
@@ -3413,11 +3701,12 @@ export default function LeadDetail() {
                   className="btn btn-primary"
                   onClick={() => {
                     setInvoiceSend(invoiceView)
-                    setInvSendChannels({
-                      EMAIL: Boolean(invoiceView.customerEmail || lead.email),
-                      WHATSAPP: false,
-                      SMS: false,
-                    })
+                    setInvSendChannels(
+                      defaultSendChannels({
+                        email: invoiceView.customerEmail || lead.email,
+                        phone: invoiceView.customerPhone || lead.phone,
+                      })
+                    )
                     setInvoiceView(null)
                   }}
                 >
@@ -3441,7 +3730,10 @@ export default function LeadDetail() {
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               <Tile label="Invoice date" value={formatDate(invoiceView.invoiceDate)} />
               <Tile label="Booking" value={invoiceView.bookingNo || '—'} />
-              <Tile label="Travel date" value={formatDate(invoiceView.travelDate)} />
+              <Tile
+                label="Travel date"
+                value={formatTravelRange(invoiceView.travelDate, invoiceView.travelEndDate)}
+              />
             </div>
 
             <div className="rounded-lg border border-border p-3 space-y-2">
@@ -3487,7 +3779,7 @@ export default function LeadDetail() {
             {Array.isArray(invoiceView.lineItems) && invoiceView.lineItems.length > 0 ? (
               <div className="overflow-x-auto rounded-lg border border-border">
                 <table className="w-full text-left">
-                  <thead className="bg-[#FAFAFC] text-[11px] text-text-secondary uppercase">
+                  <thead className="bg-surface-muted text-[11px] text-text-secondary uppercase">
                     <tr>
                       <th className="px-3 py-2 font-medium">Description</th>
                       <th className="px-3 py-2 font-medium text-right">Qty</th>
@@ -3513,12 +3805,25 @@ export default function LeadDetail() {
               </div>
             ) : null}
 
-            <div className="ml-auto w-full max-w-sm rounded-lg border border-border bg-[#FAFAFC] p-3 space-y-2">
+            <div className="ml-auto w-full max-w-sm rounded-lg border border-border bg-surface-muted p-3 space-y-2">
               {[
-                ['Subtotal', formatCurrency(invoiceView.subtotal)],
+                ['Journey fare', formatCurrency(invoiceView.journeyFare ?? invoiceView.subtotal)],
+                [
+                  'Toll',
+                  invoiceView.tollPlaza &&
+                  String(invoiceView.tollPlaza).toLowerCase() !== 'inclusive'
+                    ? formatCurrency(invoiceView.tollPlaza)
+                    : String(invoiceView.tollPlaza || 'Inclusive'),
+                ],
+                [
+                  'Parking',
+                  invoiceView.parkingFee
+                    ? formatCurrency(invoiceView.parkingFee)
+                    : '—',
+                ],
                 [`GST (${invoiceView.gstPercent || 0}%)`, formatCurrency(invoiceView.gstAmount)],
                 ['Discount', formatCurrency(invoiceView.discount)],
-                ['Extra charges', formatCurrency(invoiceView.additionalCharges)],
+                ['Other charges', formatCurrency(invoiceView.additionalCharges)],
               ].map(([label, value]) => (
                 <div
                   key={label}
@@ -3609,6 +3914,8 @@ export default function LeadDetail() {
                     terms: invoiceEdit.terms,
                     discount: invoiceEdit.discount,
                     additionalCharges: invoiceEdit.additionalCharges,
+                    tollPlaza: invoiceEdit.tollPlaza,
+                    parkingFee: invoiceEdit.parkingFee,
                     gstPercent: invoiceEdit.gstPercent,
                     lineItems: invoiceEdit.lineItems,
                     grandTotal: invoiceEdit.grandTotal,
@@ -3694,6 +4001,34 @@ export default function LeadDetail() {
                   }
                 />
               </FormField>
+              <FormField label="Toll (amount or Inclusive)">
+                <input
+                  className="form-input"
+                  value={invoiceEdit.tollPlaza ?? ''}
+                  onChange={(e) =>
+                    setInvoiceEdit((f) => ({ ...f, tollPlaza: e.target.value }))
+                  }
+                />
+              </FormField>
+              <FormField label="Parking">
+                <input
+                  className="form-input"
+                  value={invoiceEdit.parkingFee ?? ''}
+                  onChange={(e) =>
+                    setInvoiceEdit((f) => ({ ...f, parkingFee: e.target.value }))
+                  }
+                />
+              </FormField>
+              <FormField label="Other charges">
+                <input
+                  type="number"
+                  className="form-input"
+                  value={invoiceEdit.additionalCharges ?? ''}
+                  onChange={(e) =>
+                    setInvoiceEdit((f) => ({ ...f, additionalCharges: e.target.value }))
+                  }
+                />
+              </FormField>
             </div>
             <FormField label="Notes">
               <textarea
@@ -3766,21 +4101,33 @@ export default function LeadDetail() {
         }
       >
         <p className="text-[13px] text-text-secondary mb-3">
-          Choose one or more channels — email sends now; WhatsApp / SMS open share links.
+          Tick Email / WhatsApp / SMS, then Send.
         </p>
         <div className="flex flex-col gap-2 text-[13px]">
-          {['EMAIL', 'WHATSAPP', 'SMS'].map((ch) => (
-            <label key={ch} className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                checked={Boolean(invSendChannels[ch])}
-                onChange={(e) =>
-                  setInvSendChannels((f) => ({ ...f, [ch]: e.target.checked }))
-                }
-              />
-              {ch === 'EMAIL' ? 'Email' : ch === 'WHATSAPP' ? 'WhatsApp' : 'SMS / Text'}
-            </label>
-          ))}
+          {['EMAIL', 'WHATSAPP', 'SMS'].map((ch) => {
+            const hasEmail = Boolean(
+              String(invoiceSend?.customerEmail || lead?.email || '').trim()
+            )
+            const emailDisabled = ch === 'EMAIL' && !hasEmail
+            return (
+              <label
+                key={ch}
+                className={`flex items-center gap-2 ${
+                  emailDisabled ? 'opacity-50 cursor-not-allowed' : ''
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(invSendChannels[ch])}
+                  disabled={emailDisabled}
+                  onChange={(e) =>
+                    setInvSendChannels((f) => ({ ...f, [ch]: e.target.checked }))
+                  }
+                />
+                {ch === 'EMAIL' ? 'Email' : ch === 'WHATSAPP' ? 'WhatsApp' : 'SMS / Text'}
+              </label>
+            )
+          })}
         </div>
       </Modal>
     </div>

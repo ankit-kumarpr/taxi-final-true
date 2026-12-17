@@ -85,6 +85,10 @@ const quotationSchema = new mongoose.Schema(
         gstPercent: { type: Number, default: 18, min: 0, max: 100 },
         gstAmount: { type: Number, default: 0, min: 0 },
         discount: { type: Number, default: 0, min: 0 },
+        /** Breakdown (from lead); additionalCharges = sum for totals/compat */
+        tollCharges: { type: Number, default: 0, min: 0 },
+        parkingCharges: { type: Number, default: 0, min: 0 },
+        otherCharges: { type: Number, default: 0, min: 0 },
         additionalCharges: { type: Number, default: 0, min: 0 },
         grandTotal: { type: Number, required: true, min: 0 },
 

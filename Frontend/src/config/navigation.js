@@ -1,8 +1,8 @@
 import {
   LayoutDashboard, CalendarDays, Users, UserCheck, Car,
-  FileText, CreditCard, BarChart3, Settings, Building2,
+  FileText, CreditCard, Settings, Building2,
   Bell, Briefcase, BadgeCheck, Network, KeyRound,
-  Store, Tags, Layers, ListTree, BookOpen, User,
+  Store, Tags, Layers, ListTree, User, CheckCircle2, MapPinned,
 } from 'lucide-react'
 
 /**
@@ -21,6 +21,12 @@ export const NAVIGATION = [
     children: [
       { to: '/leads', label: 'All Leads', icon: CalendarDays, permissions: ['leads.view'] },
       {
+        to: '/bookings/quotation-sent',
+        label: 'Quotation sent',
+        icon: FileText,
+        permissions: ['leads.view'],
+      },
+      {
         to: '/bookings/unassigned',
         label: 'Unassigned',
         icon: CalendarDays,
@@ -30,6 +36,12 @@ export const NAVIGATION = [
         to: '/bookings/assigned',
         label: 'Assigned',
         icon: CalendarDays,
+        permissions: ['leads.view'],
+      },
+      {
+        to: '/bookings/completed',
+        label: 'Completed',
+        icon: CheckCircle2,
         permissions: ['leads.view'],
       },
     ],
@@ -52,9 +64,15 @@ export const NAVIGATION = [
     permissions: ['trip_types.view'],
   },
   {
+    to: '/zones',
+    label: 'Zones',
+    icon: MapPinned,
+    permissions: ['zones.view'],
+  },
+  {
     label: 'Billing',
     icon: FileText,
-    permissions: ['leads.quotations', 'invoices.view', 'leads.bookings_confirm', 'accounts.view'],
+    permissions: ['leads.quotations', 'invoices.view', 'leads.bookings_confirm', 'leads.payments'],
     children: [
       {
         to: '/quotations',
@@ -66,66 +84,50 @@ export const NAVIGATION = [
         to: '/invoices',
         label: 'Invoices',
         icon: FileText,
-        permissions: ['invoices.view', 'leads.bookings_confirm', 'accounts.view'],
+        permissions: ['invoices.view', 'leads.bookings_confirm'],
+      },
+      {
+        to: '/payments',
+        label: 'Payments',
+        icon: CreditCard,
+        permissions: ['leads.payments', 'leads.view'],
       },
     ],
   },
   {
     label: 'Accounts',
     icon: CreditCard,
-    permissions: ['accounts.view', 'accounts.payments', 'accounts.ledger', 'leads.payments'],
+    permissions: ['accounts.view', 'leads.payments', 'leads.view'],
     children: [
       {
-        to: '/accounts',
-        label: 'Dashboard',
-        icon: BarChart3,
-        permissions: ['accounts.view'],
-      },
-      {
-        to: '/accounts/day-book',
-        label: 'Day Book',
-        icon: BookOpen,
-        permissions: ['accounts.view', 'accounts.ledger'],
-      },
-      {
-        to: '/payments',
-        label: 'Payments',
+        to: '/accounts/payment-details',
+        label: 'Payment details',
         icon: CreditCard,
-        permissions: ['accounts.view', 'accounts.payments', 'leads.payments'],
+        permissions: ['accounts.view', 'leads.payments', 'leads.view'],
       },
       {
-        to: '/accounts/outstanding',
-        label: 'Outstanding',
+        to: '/accounts/complete-report',
+        label: 'Complete report',
         icon: CreditCard,
-        permissions: ['accounts.view'],
+        permissions: ['accounts.view', 'leads.payments', 'leads.view'],
       },
       {
-        to: '/accounts/split',
-        label: 'Company / Driver',
+        to: '/accounts/add-payment',
+        label: 'Add payment',
         icon: CreditCard,
-        permissions: ['accounts.view'],
-      },
-    ],
-  },
-  {
-    label: 'Reports',
-    icon: BarChart3,
-    permissions: ['reports.view', 'accounts.view'],
-    children: [
-      {
-        to: '/reports',
-        label: 'Overview',
-        permissions: ['reports.view', 'accounts.view'],
+        permissions: ['accounts.view', 'leads.payments'],
       },
       {
-        to: '/reports/revenue',
-        label: 'Revenue',
-        permissions: ['reports.view', 'accounts.view'],
+        to: '/accounts/driver-payments',
+        label: 'Driver payments',
+        icon: CreditCard,
+        permissions: ['accounts.view', 'leads.payments', 'leads.view'],
       },
       {
-        to: '/reports/performance',
-        label: 'Performance',
-        permissions: ['reports.view', 'accounts.view'],
+        to: '/accounts/driver-payout',
+        label: 'Driver payout',
+        icon: CreditCard,
+        permissions: ['accounts.view', 'leads.payments'],
       },
     ],
   },

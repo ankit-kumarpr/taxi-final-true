@@ -6,7 +6,6 @@ export function buildCompanyFormData({
   email,
   website,
   gstNumber,
-  defaultVendorSharePercent,
   blockPastTravelTime,
   leadTimeBufferMinutes,
   timezone,
@@ -24,9 +23,6 @@ export function buildCompanyFormData({
   if (email != null) fd.append('email', email)
   if (website != null) fd.append('website', website)
   if (gstNumber != null) fd.append('gstNumber', gstNumber)
-  if (defaultVendorSharePercent != null && defaultVendorSharePercent !== '') {
-    fd.append('defaultVendorSharePercent', String(defaultVendorSharePercent))
-  }
   if (blockPastTravelTime != null) {
     fd.append('blockPastTravelTime', blockPastTravelTime ? 'true' : 'false')
   }

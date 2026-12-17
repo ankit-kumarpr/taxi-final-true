@@ -387,7 +387,7 @@ export default function VehicleForm() {
                 ]
                   .filter(([, v]) => v)
                   .map(([label, value]) => (
-                    <div key={label} className="rounded-lg border border-border bg-[#FAFAFC] px-3 py-2.5">
+                    <div key={label} className="rounded-lg border border-border bg-surface-muted px-3 py-2.5">
                       <p className="text-[11px] text-text-secondary mb-0.5">{label}</p>
                       <p className="text-[13px] font-medium break-words">{value}</p>
                     </div>

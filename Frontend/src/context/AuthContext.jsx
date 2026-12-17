@@ -1,52 +1,53 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import { loginApi, logoutApi, getMeApi } from '../api/auth'
-import { clearAccessToken, getAccessToken } from '../api/client'
+import {
+  bootstrapAccessToken,
+  clearAccessToken,
+  markSessionLive,
+  scrubLegacyAuthStorage,
+} from '../api/client'
 import { hasPermission, hasAllPermissions } from '../auth/permissions'
 
 const AuthContext = createContext(null)
-const USER_KEY = 'trueway_auth_user'
-
-function loadUser() {
-  try {
-    const raw = localStorage.getItem(USER_KEY)
-    return raw ? JSON.parse(raw) : null
-  } catch {
-    return null
-  }
-}
-
-function saveUser(user) {
-  if (user) localStorage.setItem(USER_KEY, JSON.stringify(user))
-  else localStorage.removeItem(USER_KEY)
-}
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => (getAccessToken() ? loadUser() : null))
-  const [bootstrapping, setBootstrapping] = useState(() => Boolean(getAccessToken()))
+  const [user, setUser] = useState(null)
+  const [bootstrapping, setBootstrapping] = useState(true)
   const [authError, setAuthError] = useState(null)
 
   const applySession = useCallback((nextUser) => {
-    setUser(nextUser)
-    saveUser(nextUser)
+    setUser(nextUser || null)
+    markSessionLive(Boolean(nextUser))
   }, [])
 
   const clearSession = useCallback(() => {
     clearAccessToken()
-    saveUser(null)
+    markSessionLive(false)
+    scrubLegacyAuthStorage()
     setUser(null)
   }, [])
 
-  // Rehydrate / validate session on boot
+  useEffect(() => {
+    const onExpired = () => clearSession()
+    window.addEventListener('auth:session-expired', onExpired)
+    return () => window.removeEventListener('auth:session-expired', onExpired)
+  }, [clearSession])
+
+  // Rehydrate: refresh cookie → access cookie → /me
   useEffect(() => {
     let cancelled = false
-    const token = getAccessToken()
-    if (!token) {
-      setBootstrapping(false)
-      return undefined
-    }
+    scrubLegacyAuthStorage()
 
     ;(async () => {
       try {
+        const ok = await bootstrapAccessToken()
+        if (!ok) {
+          if (!cancelled) {
+            setUser(null)
+            setBootstrapping(false)
+          }
+          return
+        }
         const me = await getMeApi()
         if (!cancelled) {
           applySession(me)
@@ -64,12 +65,15 @@ export function AuthProvider({ children }) {
     }
   }, [applySession, clearSession])
 
-  const login = useCallback(async (email, password) => {
-    setAuthError(null)
-    const { user: nextUser } = await loginApi(email, password)
-    applySession(nextUser)
-    return nextUser
-  }, [applySession])
+  const login = useCallback(
+    async (email, password) => {
+      setAuthError(null)
+      const { user: nextUser } = await loginApi(email, password)
+      applySession(nextUser)
+      return nextUser
+    },
+    [applySession]
+  )
 
   const logout = useCallback(async () => {
     await logoutApi()
@@ -87,7 +91,7 @@ export function AuthProvider({ children }) {
       user,
       bootstrapping,
       authError,
-      isAuthenticated: Boolean(user && getAccessToken()),
+      isAuthenticated: Boolean(user),
       isSuperAdmin: Boolean(user?.isSuperAdmin),
       permissions: user?.permissions || [],
       login,

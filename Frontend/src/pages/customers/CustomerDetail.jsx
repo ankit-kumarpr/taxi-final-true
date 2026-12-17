@@ -6,14 +6,13 @@ import StatusBadge from '../../components/ui/StatusBadge'
 import ConfirmationDialog from '../../components/ui/ConfirmationDialog'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
-import { getCustomer, deleteCustomer, CUSTOMER_TYPES } from '../../api/customers'
-
-const TYPE_LABEL = Object.fromEntries(CUSTOMER_TYPES.map((t) => [t.value, t.label]))
+import { getCustomer, deleteCustomer } from '../../api/customers'
+import CustomerTypeBadge, { customerTypeLabel } from '../../components/ui/CustomerTypeBadge'
 
 function Tile({ label, value }) {
   if (value == null || value === '') return null
   return (
-    <div className="rounded-lg bg-[#FAFAFC] border border-border px-3 py-2.5">
+    <div className="rounded-lg bg-surface-muted border border-border px-3 py-2.5">
       <p className="text-[11px] text-text-secondary mb-0.5">{label}</p>
       <p className="text-[13px] font-medium text-text break-words">{value}</p>
     </div>
@@ -76,9 +75,7 @@ export default function CustomerDetail() {
             ) : null}
             <span>{customer.phone}</span>
             <StatusBadge status={customer.status} />
-            <span className="text-[12px] font-medium text-text-secondary">
-              {TYPE_LABEL[customer.customerType] || customer.customerType}
-            </span>
+            <CustomerTypeBadge type={customer.customerType} />
           </span>
         }
         actions={
@@ -109,7 +106,7 @@ export default function CustomerDetail() {
             <Tile label="Phone" value={customer.phone} />
             <Tile label="Alt phone" value={customer.altPhone || '—'} />
             <Tile label="Email" value={customer.email || '—'} />
-            <Tile label="Type" value={TYPE_LABEL[customer.customerType] || customer.customerType} />
+            <Tile label="Type" value={customerTypeLabel(customer.customerType)} />
             <Tile label="Status" value={customer.status} />
           </div>
         </div>
@@ -117,8 +114,11 @@ export default function CustomerDetail() {
         <div className="card p-5">
           <h3 className="text-[14px] font-semibold mb-3">Address</h3>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <Tile label="Locality" value={customer.locality || '—'} />
             <Tile label="City" value={customer.city || '—'} />
-            <Tile label="Address" value={customer.address || '—'} />
+            <Tile label="State" value={customer.state || '—'} />
+            <Tile label="Pincode" value={customer.pincode || '—'} />
+            <Tile label="Street / landmark" value={customer.address || '—'} />
             <Tile label="Lead source" value={customer.leadSource || '—'} />
           </div>
         </div>
@@ -127,7 +127,7 @@ export default function CustomerDetail() {
           <div className="card p-5">
             <h3 className="text-[14px] font-semibold mb-3">Converted from lead</h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-              <div className="rounded-lg bg-[#FAFAFC] border border-border px-3 py-2.5">
+              <div className="rounded-lg bg-surface-muted border border-border px-3 py-2.5">
                 <p className="text-[11px] text-text-secondary mb-0.5">Lead</p>
                 <Link to={`/leads/${customer.convertedFromLead.code}`} className="text-[13px] font-medium text-primary">
                   {customer.convertedFromLead.uniqueId || customer.convertedFromLead.code}

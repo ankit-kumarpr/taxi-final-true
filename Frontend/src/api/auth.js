@@ -1,4 +1,4 @@
-import { apiRequest, setAccessToken, clearAccessToken } from './client'
+import { apiRequest, clearAccessToken, markSessionLive } from './client'
 
 export async function loginApi(email, password) {
   const json = await apiRequest('/auth/login', {
@@ -6,11 +6,10 @@ export async function loginApi(email, password) {
     auth: false,
     body: { email, password },
   })
-  const token = json.data?.accessToken
   const user = json.data?.user
-  if (!token || !user) throw new Error('Unexpected login response')
-  setAccessToken(token)
-  return { token, user }
+  if (!user) throw new Error('Unexpected login response')
+  markSessionLive(true)
+  return { user }
 }
 
 export async function logoutApi() {
@@ -20,6 +19,7 @@ export async function logoutApi() {
     // ignore — still clear local session
   } finally {
     clearAccessToken()
+    markSessionLive(false)
   }
 }
 

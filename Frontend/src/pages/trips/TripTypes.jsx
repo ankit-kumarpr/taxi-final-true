@@ -145,7 +145,7 @@ export default function TripTypes() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[560px]">
               <thead>
-                <tr className="border-b border-border bg-[#FAFAFC]">
+                <tr className="border-b border-border bg-surface-muted">
                   {['Sr. No.', 'Name', 'Description', 'End date', 'Status', 'Actions'].map((h) => (
                     <th
                       key={h}
@@ -158,7 +158,7 @@ export default function TripTypes() {
               </thead>
               <tbody>
                 {rows.map((row, index) => (
-                  <tr key={row._id || row.id} className="border-b border-border last:border-0 hover:bg-[#FAFAFC]">
+                  <tr key={row._id || row.id} className="border-b border-border last:border-0 hover:bg-surface-muted">
                     <td className="px-4 py-3 text-[12px] font-medium text-text-secondary w-16">
                       {(page - 1) * limit + index + 1}
                     </td>

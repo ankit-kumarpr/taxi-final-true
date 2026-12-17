@@ -62,6 +62,13 @@ const getOrCreate = async () => {
                 dirty = true;
             }
         }
+        if (!doc.maps) {
+            doc.maps = { googleMapsApiKeyEnc: "", geoapifyApiKeyEnc: "" };
+            dirty = true;
+        } else if (doc.maps.googleMapsApiKeyEnc == null) {
+            doc.maps.googleMapsApiKeyEnc = "";
+            dirty = true;
+        }
         // Drop legacy RapidAPI block if present (schema may still have leftover data)
         if (doc.rapidApi != null) {
             doc.rapidApi = undefined;
@@ -84,6 +91,7 @@ const toPublic = (doc) => {
     const email = doc.email || {};
     const razorpay = doc.razorpay || {};
     const regCheck = doc.regCheck || {};
+    const maps = doc.maps || {};
     return {
         _id: doc._id,
         email: {
@@ -100,6 +108,20 @@ const toPublic = (doc) => {
             username: regCheck.username || "",
             baseUrl: regCheck.baseUrl || DEFAULT_REGCHECK_BASE,
             configured: Boolean(regCheck.username),
+        },
+        maps: {
+            hasGoogleMapsApiKey: Boolean(
+                maps.googleMapsApiKeyEnc || process.env.GOOGLE_MAPS_API_KEY
+            ),
+            googleMapsApiKeyHint: maps.googleMapsApiKeyEnc ? "••••••••••••" : "",
+            hasGeoapifyApiKey: Boolean(maps.geoapifyApiKeyEnc),
+            geoapifyApiKeyHint: maps.geoapifyApiKeyEnc ? "••••••••••••" : "",
+            configured: Boolean(
+                maps.googleMapsApiKeyEnc ||
+                    process.env.GOOGLE_MAPS_API_KEY ||
+                    maps.geoapifyApiKeyEnc ||
+                    process.env.GEOAPIFY_API_KEY
+            ),
         },
         idSeries: seriesPublic(doc),
         updatedAt: doc.updatedAt,
@@ -119,7 +141,7 @@ const getApiSettings = async (req, res, next) => {
 
 /**
  * PUT /admin/api-settings
- * Body: { email, razorpay, regCheck, idSeries }
+ * Body: { email, razorpay, regCheck, maps, idSeries }
  */
 const updateApiSettings = async (req, res, next) => {
     try {
@@ -162,6 +184,23 @@ const updateApiSettings = async (req, res, next) => {
         if (rcIn.baseUrl != null) {
             const base = String(rcIn.baseUrl).trim().replace(/\/$/, "");
             doc.regCheck.baseUrl = base || DEFAULT_REGCHECK_BASE;
+        }
+
+        if (!doc.maps) {
+            doc.maps = { googleMapsApiKeyEnc: "", geoapifyApiKeyEnc: "" };
+        }
+        const mapsIn = body.maps && typeof body.maps === "object" ? body.maps : {};
+        if (mapsIn.googleMapsApiKey != null && String(mapsIn.googleMapsApiKey).trim() !== "") {
+            doc.maps.googleMapsApiKeyEnc = encryptSecret(String(mapsIn.googleMapsApiKey).trim());
+        }
+        if (mapsIn.clearGoogleMapsApiKey === true || mapsIn.clearGoogleMapsApiKey === "1") {
+            doc.maps.googleMapsApiKeyEnc = "";
+        }
+        if (mapsIn.geoapifyApiKey != null && String(mapsIn.geoapifyApiKey).trim() !== "") {
+            doc.maps.geoapifyApiKeyEnc = encryptSecret(String(mapsIn.geoapifyApiKey).trim());
+        }
+        if (mapsIn.clearGeoapifyApiKey === true || mapsIn.clearGeoapifyApiKey === "1") {
+            doc.maps.geoapifyApiKeyEnc = "";
         }
 
         const seriesIn = body.idSeries && typeof body.idSeries === "object" ? body.idSeries : {};
@@ -229,6 +268,16 @@ const resolveApiCredentials = async () => {
                 doc.regCheck?.baseUrl ||
                 process.env.REGCHECK_BASE_URL ||
                 DEFAULT_REGCHECK_BASE,
+        },
+        maps: {
+            googleMapsApiKey:
+                decryptSecret(doc.maps?.googleMapsApiKeyEnc || "") ||
+                process.env.GOOGLE_MAPS_API_KEY ||
+                "",
+            geoapifyApiKey:
+                decryptSecret(doc.maps?.geoapifyApiKeyEnc || "") ||
+                process.env.GEOAPIFY_API_KEY ||
+                "",
         },
     };
 };

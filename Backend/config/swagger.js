@@ -32,6 +32,10 @@ const options = {
 const specs = swaggerJsDoc(options);
 
 const setupSwagger = (app) => {
+    if (process.env.NODE_ENV === "production" && process.env.ENABLE_SWAGGER !== "1") {
+        console.log("ℹ️  Swagger disabled in production (set ENABLE_SWAGGER=1 to enable)");
+        return;
+    }
     app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(specs));
     console.log("✅ Swagger docs available at /api-docs");
 };

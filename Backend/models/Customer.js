@@ -47,7 +47,12 @@ const customerSchema = new mongoose.Schema(
             lowercase: true,
         },
         altPhone: { type: String, default: "", trim: true },
+        /** Structured address */
+        locality: { type: String, default: "", trim: true },
         city: { type: String, default: "", trim: true },
+        state: { type: String, default: "", trim: true },
+        pincode: { type: String, default: "", trim: true },
+        /** Optional street / landmark (legacy free-text address also maps here) */
         address: { type: String, default: "", trim: true },
         customerType: {
             type: String,

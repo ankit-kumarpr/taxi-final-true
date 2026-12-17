@@ -10,6 +10,7 @@ import {
   saveCompany,
   buildCompanyFormData,
 } from '../../api/company'
+import { sanitizeHtml } from '../../utils/sanitizeHtml'
 
 const MAX_BYTES = 2 * 1024 * 1024
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif'])
@@ -64,7 +65,7 @@ function ImageField({
   return (
     <FormField label={label}>
       <div className="flex items-start gap-3">
-        <div className="w-24 h-24 rounded-lg border border-border bg-[#FAFAFC] flex items-center justify-center overflow-hidden shrink-0">
+        <div className="w-24 h-24 rounded-lg border border-border bg-surface-muted flex items-center justify-center overflow-hidden shrink-0">
           {preview ? (
             <img src={preview} alt={label} className="w-full h-full object-contain" />
           ) : (
@@ -109,7 +110,6 @@ export default function CompanyProfile() {
   const [email, setEmail] = useState('')
   const [website, setWebsite] = useState('')
   const [gstNumber, setGstNumber] = useState('')
-  const [defaultVendorSharePercent, setDefaultVendorSharePercent] = useState('80')
   const [blockPastTravelTime, setBlockPastTravelTime] = useState(true)
   const [leadTimeBufferMinutes, setLeadTimeBufferMinutes] = useState('5')
   const [timezone, setTimezone] = useState('Asia/Kolkata')
@@ -130,11 +130,6 @@ export default function CompanyProfile() {
     setEmail(data?.email || '')
     setWebsite(data?.website || '')
     setGstNumber(data?.gstNumber || '')
-    setDefaultVendorSharePercent(
-      data?.defaultVendorSharePercent != null && data.defaultVendorSharePercent !== ''
-        ? String(data.defaultVendorSharePercent)
-        : '80'
-    )
     setBlockPastTravelTime(data?.blockPastTravelTime !== false)
     setLeadTimeBufferMinutes(
       data?.leadTimeBufferMinutes != null && data.leadTimeBufferMinutes !== ''
@@ -142,7 +137,7 @@ export default function CompanyProfile() {
         : '5'
     )
     setTimezone(data?.timezone || 'Asia/Kolkata')
-    setTermsAndConditions(data?.termsAndConditions || '')
+    setTermsAndConditions(sanitizeHtml(data?.termsAndConditions || ''))
     setAddress({
       street: data?.registeredAddress?.street || '',
       locality: data?.registeredAddress?.locality || '',
@@ -210,11 +205,6 @@ export default function CompanyProfile() {
       addToast('Company name is required', 'error')
       return
     }
-    const sharePct = Number(defaultVendorSharePercent)
-    if (!Number.isFinite(sharePct) || sharePct < 0 || sharePct > 100) {
-      addToast('Vendor share % must be between 0 and 100', 'error')
-      return
-    }
     const bufferMins = Number(leadTimeBufferMinutes)
     if (!Number.isFinite(bufferMins) || bufferMins < 0 || bufferMins > 1440) {
       addToast('Lead time buffer must be between 0 and 1440 minutes', 'error')
@@ -228,11 +218,10 @@ export default function CompanyProfile() {
         email: email.trim(),
         website: website.trim(),
         gstNumber: gstNumber.trim(),
-        defaultVendorSharePercent: sharePct,
         blockPastTravelTime,
         leadTimeBufferMinutes: Math.round(bufferMins),
         timezone: timezone.trim() || 'Asia/Kolkata',
-        termsAndConditions,
+        termsAndConditions: sanitizeHtml(termsAndConditions),
         registeredAddress: {
           street: address.street.trim(),
           locality: address.locality.trim(),
@@ -288,7 +277,7 @@ export default function CompanyProfile() {
       {!editing && (
         <div className="space-y-4 max-w-5xl mx-auto w-full">
           <div className="card p-5 flex flex-col sm:flex-row gap-4 items-start">
-            <div className="w-20 h-20 rounded-xl border border-border bg-[#FAFAFC] overflow-hidden flex items-center justify-center shrink-0">
+            <div className="w-20 h-20 rounded-xl border border-border bg-surface-muted overflow-hidden flex items-center justify-center shrink-0">
               {logoUrl ? (
                 <img src={logoUrl} alt="Logo" className="w-full h-full object-contain" />
               ) : (
@@ -298,9 +287,6 @@ export default function CompanyProfile() {
             <div className="min-w-0 flex-1">
               <h2 className="text-[18px] font-semibold text-text">{name || 'Company name not set'}</h2>
               <p className="text-[12px] text-text-secondary mt-1">GST: {gstNumber || '—'}</p>
-              <p className="text-[12px] text-text-secondary mt-0.5">
-                Default vendor share: {defaultVendorSharePercent || '80'}%
-              </p>
               <p className="text-[12px] text-text-secondary mt-0.5">
                 Lead travel: {blockPastTravelTime ? `min ${leadTimeBufferMinutes || 5} min ahead` : 'past allowed'}{' '}
                 · {timezone || 'Asia/Kolkata'}
@@ -322,7 +308,6 @@ export default function CompanyProfile() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             {[
-              ['Default vendor share %', `${defaultVendorSharePercent || '80'}%`],
               ['Block past travel time', blockPastTravelTime ? 'Yes' : 'No'],
               ['Lead time buffer', `${leadTimeBufferMinutes || 5} min`],
               ['Timezone', timezone || 'Asia/Kolkata'],
@@ -351,7 +336,7 @@ export default function CompanyProfile() {
             {hasTermsHtml(termsAndConditions) ? (
               <div
                 className="prose-terms"
-                dangerouslySetInnerHTML={{ __html: termsAndConditions }}
+                dangerouslySetInnerHTML={{ __html: sanitizeHtml(termsAndConditions) }}
               />
             ) : (
               <p className="text-[13px] text-text-secondary">No terms added yet.</p>
@@ -381,21 +366,6 @@ export default function CompanyProfile() {
                   value={gstNumber}
                   onChange={(e) => setGstNumber(e.target.value.toUpperCase())}
                   placeholder="22AAAAA0000A1Z5"
-                />
-              </FormField>
-              <FormField
-                label="Default vendor share %"
-                helper="Applies to all vendors unless a vendor has its own override"
-              >
-                <input
-                  className="form-input"
-                  type="number"
-                  min={0}
-                  max={100}
-                  step="0.01"
-                  value={defaultVendorSharePercent}
-                  onChange={(e) => setDefaultVendorSharePercent(e.target.value)}
-                  placeholder="80"
                 />
               </FormField>
               <FormField

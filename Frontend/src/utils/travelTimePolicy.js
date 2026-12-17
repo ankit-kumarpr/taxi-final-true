@@ -94,3 +94,54 @@ export function todayInTimeZone(timeZone = 'Asia/Kolkata') {
     day: '2-digit',
   }).format(new Date())
 }
+
+/** Current clock parts in a timezone (for disabling past travel times). */
+export function nowPartsInTimeZone(timeZone = 'Asia/Kolkata') {
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  })
+  const parts = {}
+  for (const p of dtf.formatToParts(new Date())) {
+    if (p.type !== 'literal') parts[p.type] = p.value
+  }
+  let hour12 = parseInt(parts.hour, 10)
+  if (hour12 === 0) hour12 = 12
+  const period = String(parts.dayPeriod || 'AM').toUpperCase().startsWith('P') ? 'PM' : 'AM'
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    hour12,
+    minute: parseInt(parts.minute, 10) || 0,
+    period,
+  }
+}
+
+/**
+ * Whether a 12h travel time on travelDate is already too soon / past.
+ */
+export function isTravelDateTimeTooSoon({
+  travelDate,
+  timeHour,
+  timeMinute,
+  timePeriod,
+  blockPastTravelTime = true,
+  leadTimeBufferMinutes = 5,
+  timezone = 'Asia/Kolkata',
+} = {}) {
+  if (!blockPastTravelTime || !travelDate) return false
+  const travelTime = `${String(timeHour).padStart(2, '0')}:${String(timeMinute).padStart(2, '0')} ${timePeriod}`
+  return Boolean(
+    validateTravelNotTooSoon({
+      travelDate,
+      travelTime,
+      blockPastTravelTime,
+      leadTimeBufferMinutes,
+      timezone,
+    })
+  )
+}

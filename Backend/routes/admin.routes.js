@@ -45,6 +45,8 @@ const {
     changeDriverStatus,
     changeDriverVerification,
     deleteDriver,
+    exportDriversExcel,
+    exportDriversPdf,
 } = require("../controllers/driver.controller");
 const {
     createCarCategory,
@@ -63,6 +65,15 @@ const {
     deleteTripType,
 } = require("../controllers/tripType.controller");
 const {
+    createZone,
+    getZones,
+    getZoneById,
+    updateZone,
+    changeZoneStatus,
+    deleteZone,
+    geocodeSearch,
+} = require("../controllers/zone.controller");
+const {
     createLead,
     getLeads,
     getLeadById,
@@ -72,6 +83,8 @@ const {
     getLeadActivity,
     getLeadStats,
     checkLeadDuplicates,
+    exportLeadsExcel,
+    exportLeadsPdf,
 } = require("../controllers/lead.controller");
 const {
     listFollowUps,
@@ -107,6 +120,7 @@ const {
     getPaymentSummary,
     confirmBooking,
     assignFleet,
+    updateFleetDriverFare,
     startTrip,
     completeTrip,
     getBookingForLead,
@@ -127,28 +141,26 @@ const {
 const {
     listAllPayments,
     voidPayment,
-    listOutstanding,
-    getAccountsDashboard,
-    getSplitSummary,
-    getAccountsReports,
-    exportPaymentsCsv,
-} = require("../controllers/accounts.controller");
+} = require("../controllers/payments.controller");
 const {
-    getDayBookHandler,
-    setOpeningBalance,
-    createReceipt,
-    createExpense,
-    updateLedgerEntry,
-    deleteLedgerEntry,
-    voidLedgerEntry,
-    syncDayBook,
-} = require("../controllers/ledger.controller");
+    listPaymentDetails,
+    exportPaymentDetailsExcel,
+    exportPaymentDetailsPdf,
+    searchPayableTrips,
+    listDriverPayouts,
+    listCompleteReport,
+    exportCompleteReportExcel,
+    recordDriverPayout,
+    updateDriverPayoutEntry,
+    unlockDriverPayout,
+} = require("../controllers/accounts.controller");
 const {
     listNotifications,
     getUnreadCount,
     markRead,
     markAllRead,
     deleteNotification,
+    deleteAllNotifications,
     getPreferences,
     updatePreferences,
 } = require("../controllers/notification.controller");
@@ -161,6 +173,8 @@ const {
     changeCustomerStatus,
     deleteCustomer,
     convertLeadToCustomer,
+    exportCustomersExcel,
+    exportCustomersPdf,
 } = require("../controllers/customer.controller");
 const {
     lookupRc,
@@ -170,6 +184,8 @@ const {
     updateVehicle,
     changeVehicleStatus,
     deleteVehicle,
+    exportVehiclesExcel,
+    exportVehiclesPdf,
 } = require("../controllers/vehicle.controller");
 const {
     receiveVendorDocuments,
@@ -191,7 +207,7 @@ router.use(authenticate, authorize("ADMIN"));
 
 router.get(
     "/dashboard",
-    requirePermission("dashboard.view", "leads.view", "accounts.view", "staff.view"),
+    requirePermission("dashboard.view", "leads.view", "staff.view"),
     getDashboard
 );
 
@@ -211,27 +227,47 @@ router.use("/api-settings", require("./apiSettings.routes"));
  *     security:
  *       - BearerAuth: []
  */
-router.post("/departments/create", createDepartment);
-router.get("/departments/list", getDepartments);
-router.get("/departments/details/:id", getDepartmentById);
-router.patch("/departments/update/:id", updateDepartment);
-router.patch("/departments/status/:id", changeDepartmentStatus);
-router.delete("/departments/:id", deleteDepartment);
+router.post("/departments/create", requirePermission("departments.create"), createDepartment);
+router.get(
+    "/departments/list",
+    requirePermission("departments.view", "staff.view", "staff.create", "staff.edit"),
+    getDepartments
+);
+router.get("/departments/details/:id", requirePermission("departments.view"), getDepartmentById);
+router.patch("/departments/update/:id", requirePermission("departments.edit"), updateDepartment);
+router.patch(
+    "/departments/status/:id",
+    requirePermission("departments.status"),
+    changeDepartmentStatus
+);
+router.delete("/departments/:id", requirePermission("departments.delete"), deleteDepartment);
 
 // ─── Designations ────────────────────────────────────────────────────────────
 
-router.post("/designations/create", createDesignation);
-router.get("/designations/list", getDesignations);
-router.get("/designations/details/:id", getDesignationById);
-router.get("/designations/list/department/:departmentId", getDesignationsByDepartment);
+router.post("/designations/create", requirePermission("designations.create"), createDesignation);
+router.get(
+    "/designations/list",
+    requirePermission("designations.view", "staff.view", "staff.create", "staff.edit"),
+    getDesignations
+);
+router.get("/designations/details/:id", requirePermission("designations.view"), getDesignationById);
+router.get(
+    "/designations/list/department/:departmentId",
+    requirePermission("designations.view", "staff.view", "staff.create", "staff.edit"),
+    getDesignationsByDepartment
+);
 router.patch("/designations/update/:id", requirePermission("designations.edit"), updateDesignation);
 router.put(
     "/designations/:id/permissions",
     requirePermission("designations.permissions"),
     setDesignationPermissions
 );
-router.patch("/designations/status/:id", changeDesignationStatus);
-router.delete("/designations/:id", deleteDesignation);
+router.patch(
+    "/designations/status/:id",
+    requirePermission("designations.status"),
+    changeDesignationStatus
+);
+router.delete("/designations/:id", requirePermission("designations.delete"), deleteDesignation);
 
 // ─── Vendor Types ────────────────────────────────────────────────────────────
 
@@ -283,6 +319,8 @@ router.get(
     requirePermission("drivers.view", "vehicles.view", "vehicles.create", "vehicles.edit"),
     getDrivers
 );
+router.get("/drivers/export.xlsx", requirePermission("drivers.view"), exportDriversExcel);
+router.get("/drivers/export.pdf", requirePermission("drivers.view"), exportDriversPdf);
 router.get("/drivers/details/:code", requirePermission("drivers.view"), getDriverById);
 router.patch(
     "/drivers/update/:code",
@@ -331,6 +369,8 @@ router.post(
     createVehicle
 );
 router.get("/vehicles/list", requirePermission("vehicles.view"), getVehicles);
+router.get("/vehicles/export.xlsx", requirePermission("vehicles.view"), exportVehiclesExcel);
+router.get("/vehicles/export.pdf", requirePermission("vehicles.view"), exportVehiclesPdf);
 router.get("/vehicles/details/:code", requirePermission("vehicles.view"), getVehicleById);
 router.patch(
     "/vehicles/update/:code",
@@ -362,6 +402,30 @@ router.patch("/trip-types/update/:id", requirePermission("trip_types.edit"), upd
 router.patch("/trip-types/status/:id", requirePermission("trip_types.status"), changeTripTypeStatus);
 router.delete("/trip-types/:id", requirePermission("trip_types.delete"), deleteTripType);
 
+// ─── Zones (map polygons + employee assignment) ───────────────────────────────
+
+router.get(
+    "/zones/geocode",
+    requirePermission("zones.view", "zones.create", "zones.edit"),
+    geocodeSearch
+);
+router.post("/zones/create", requirePermission("zones.create"), createZone);
+router.get(
+    "/zones/list",
+    requirePermission(
+        "zones.view",
+        "leads.view",
+        "leads.create",
+        "leads.edit",
+        "staff.view"
+    ),
+    getZones
+);
+router.get("/zones/details/:id", requirePermission("zones.view"), getZoneById);
+router.patch("/zones/update/:id", requirePermission("zones.edit"), updateZone);
+router.patch("/zones/status/:id", requirePermission("zones.status"), changeZoneStatus);
+router.delete("/zones/:id", requirePermission("zones.delete"), deleteZone);
+
 // ─── Leads ───────────────────────────────────────────────────────────────────
 
 router.post("/leads/create", requirePermission("leads.create"), createLead);
@@ -375,6 +439,8 @@ router.get("/leads/reports/summary", requirePermission("leads.view"), getLeadSta
 router.get("/leads/follow-ups/upcoming", requirePermission("leads.view", "leads.followups"), getUpcomingFollowUps);
 router.get("/leads/follow-ups/overdue", requirePermission("leads.view", "leads.followups"), getOverdueFollowUps);
 router.get("/leads/list", requirePermission("leads.view"), getLeads);
+router.get("/leads/export.xlsx", requirePermission("leads.view"), exportLeadsExcel);
+router.get("/leads/export.pdf", requirePermission("leads.view"), exportLeadsPdf);
 router.get("/leads/details/:code", requirePermission("leads.view"), getLeadById);
 router.patch("/leads/update/:code", requirePermission("leads.edit"), updateLead);
 router.patch(
@@ -422,85 +488,74 @@ router.get(
 );
 router.get(
     "/invoices",
-    requirePermission("leads.view", "leads.bookings_confirm", "accounts.view"),
+    requirePermission("leads.view", "leads.bookings_confirm", "invoices.view"),
     listAllInvoices
 );
 
-// Accounts desk
+// Payment records (lead/booking money — not accounts desk)
 router.get(
     "/payments",
-    requirePermission("accounts.view", "accounts.payments", "leads.payments"),
+    requirePermission("leads.payments", "leads.view"),
     listAllPayments
 );
 router.post(
     "/payments/:id/void",
-    requirePermission("accounts.payments", "leads.payments"),
+    requirePermission("leads.payments"),
     voidPayment
 );
+
+// Accounts — payment details desk
 router.get(
-    "/accounts/dashboard",
-    requirePermission("accounts.view", "leads.view"),
-    getAccountsDashboard
+    "/accounts/payment-details",
+    requirePermission("accounts.view", "leads.payments", "leads.view"),
+    listPaymentDetails
 );
 router.get(
-    "/accounts/outstanding",
-    requirePermission("accounts.view", "leads.view"),
-    listOutstanding
-);
-router.get(
-    "/accounts/split-summary",
-    requirePermission("accounts.view", "leads.view"),
-    getSplitSummary
-);
-router.get(
-    "/accounts/reports",
-    requirePermission("accounts.view", "leads.view"),
-    getAccountsReports
-);
-router.get(
-    "/accounts/export/payments.csv",
+    "/accounts/payment-details/export.xlsx",
     requirePermission("accounts.export", "accounts.view"),
-    exportPaymentsCsv
+    exportPaymentDetailsExcel
 );
 router.get(
-    "/accounts/day-book",
-    requirePermission("accounts.view", "accounts.ledger", "leads.view"),
-    getDayBookHandler
+    "/accounts/payment-details/export.pdf",
+    requirePermission("accounts.export", "accounts.view"),
+    exportPaymentDetailsPdf
+);
+router.get(
+    "/accounts/trips/search",
+    requirePermission("accounts.view", "leads.payments", "leads.view"),
+    searchPayableTrips
+);
+router.get(
+    "/accounts/driver-payments",
+    requirePermission("accounts.view", "leads.payments", "leads.view"),
+    listDriverPayouts
+);
+router.get(
+    "/accounts/complete-report",
+    requirePermission("accounts.view", "leads.payments", "leads.view"),
+    listCompleteReport
+);
+router.get(
+    "/accounts/complete-report/export.xlsx",
+    requirePermission("accounts.export", "accounts.view"),
+    exportCompleteReportExcel
 );
 router.post(
-    "/accounts/day-book/opening",
-    requirePermission("accounts.ledger", "accounts.payments"),
-    setOpeningBalance
+    "/accounts/driver-payout",
+    requirePermission("accounts.view", "leads.payments"),
+    receiveLeadDocument,
+    recordDriverPayout
+);
+router.put(
+    "/accounts/driver-payout/:bookingId/entries/:entryId",
+    requirePermission("accounts.view", "leads.payments"),
+    receiveLeadDocument,
+    updateDriverPayoutEntry
 );
 router.post(
-    "/accounts/day-book/receipt",
-    requirePermission("accounts.ledger", "accounts.payments"),
-    createReceipt
-);
-router.post(
-    "/accounts/day-book/expense",
-    requirePermission("accounts.ledger", "accounts.payments"),
-    createExpense
-);
-router.patch(
-    "/accounts/day-book/entries/:id",
-    requirePermission("accounts.ledger", "accounts.payments"),
-    updateLedgerEntry
-);
-router.delete(
-    "/accounts/day-book/entries/:id",
-    requirePermission("accounts.ledger", "accounts.payments"),
-    deleteLedgerEntry
-);
-router.post(
-    "/accounts/day-book/entries/:id/void",
-    requirePermission("accounts.ledger", "accounts.payments"),
-    voidLedgerEntry
-);
-router.post(
-    "/accounts/day-book/sync",
-    requirePermission("accounts.ledger", "accounts.payments"),
-    syncDayBook
+    "/accounts/driver-payout/:bookingId/unlock",
+    requirePermission("accounts.view", "leads.payments"),
+    unlockDriverPayout
 );
 
 // Admin in-app notifications (does not affect customer email/WA/SMS)
@@ -509,6 +564,7 @@ router.get("/notifications/unread-count", getUnreadCount);
 router.get("/notifications/preferences", getPreferences);
 router.put("/notifications/preferences", updatePreferences);
 router.post("/notifications/read-all", markAllRead);
+router.delete("/notifications", deleteAllNotifications);
 router.post("/notifications/:id/read", markRead);
 router.delete("/notifications/:id", deleteNotification);
 
@@ -610,6 +666,11 @@ router.post(
     requirePermission("leads.bookings_confirm", "leads.edit"),
     assignFleet
 );
+router.patch(
+    "/leads/:code/fleet-fare",
+    requirePermission("leads.bookings_confirm", "leads.edit"),
+    updateFleetDriverFare
+);
 router.post(
     "/leads/:code/start-trip",
     requirePermission("leads.bookings_confirm", "leads.edit"),
@@ -687,6 +748,8 @@ router.post(
     createCustomer
 );
 router.get("/customers/list", requirePermission("customers.view"), getCustomers);
+router.get("/customers/export.xlsx", requirePermission("customers.view"), exportCustomersExcel);
+router.get("/customers/export.pdf", requirePermission("customers.view"), exportCustomersPdf);
 router.get("/customers/details/:code", requirePermission("customers.view"), getCustomerById);
 router.patch(
     "/customers/update/:code",

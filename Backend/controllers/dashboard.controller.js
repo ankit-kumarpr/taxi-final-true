@@ -224,6 +224,9 @@ const getDashboard = async (req, res, next) => {
                     travelDate: l.travelDate
                         ? new Date(l.travelDate).toISOString().slice(0, 10)
                         : null,
+                    travelEndDate: l.travelEndDate
+                        ? new Date(l.travelEndDate).toISOString().slice(0, 10)
+                        : null,
                     createdAt: l.createdAt ? new Date(l.createdAt).toISOString() : null,
                 })),
                 upcomingTravel: upcomingLeads.map((l) => ({
@@ -235,6 +238,9 @@ const getDashboard = async (req, res, next) => {
                     status: l.status,
                     travelDate: l.travelDate
                         ? new Date(l.travelDate).toISOString().slice(0, 10)
+                        : null,
+                    travelEndDate: l.travelEndDate
+                        ? new Date(l.travelEndDate).toISOString().slice(0, 10)
                         : null,
                 })),
                 recentPayments: recentPayments.map((p) => ({

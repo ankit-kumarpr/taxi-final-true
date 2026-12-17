@@ -8,6 +8,7 @@ const STYLES = {
   new: 'bg-info-bg text-info ring-info/25',
   follow_up: 'bg-primary-light text-primary ring-primary/25',
   quotation_sent: 'bg-sky-50 text-sky-700 ring-sky-600/20',
+  quotation_accepted: 'bg-success-bg text-success ring-success/25',
   lost: 'bg-[#F3F4F6] text-[#6B7280] ring-[#E5E7EB]',
   draft: 'bg-[#F3F4F6] text-[#6B7280] ring-[#E5E7EB]',
   sent: 'bg-info-bg text-info ring-info/25',
@@ -37,8 +38,9 @@ const STYLES = {
   'off duty': 'bg-warning-bg text-warning ring-warning/25',
   maintenance: 'bg-warning-bg text-warning ring-warning/30',
   seasonal: 'bg-info-bg text-info ring-info/25',
-  verified: 'bg-success-bg text-success ring-success/25',
-  unverified: 'bg-warning-bg text-warning ring-warning/25',
+  verified: 'bg-emerald-700 text-white ring-emerald-800/40',
+  unverified: 'bg-amber-600 text-white ring-amber-700/40',
+  b2b: 'bg-blue-700 text-white ring-blue-800/40',
   rejected: 'bg-danger-bg text-danger ring-danger/25',
 
   // Payments / invoices
@@ -57,6 +59,7 @@ const DOTS = {
   new: 'bg-info',
   follow_up: 'bg-primary',
   quotation_sent: 'bg-info',
+  quotation_accepted: 'bg-success',
   lost: 'bg-[#9CA3AF]',
   draft: 'bg-[#9CA3AF]',
   sent: 'bg-info',
@@ -82,8 +85,9 @@ const DOTS = {
   'off duty': 'bg-warning',
   maintenance: 'bg-warning',
   seasonal: 'bg-info',
-  verified: 'bg-success',
-  unverified: 'bg-warning',
+  verified: 'bg-white',
+  unverified: 'bg-white',
+  b2b: 'bg-white',
   rejected: 'bg-danger',
   paid: 'bg-success',
   unpaid: 'bg-danger',
@@ -117,10 +121,10 @@ export default function StatusBadge({ status, className = '' }) {
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ring-1 ring-inset ${style} ${className}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ring-1 ring-inset max-w-full min-w-0 ${style} ${className}`}
     >
       <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot}`} />
-      {formatLabel(status)}
+      <span className="truncate">{formatLabel(status)}</span>
     </span>
   )
 }

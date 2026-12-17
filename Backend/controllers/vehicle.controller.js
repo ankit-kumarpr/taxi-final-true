@@ -13,6 +13,12 @@ const {
     summarizeRc,
     toDisplayRows,
 } = require("../services/rcLookup.service");
+const {
+    MAX_EXPORT_ROWS,
+    sendExcel,
+    sendPdfTable,
+    stampFilename,
+} = require("../utils/listExport");
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -350,63 +356,69 @@ const createVehicle = async (req, res, next) => {
 };
 
 // GET /admin/vehicles/list
+const buildVehicleFilter = async (query) => {
+    const { search, status, category, vendor, driver, availability } = query;
+    const filter = {};
+
+    if (status) {
+        if (!["ACTIVE", "INACTIVE"].includes(status)) {
+            const err = new Error("Invalid status");
+            err.status = 400;
+            throw err;
+        }
+        filter.status = status;
+    }
+    if (availability) {
+        const av = String(availability).toUpperCase();
+        if (!["FREE", "BUSY"].includes(av)) {
+            const err = new Error("Invalid availability. Use FREE or BUSY");
+            err.status = 400;
+            throw err;
+        }
+        if (av === "BUSY") {
+            filter.availability = "BUSY";
+        } else {
+            filter.availability = { $ne: "BUSY" };
+        }
+    }
+    if (category && mongoose.Types.ObjectId.isValid(category)) {
+        filter.category = category;
+    }
+    if (vendor) {
+        if (vendor === "none" || vendor === "unassigned") {
+            filter.vendor = null;
+        } else {
+            const v = await resolveVendorRef(vendor);
+            filter.vendor = v._id;
+        }
+    }
+    if (driver) {
+        if (driver === "none" || driver === "unassigned") {
+            filter.driver = null;
+        } else {
+            const d = await resolveDriverRef(driver);
+            filter.driver = d._id;
+        }
+    }
+    if (search) {
+        const rx = { $regex: escapeRegex(String(search)), $options: "i" };
+        filter.$or = [
+            { vehicleNumber: rx },
+            { uniqueId: rx },
+            { ownerName: rx },
+            { makerModel: rx },
+            { manufacturer: rx },
+            { fuelType: rx },
+        ];
+    }
+    return filter;
+};
+
 const getVehicles = async (req, res, next) => {
     try {
-        const { search, status, category, vendor, driver, availability, page = 1, limit = 10 } =
-            req.query;
+        const { page = 1, limit = 10 } = req.query;
         const { pageNum, limitNum, skip } = parsePagination(page, limit);
-        const filter = {};
-
-        if (status) {
-            if (!["ACTIVE", "INACTIVE"].includes(status)) {
-                return res.status(400).json({ success: false, message: "Invalid status" });
-            }
-            filter.status = status;
-        }
-        if (availability) {
-            const av = String(availability).toUpperCase();
-            if (!["FREE", "BUSY"].includes(av)) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Invalid availability. Use FREE or BUSY",
-                });
-            }
-            if (av === "BUSY") {
-                filter.availability = "BUSY";
-            } else {
-                filter.availability = { $ne: "BUSY" };
-            }
-        }
-        if (category && mongoose.Types.ObjectId.isValid(category)) {
-            filter.category = category;
-        }
-        if (vendor) {
-            if (vendor === "none" || vendor === "unassigned") {
-                filter.vendor = null;
-            } else {
-                const v = await resolveVendorRef(vendor);
-                filter.vendor = v._id;
-            }
-        }
-        if (driver) {
-            if (driver === "none" || driver === "unassigned") {
-                filter.driver = null;
-            } else {
-                const d = await resolveDriverRef(driver);
-                filter.driver = d._id;
-            }
-        }
-        if (search) {
-            const rx = { $regex: escapeRegex(String(search)), $options: "i" };
-            filter.$or = [
-                { vehicleNumber: rx },
-                { uniqueId: rx },
-                { ownerName: rx },
-                { makerModel: rx },
-                { manufacturer: rx },
-                { fuelType: rx },
-            ];
-        }
+        const filter = await buildVehicleFilter(req.query);
 
         const [total, rows] = await Promise.all([
             Vehicle.countDocuments(filter),
@@ -426,6 +438,9 @@ const getVehicles = async (req, res, next) => {
             },
         });
     } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
         next(error);
     }
 };
@@ -583,6 +598,88 @@ const deleteVehicle = async (req, res, next) => {
     }
 };
 
+const loadVehiclesForExport = async (query) => {
+    const filter = await buildVehicleFilter(query);
+    return withVehiclePopulate(
+        Vehicle.find(filter).sort({ createdAt: -1 }).limit(MAX_EXPORT_ROWS)
+    );
+};
+
+const vehicleExportRows = (rows) =>
+    rows.map((v, idx) => {
+        const obj = typeof v.toObject === "function" ? v.toObject() : v;
+        return {
+            "Sr. No.": idx + 1,
+            "Unique ID": obj.uniqueId || "",
+            Code: obj.code || "",
+            "Vehicle No": obj.vehicleNumber || "",
+            Category: obj.category?.name || "",
+            "Maker / Model": obj.makerModel || "",
+            Manufacturer: obj.manufacturer || "",
+            "Fuel Type": obj.fuelType || "",
+            "Owner Name": obj.ownerName || "",
+            Status: obj.status || "",
+            Availability: obj.availability || "FREE",
+            Vendor: obj.vendor?.name || obj.vendor?.uniqueId || "",
+            Driver: obj.driver?.name || obj.driver?.uniqueId || "",
+            "Created At": obj.createdAt ? new Date(obj.createdAt).toISOString() : "",
+        };
+    });
+
+// GET /admin/vehicles/export.xlsx
+const exportVehiclesExcel = async (req, res, next) => {
+    try {
+        const rows = await loadVehiclesForExport(req.query);
+        sendExcel(res, {
+            rows: vehicleExportRows(rows),
+            sheetName: "Vehicles",
+            filename: stampFilename("vehicles", "xlsx"),
+        });
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+// GET /admin/vehicles/export.pdf
+const exportVehiclesPdf = async (req, res, next) => {
+    try {
+        const rows = await loadVehiclesForExport(req.query);
+        const mapped = vehicleExportRows(rows);
+        await sendPdfTable(res, {
+            title: "Vehicles",
+            filename: stampFilename("vehicles", "pdf"),
+            columns: [
+                { header: "#", width: 28 },
+                { header: "Vehicle No", width: 85 },
+                { header: "Category", width: 80 },
+                { header: "Model", width: 90 },
+                { header: "Status", width: 55 },
+                { header: "Avail.", width: 45 },
+                { header: "Vendor", width: 90 },
+                { header: "Driver", width: 90 },
+            ],
+            rows: mapped.map((r) => [
+                r["Sr. No."],
+                r["Vehicle No"],
+                r.Category,
+                r["Maker / Model"],
+                r.Status,
+                r.Availability,
+                r.Vendor,
+                r.Driver,
+            ]),
+        });
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
 module.exports = {
     lookupRc,
     createVehicle,
@@ -591,4 +688,6 @@ module.exports = {
     updateVehicle,
     changeVehicleStatus,
     deleteVehicle,
+    exportVehiclesExcel,
+    exportVehiclesPdf,
 };

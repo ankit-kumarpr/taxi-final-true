@@ -29,6 +29,16 @@ const apiSettingsSchema = new mongoose.Schema(
             },
         },
         /**
+         * Maps / geocoding for Zones.
+         * Map tiles: OpenStreetMap (free). Search order: Google → Geoapify → Nominatim.
+         */
+        maps: {
+            /** AES encrypted Google Maps Platform key (Geocoding + Places) */
+            googleMapsApiKeyEnc: { type: String, default: "" },
+            /** AES encrypted Geoapify API key (optional free alternative) */
+            geoapifyApiKeyEnc: { type: String, default: "" },
+        },
+        /**
          * Unique ID series — format: TW + middle + 0001
          * Prefix is always TW; middle is configurable per entity.
          */

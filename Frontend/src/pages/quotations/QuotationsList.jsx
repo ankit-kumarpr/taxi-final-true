@@ -12,7 +12,7 @@ import FormField from '../../components/ui/FormField'
 import { useToast } from '../../context/ToastContext'
 import { useListQuery } from '../../hooks/useListQuery'
 import { listAllQuotations, QUOTATION_STATUSES } from '../../api/quotations'
-import { formatCurrency, formatDate } from '../../utils/format'
+import { formatCurrency, formatDate, formatTravelRange } from '../../utils/format'
 
 export default function QuotationsList() {
   const { addToast } = useToast()
@@ -166,7 +166,7 @@ export default function QuotationsList() {
           <div className="card overflow-x-auto">
             <table className="w-full text-left min-w-[960px]">
               <thead>
-                <tr className="border-b border-border bg-[#FAFAFC] text-[11px] uppercase text-text-secondary">
+                <tr className="border-b border-border bg-surface-muted text-[11px] uppercase text-text-secondary">
                   <th className="px-4 py-3 font-medium">Sr.</th>
                   <th className="px-4 py-3 font-medium">Quotation</th>
                   <th className="px-4 py-3 font-medium">Customer</th>
@@ -185,7 +185,7 @@ export default function QuotationsList() {
                   return (
                     <tr
                       key={r.id || r.code}
-                      className="border-b border-border last:border-0 hover:bg-[#FAFAFC]/50"
+                      className="border-b border-border last:border-0 hover:bg-surface-muted/50"
                     >
                       <td className="px-4 py-3 text-[12px] text-text-secondary tabular-nums">
                         {srNo}
@@ -213,7 +213,9 @@ export default function QuotationsList() {
                           '—'
                         )}
                       </td>
-                      <td className="px-4 py-3 text-[12px]">{formatDate(r.travelDate)}</td>
+                      <td className="px-4 py-3 text-[12px]">
+                        {formatTravelRange(r.travelDate, r.travelEndDate)}
+                      </td>
                       <td className="px-4 py-3 text-[12px] max-w-[160px]">
                         <p className="truncate" title={`${r.pickupAddress || ''} → ${r.dropAddress || ''}`}>
                           {r.pickupAddress || '—'} → {r.dropAddress || '—'}

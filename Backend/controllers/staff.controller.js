@@ -11,6 +11,49 @@ const { resolvePermissionsForUser } = require("../utils/resolvePermissions");
 const { removeLocalFile } = require("../config/upload");
 const { uploadFile, destroyByUrl, isCloudinaryConfigured } = require("../config/cloudinary");
 const { allocateUniqueId } = require("../utils/idSeries");
+const {
+    MAX_EXPORT_ROWS,
+    sendExcel,
+    sendPdfTable,
+    stampFilename,
+} = require("../utils/listExport");
+
+const buildStaffFilter = (query) => {
+    const search = String(query.search || "").trim();
+    const status = String(query.status || "").trim();
+    const department = String(query.department || "").trim();
+    const designation = String(query.designation || "").trim();
+    const city = String(query.city || "").trim();
+
+    const filter = { userType: "ADMIN", isSuperAdmin: { $ne: true } };
+    if (String(query.includeSuper || "") === "1") {
+        delete filter.isSuperAdmin;
+    }
+
+    if (status && ["ACTIVE", "INACTIVE", "BLOCKED"].includes(status)) {
+        filter.status = status;
+    }
+    if (department && mongoose.Types.ObjectId.isValid(department)) {
+        filter.department = department;
+    }
+    if (designation && mongoose.Types.ObjectId.isValid(designation)) {
+        filter.designation = designation;
+    }
+    if (city) {
+        filter["address.city"] = new RegExp(city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+    }
+    if (search) {
+        const re = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+        filter.$or = [
+            { name: re },
+            { email: re },
+            { phone: re },
+            { "address.city": re },
+            { "address.locality": re },
+        ];
+    }
+    return filter;
+};
 
 const publicStaff = (user, resolved) => {
     const obj = typeof user.toObject === "function" ? user.toObject() : { ...user };
@@ -121,40 +164,7 @@ const listStaff = async (req, res, next) => {
     try {
         const page = Math.max(1, parseInt(req.query.page, 10) || 1);
         const limit = Math.min(100, Math.max(1, parseInt(req.query.limit, 10) || 10));
-        const search = String(req.query.search || "").trim();
-        const status = String(req.query.status || "").trim();
-        const department = String(req.query.department || "").trim();
-        const designation = String(req.query.designation || "").trim();
-        const city = String(req.query.city || "").trim();
-
-        const filter = { userType: "ADMIN", isSuperAdmin: { $ne: true } };
-        // Also show non-super staff; optionally include all with ?includeSuper=1
-        if (String(req.query.includeSuper || "") === "1") {
-            delete filter.isSuperAdmin;
-        }
-
-        if (status && ["ACTIVE", "INACTIVE", "BLOCKED"].includes(status)) {
-            filter.status = status;
-        }
-        if (department && mongoose.Types.ObjectId.isValid(department)) {
-            filter.department = department;
-        }
-        if (designation && mongoose.Types.ObjectId.isValid(designation)) {
-            filter.designation = designation;
-        }
-        if (city) {
-            filter["address.city"] = new RegExp(city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-        }
-        if (search) {
-            const re = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
-            filter.$or = [
-                { name: re },
-                { email: re },
-                { phone: re },
-                { "address.city": re },
-                { "address.locality": re },
-            ];
-        }
+        const filter = buildStaffFilter(req.query);
 
         const total = await User.countDocuments(filter);
         const rows = await User.find(filter)
@@ -221,6 +231,13 @@ const createStaff = async (req, res, next) => {
                 message: "name, email, phone, password are required",
             });
         }
+        {
+            const { validatePasswordStrength } = require("../utils/passwordPolicy");
+            const strength = validatePasswordStrength(password);
+            if (!strength.ok) {
+                return res.status(400).json({ success: false, message: strength.message });
+            }
+        }
 
         if (phone.length !== 10) {
             return res.status(400).json({
@@ -244,11 +261,17 @@ const createStaff = async (req, res, next) => {
             });
         }
 
+        if (!designation || !mongoose.Types.ObjectId.isValid(designation)) {
+            return res.status(400).json({
+                success: false,
+                message: "Designation is required for employees",
+            });
+        }
         if (department && mongoose.Types.ObjectId.isValid(department)) {
             const dept = await Department.findById(department);
             if (!dept) return res.status(400).json({ success: false, message: "Department not found" });
         }
-        if (designation && mongoose.Types.ObjectId.isValid(designation)) {
+        {
             const desig = await Designation.findById(designation);
             if (!desig) return res.status(400).json({ success: false, message: "Designation not found" });
         }
@@ -480,6 +503,80 @@ const setStaffPermissions = async (req, res, next) => {
     }
 };
 
+const loadStaffForExport = async (query) => {
+    const filter = buildStaffFilter(query);
+    return User.find(filter)
+        .select("-password -refreshToken")
+        .populate("department", "name")
+        .populate("designation", "name")
+        .sort({ createdAt: -1 })
+        .limit(MAX_EXPORT_ROWS)
+        .lean();
+};
+
+const staffExportRows = (rows) =>
+    rows.map((u, idx) => ({
+        "Sr. No.": idx + 1,
+        "Unique ID": u.uniqueId || "",
+        Name: u.name || "",
+        Email: u.email || "",
+        Phone: u.phone || "",
+        Department: u.department?.name || "",
+        Designation: u.designation?.name || "",
+        Status: u.status || "",
+        City: u.address?.city || "",
+        Locality: u.address?.locality || "",
+        "Created At": u.createdAt ? new Date(u.createdAt).toISOString() : "",
+    }));
+
+// GET /admin/staff/export.xlsx
+const exportStaffExcel = async (req, res, next) => {
+    try {
+        const rows = await loadStaffForExport(req.query);
+        sendExcel(res, {
+            rows: staffExportRows(rows),
+            sheetName: "Employees",
+            filename: stampFilename("employees", "xlsx"),
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// GET /admin/staff/export.pdf
+const exportStaffPdf = async (req, res, next) => {
+    try {
+        const rows = await loadStaffForExport(req.query);
+        const mapped = staffExportRows(rows);
+        await sendPdfTable(res, {
+            title: "Employees",
+            filename: stampFilename("employees", "pdf"),
+            columns: [
+                { header: "#", width: 28 },
+                { header: "Name", width: 110 },
+                { header: "Email", width: 130 },
+                { header: "Phone", width: 75 },
+                { header: "Department", width: 90 },
+                { header: "Designation", width: 90 },
+                { header: "Status", width: 55 },
+                { header: "City", width: 70 },
+            ],
+            rows: mapped.map((r) => [
+                r["Sr. No."],
+                r.Name,
+                r.Email,
+                r.Phone,
+                r.Department,
+                r.Designation,
+                r.Status,
+                r.City,
+            ]),
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 module.exports = {
     getPermissionCatalog,
     listStaff,
@@ -488,4 +585,6 @@ module.exports = {
     updateStaff,
     deleteStaff,
     setStaffPermissions,
+    exportStaffExcel,
+    exportStaffPdf,
 };

@@ -9,6 +9,7 @@ const { logLeadActivity } = require("../utils/leadWorkflow");
 const { sendMailWithAttachment, getSmtpConfig } = require("../utils/mailer");
 const { buildInvoiceMessages } = require("../utils/bookingMessages");
 const { buildInvoicePdf } = require("../utils/invoicePdf");
+const { calcTotalDays } = require("../utils/travelDates");
 const {
     getPaymentSummaryData,
 } = require("./bookingWorkflow.controller");
@@ -43,7 +44,8 @@ const buildAutoInvoicePayload = async (lead, booking, userId) => {
         { path: "vehicle", select: "vehicleNumber" },
         {
             path: "quotation",
-            select: "baseFare gstPercent gstAmount discount additionalCharges grandTotal",
+            select:
+                "baseFare gstPercent gstAmount discount additionalCharges tollCharges parkingCharges otherCharges grandTotal",
         },
     ]);
 
@@ -63,6 +65,9 @@ const buildAutoInvoicePayload = async (lead, booking, userId) => {
     let discount = 0;
     let additionalCharges = 0;
     let baseFare = 0;
+    let tollAmt = 0;
+    let parkingAmt = 0;
+    let otherAmt = 0;
 
     const bookingTotal = round2(booking.totalAmount || 0);
 
@@ -71,12 +76,29 @@ const buildAutoInvoicePayload = async (lead, booking, userId) => {
         gstPercent = Number(quotation.gstPercent) || 0;
         gstAmount = round2(Number(quotation.gstAmount) > 0 ? quotation.gstAmount : 0);
         discount = round2(Number(quotation.discount) || 0);
-        additionalCharges = round2(Number(quotation.additionalCharges) || 0);
+        tollAmt = round2(Number(quotation.tollCharges) || 0);
+        parkingAmt = round2(Number(quotation.parkingCharges) || 0);
+        otherAmt = round2(Number(quotation.otherCharges) || 0);
+        const extrasSum = round2(tollAmt + parkingAmt + otherAmt);
+        additionalCharges = round2(
+            extrasSum > 0 ? extrasSum : Number(quotation.additionalCharges) || 0
+        );
         if (!(baseFare > 0) && Number(quotation.grandTotal) > 0) {
             // Derive base from grand total when base missing
             baseFare = round2(
                 Number(quotation.grandTotal) - gstAmount + discount - additionalCharges
             );
+        }
+    }
+
+    // Fallback to lead extras if quotation has no breakdown
+    if (!(tollAmt > 0 || parkingAmt > 0 || otherAmt > 0)) {
+        tollAmt = round2(Number(lead.tollCharges) || 0);
+        parkingAmt = round2(Number(lead.parkingCharges) || 0);
+        otherAmt = round2(Number(lead.otherCharges) || 0);
+        const leadExtras = round2(tollAmt + parkingAmt + otherAmt);
+        if (leadExtras > 0 && !(additionalCharges > 0)) {
+            additionalCharges = leadExtras;
         }
     }
 
@@ -97,6 +119,7 @@ const buildAutoInvoicePayload = async (lead, booking, userId) => {
         gstAmount = round2((baseFare * gstPercent) / 100);
     }
 
+    // Line items = journey only. Toll/parking/other go in PDF fare fields (no double-count).
     const lineItems = [
         {
             description: `Trip — ${booking.pickupAddress} → ${booking.dropAddress}`,
@@ -105,22 +128,19 @@ const buildAutoInvoicePayload = async (lead, booking, userId) => {
             amount: baseFare,
         },
     ];
-    if (additionalCharges > 0) {
-        lineItems.push({
-            description: "Additional charges",
-            quantity: 1,
-            unitPrice: additionalCharges,
-            amount: additionalCharges,
-        });
-    }
 
-    const subtotal = round2(lineItems.reduce((s, i) => s + (Number(i.amount) || 0), 0));
+    const subtotal = round2(baseFare);
+    // PDF "Other Charges" = other only when breakdown exists; else legacy lump
+    const invoiceOtherCharges =
+        tollAmt > 0 || parkingAmt > 0 || otherAmt > 0
+            ? otherAmt
+            : round2(Number(quotation?.additionalCharges) || additionalCharges || 0);
     const grandTotal = round2(
         bookingTotal > 0
             ? bookingTotal
             : Number(quotation?.grandTotal) > 0
               ? quotation.grandTotal
-              : subtotal + gstAmount - discount
+              : subtotal + gstAmount - discount + tollAmt + parkingAmt + invoiceOtherCharges
     );
     const amountPaid = round2(
         Number(summary.totalReceived) > 0
@@ -144,6 +164,7 @@ const buildAutoInvoicePayload = async (lead, booking, userId) => {
         customerGstin: "",
         bookingNo: booking.uniqueId || booking.code,
         travelDate: booking.travelDate,
+        travelEndDate: booking.travelEndDate || lead.travelEndDate || null,
         pickupAddress: booking.pickupAddress,
         dropAddress: booking.dropAddress,
         vehicleType: booking.vehicleType || "",
@@ -151,17 +172,21 @@ const buildAutoInvoicePayload = async (lead, booking, userId) => {
         driverName: booking.driver?.name || "",
         driverPhone: booking.driver?.phone || "",
         travelType: booking.travelType || "",
-        totalDays: booking.totalDays || 1,
+        totalDays: calcTotalDays(
+            booking.travelDate,
+            booking.travelEndDate || lead.travelEndDate,
+            booking.totalDays || 1
+        ),
         journeyFare: baseFare,
-        tollPlaza: "Inclusive",
-        parkingFee: "",
+        tollPlaza: tollAmt > 0 ? String(tollAmt) : "Inclusive",
+        parkingFee: parkingAmt > 0 ? String(parkingAmt) : "",
         nightCharges: 0,
         lineItems,
         subtotal,
         gstPercent,
         gstAmount,
         discount,
-        additionalCharges,
+        additionalCharges: invoiceOtherCharges,
         grandTotal,
         amountPaid,
         amountDue,
@@ -355,6 +380,8 @@ const mapInvoiceRow = (doc) => {
     else o.dueDate = "";
     if (o.travelDate) o.travelDate = new Date(o.travelDate).toISOString().slice(0, 10);
     else o.travelDate = "";
+    if (o.travelEndDate) o.travelEndDate = new Date(o.travelEndDate).toISOString().slice(0, 10);
+    else o.travelEndDate = "";
     return o;
 };
 
@@ -655,6 +682,7 @@ const sendInvoice = async (req, res, next) => {
             invoiceNo: invoice.uniqueId || invoice.code,
             bookingNo: invoice.bookingNo,
             travelDate: invoice.travelDate,
+            travelEndDate: invoice.travelEndDate,
             pickupAddress: invoice.pickupAddress,
             dropAddress: invoice.dropAddress,
             grandTotal: invoice.grandTotal,
@@ -824,20 +852,43 @@ const sendInvoice = async (req, res, next) => {
     }
 };
 
-/** Repair zeroed fare fields from booking/quotation before PDF */
+/** Repair zeroed fare fields / missing travel end from booking before PDF */
 const hydrateInvoiceAmounts = async (invoice, lead) => {
-    const needs =
+    const needsAmounts =
         !(Number(invoice.journeyFare) > 0) ||
         !(Number(invoice.grandTotal) > 0) ||
         !(Number(invoice.amountPaid) > 0);
+    const needsEnd = !invoice.travelEndDate;
 
-    if (!needs || !invoice.booking) return invoice;
+    if ((!needsAmounts && !needsEnd) || !invoice.booking) {
+        if (needsEnd && lead?.travelEndDate) {
+            invoice.travelEndDate = lead.travelEndDate;
+            invoice.totalDays = calcTotalDays(
+                invoice.travelDate,
+                lead.travelEndDate,
+                invoice.totalDays || 1
+            );
+            await invoice.save();
+        }
+        return invoice;
+    }
 
     const booking = await Booking.findById(invoice.booking);
     if (!booking) return invoice;
 
     const payload = await buildAutoInvoicePayload(lead, booking, null);
     let dirty = false;
+
+    if (!invoice.travelEndDate && (booking.travelEndDate || lead?.travelEndDate || payload.travelEndDate)) {
+        invoice.travelEndDate =
+            booking.travelEndDate || lead?.travelEndDate || payload.travelEndDate;
+        invoice.totalDays = calcTotalDays(
+            invoice.travelDate || booking.travelDate,
+            invoice.travelEndDate,
+            invoice.totalDays || booking.totalDays || 1
+        );
+        dirty = true;
+    }
 
     const fillIfEmpty = (field) => {
         if (!(Number(invoice[field]) > 0) && Number(payload[field]) > 0) {
@@ -870,8 +921,17 @@ const hydrateInvoiceAmounts = async (invoice, lead) => {
         invoice.paymentSnapshot = payload.paymentSnapshot;
         dirty = true;
     }
-    if (!(String(invoice.tollPlaza || "").trim())) {
-        invoice.tollPlaza = payload.tollPlaza || "Inclusive";
+    if (!(String(invoice.tollPlaza || "").trim()) || String(invoice.tollPlaza).toLowerCase() === "inclusive") {
+        if (payload.tollPlaza && String(payload.tollPlaza).toLowerCase() !== "inclusive") {
+            invoice.tollPlaza = payload.tollPlaza;
+            dirty = true;
+        } else if (!(String(invoice.tollPlaza || "").trim())) {
+            invoice.tollPlaza = payload.tollPlaza || "Inclusive";
+            dirty = true;
+        }
+    }
+    if (!(String(invoice.parkingFee || "").trim()) && payload.parkingFee) {
+        invoice.parkingFee = payload.parkingFee;
         dirty = true;
     }
 

@@ -1,4 +1,4 @@
-import { apiRequest, API_URL, getAccessToken } from './client'
+import { apiRequest, API_URL, authFetch } from './client'
 
 function toQuery(params = {}) {
   const q = new URLSearchParams()
@@ -111,13 +111,10 @@ export const deleteVendor = (id) =>
 
 /** Download Excel for current filters */
 export async function exportVendorsExcel(params = {}) {
-  const token = getAccessToken()
-  const res = await fetch(`${API_URL}/admin/vendors/export${toQuery(params)}`, {
+  const res = await authFetch(`${API_URL}/admin/vendors/export${toQuery(params)}`, {
     method: 'GET',
-    credentials: 'include',
     headers: {
       Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   })
 

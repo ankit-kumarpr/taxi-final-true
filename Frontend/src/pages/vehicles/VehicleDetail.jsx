@@ -11,7 +11,7 @@ import { getVehicle, deleteVehicle } from '../../api/vehicles'
 function Tile({ label, value }) {
   if (!value) return null
   return (
-    <div className="rounded-lg bg-[#FAFAFC] border border-border px-3 py-2.5">
+    <div className="rounded-lg bg-surface-muted border border-border px-3 py-2.5">
       <p className="text-[11px] text-text-secondary mb-0.5">{label}</p>
       <p className="text-[13px] font-medium text-text break-words">{value}</p>
     </div>

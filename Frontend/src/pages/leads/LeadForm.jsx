@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { ArrowLeft, RotateCcw, Search } from 'lucide-react'
+import { ArrowLeft, CreditCard, RotateCcw, Search } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import FormSection from '../../components/ui/FormSection'
 import FormField from '../../components/ui/FormField'
@@ -10,17 +10,29 @@ import { listTripTypes } from '../../api/tripTypes'
 import { listCarCategories } from '../../api/carCategories'
 import { getCompanyOps } from '../../api/company'
 import {
-  acceptQuotation,
+  calcQuotationTotals,
   checkLeadDuplicates,
+  convertLead,
   createLead,
   createQuotation,
   getLead,
+  getRazorpayStatus,
   listLeads,
+  payWithRazorpay,
   sendQuotation,
   updateLead,
   LEAD_SOURCES,
 } from '../../api/leads'
-import { todayInTimeZone, validateTravelNotTooSoon } from '../../utils/travelTimePolicy'
+import CustomerTypeBadge, { customerTypeLabel } from '../../components/ui/CustomerTypeBadge'
+import { listCustomers } from '../../api/customers'
+import {
+  isTravelDateTimeTooSoon,
+  nowPartsInTimeZone,
+  todayInTimeZone,
+  validateTravelNotTooSoon,
+} from '../../utils/travelTimePolicy'
+import { calcTotalDays, formatCurrency } from '../../utils/format'
+const PAYMENT_METHODS = ['RAZORPAY', 'UPI', 'BANK_TRANSFER', 'CASH', 'CARD', 'OTHER']
 
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'))
@@ -28,11 +40,15 @@ const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'))
 const emptyForm = {
   name: '',
   phone: '',
+  alternatePhone: '',
   email: '',
   tripType: '',
   vehicleCategory: '',
   tripPrice: '',
   gstPercent: '',
+  tollCharges: '',
+  parkingCharges: '',
+  otherCharges: '',
   pickupLocation: '',
   dropLocation: '',
   travelDate: '',
@@ -42,6 +58,10 @@ const emptyForm = {
   timePeriod: 'AM',
   leadSource: 'CALL',
   remark: '',
+}
+
+function moneyStr(v) {
+  return v != null && v !== '' ? String(v) : ''
 }
 
 function onlyDigits(value, max) {
@@ -65,13 +85,15 @@ function leadToForm(l) {
   return {
     name: l.name || '',
     phone: l.phone || '',
+    alternatePhone: l.alternatePhone || '',
     email: l.email || '',
     tripType: l.tripType?.id || l.tripType?._id || '',
     vehicleCategory: l.vehicleCategory?.id || l.vehicleCategory?._id || '',
-    tripPrice:
-      l.tripPrice != null && l.tripPrice !== '' ? String(l.tripPrice) : '',
-    gstPercent:
-      l.gstPercent != null && l.gstPercent !== '' ? String(l.gstPercent) : '',
+    tripPrice: moneyStr(l.tripPrice),
+    gstPercent: moneyStr(l.gstPercent),
+    tollCharges: moneyStr(l.tollCharges),
+    parkingCharges: moneyStr(l.parkingCharges),
+    otherCharges: moneyStr(l.otherCharges),
     pickupLocation: l.pickupLocation || '',
     dropLocation: l.dropLocation || '',
     travelDate: l.travelDate || '',
@@ -104,22 +126,243 @@ export default function LeadForm() {
   const [errors, setErrors] = useState({})
   const [saving, setSaving] = useState(false)
   const [savingMode, setSavingMode] = useState('') // 'lead' | 'quote'
+  const [payConfig, setPayConfig] = useState({
+    paymentMode: 'COMPANY',
+    collectionType: 'FULL',
+    advancePercent: 50,
+    companyPercent: 50,
+    driverPercent: 50,
+  })
+  const [payForm, setPayForm] = useState({
+    amount: '',
+    paidTo: 'COMPANY',
+    paymentMethod: 'RAZORPAY',
+    transactionReference: '',
+  })
+  const [razorpayReady, setRazorpayReady] = useState(false)
+  const [payBusy, setPayBusy] = useState(false)
 
-  const canSendQuote =
-    !isEdit && (can('leads.quotations_send') || can('leads.quotations') || can('leads.edit'))
+  const canCreateLead = !isEdit && (can('leads.create') || can('leads.edit'))
+  const canConvertCustomer = can('leads.convert')
+
+  const [custAddr, setCustAddr] = useState({
+    locality: '',
+    city: '',
+    state: '',
+    pincode: '',
+  })
+  const setCust = (key, value) => setCustAddr((a) => ({ ...a, [key]: value }))
   const hasTripPrice = form.tripPrice !== '' && Number(form.tripPrice) > 0
-  const quoteButtonEnabled = canSendQuote && hasTripPrice && !saving
   const [loading, setLoading] = useState(isEdit || Boolean(repeatFrom))
   const [fallbackNeedsEndDate, setFallbackNeedsEndDate] = useState(false)
   const [duplicates, setDuplicates] = useState([])
+  const [linkedCustomer, setLinkedCustomer] = useState(null)
+  const [customerLookupDone, setCustomerLookupDone] = useState(false)
   const [repeatSearch, setRepeatSearch] = useState('')
   const [repeatResults, setRepeatResults] = useState([])
   const [repeatBusy, setRepeatBusy] = useState(false)
   const [repeatSourceLabel, setRepeatSourceLabel] = useState('')
   const dupTimer = useRef(null)
   const searchTimer = useRef(null)
+  const customerLookupTimer = useRef(null)
+  const autofilledPhoneRef = useRef('')
+
+  const linkedType = String(linkedCustomer?.customerType || '').toUpperCase()
+  const isExistingVerifiedOrB2b = linkedType === 'VERIFIED' || linkedType === 'B2B'
+  const phoneReady = onlyDigits(form.phone, 10).length === 10
+  /**
+   * Address (locality/city/state/pincode): only after phone lookup settles —
+   * brand-new number OR existing Normal. Hidden by default & for Verified/B2B.
+   */
+  const showCustomerAddress =
+    !isEdit &&
+    canConvertCustomer &&
+    phoneReady &&
+    customerLookupDone &&
+    !isExistingVerifiedOrB2b
+
+  const contactCustomerType = useMemo(() => {
+    // Badge only after phone is known (search Enter / typed) — never default blank form
+    if (linkedCustomer?.customerType) {
+      return {
+        type: String(linkedCustomer.customerType).toUpperCase(),
+        code: linkedCustomer.code || '',
+        uniqueId: linkedCustomer.uniqueId || '',
+      }
+    }
+    if (!isEdit && canConvertCustomer && phoneReady) {
+      return { type: 'UNVERIFIED', code: '', uniqueId: '' }
+    }
+    return null
+  }, [linkedCustomer, isEdit, canConvertCustomer, phoneReady])
 
   const set = (key, value) => setForm((f) => ({ ...f, [key]: value }))
+
+  const travelToastRef = useRef('')
+
+  const isPastTravelMessage = (msg) =>
+    Boolean(
+      msg &&
+        (String(msg).includes('past') ||
+          String(msg).includes('ahead of now') ||
+          String(msg).includes('Travel date & time'))
+    )
+
+  const applyTravelLiveCheck = (nextForm) => {
+    if (!travelPolicy.blockPastTravelTime) {
+      setErrors((prev) => {
+        const n = { ...prev }
+        if (isPastTravelMessage(n.travelDate)) delete n.travelDate
+        if (isPastTravelMessage(n.travelTime)) delete n.travelTime
+        return n
+      })
+      travelToastRef.current = ''
+      return
+    }
+    const travelTime = `${nextForm.timeHour}:${nextForm.timeMinute} ${nextForm.timePeriod}`
+    const travelErr = validateTravelNotTooSoon({
+      travelDate: nextForm.travelDate,
+      travelTime,
+      blockPastTravelTime: travelPolicy.blockPastTravelTime,
+      leadTimeBufferMinutes: travelPolicy.leadTimeBufferMinutes,
+      timezone: travelPolicy.timezone,
+    })
+    setErrors((prev) => {
+      const n = { ...prev }
+      if (travelErr) {
+        n.travelDate = travelErr
+        n.travelTime = travelErr
+      } else {
+        if (isPastTravelMessage(n.travelDate)) delete n.travelDate
+        if (isPastTravelMessage(n.travelTime)) delete n.travelTime
+      }
+      return n
+    })
+    if (travelErr) {
+      if (travelToastRef.current !== travelErr) {
+        travelToastRef.current = travelErr
+        addToast(travelErr, 'warning')
+      }
+    } else {
+      travelToastRef.current = ''
+    }
+  }
+
+  const setTravel = (key, value) => {
+    setForm((f) => {
+      const next = { ...f, [key]: value }
+      queueMicrotask(() => applyTravelLiveCheck(next))
+      return next
+    })
+  }
+
+  const nowParts = useMemo(
+    () => nowPartsInTimeZone(travelPolicy.timezone),
+    // recompute when date/time fields change so option disabled state stays fresh
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [travelPolicy.timezone, form.travelDate, form.timeHour, form.timeMinute, form.timePeriod]
+  )
+
+  const isTodayTravel =
+    travelPolicy.blockPastTravelTime &&
+    form.travelDate &&
+    form.travelDate === nowParts.date
+
+  const isTimeOptionDisabled = (hour, minute, period) => {
+    if (!isTodayTravel) return false
+    return isTravelDateTimeTooSoon({
+      travelDate: form.travelDate,
+      timeHour: hour,
+      timeMinute: minute,
+      timePeriod: period,
+      blockPastTravelTime: travelPolicy.blockPastTravelTime,
+      leadTimeBufferMinutes: travelPolicy.leadTimeBufferMinutes,
+      timezone: travelPolicy.timezone,
+    })
+  }
+
+  const isPeriodDisabled = (period) => {
+    if (!isTodayTravel) return false
+    // Disable AM/PM only if every hour:minute in that period is already too soon
+    for (const h of HOURS) {
+      for (const m of ['00', '30']) {
+        if (
+          !isTravelDateTimeTooSoon({
+            travelDate: form.travelDate,
+            timeHour: h,
+            timeMinute: m,
+            timePeriod: period,
+            blockPastTravelTime: travelPolicy.blockPastTravelTime,
+            leadTimeBufferMinutes: travelPolicy.leadTimeBufferMinutes,
+            timezone: travelPolicy.timezone,
+          })
+        ) {
+          return false
+        }
+      }
+    }
+    return true
+  }
+
+  const estimatedFare = useMemo(() => {
+    const extras =
+      (Number(form.tollCharges) || 0) +
+      (Number(form.parkingCharges) || 0) +
+      (Number(form.otherCharges) || 0)
+    if (!hasTripPrice && extras <= 0) return 0
+    return calcQuotationTotals({
+      baseFare: Number(form.tripPrice) || 0,
+      gstPercent: form.gstPercent === '' ? 0 : Number(form.gstPercent) || 0,
+      additionalCharges: extras,
+    }).grandTotal
+  }, [
+    form.tripPrice,
+    form.gstPercent,
+    form.tollCharges,
+    form.parkingCharges,
+    form.otherCharges,
+    hasTripPrice,
+  ])
+
+  const splitShares = useMemo(() => {
+    if (!(estimatedFare > 0) || payConfig.paymentMode !== 'BOTH') {
+      return { companyShare: 0, driverShare: 0, companyNow: 0 }
+    }
+    const companyShare =
+      Math.round(((estimatedFare * (Number(payConfig.companyPercent) || 0)) / 100) * 100) / 100
+    const driverShare =
+      Math.round(((estimatedFare * (Number(payConfig.driverPercent) || 0)) / 100) * 100) / 100
+    return { companyShare, driverShare, companyNow: companyShare }
+  }, [estimatedFare, payConfig])
+
+  const requiredAdvancePreview = useMemo(() => {
+    if (!(estimatedFare > 0)) return 0
+    if (payConfig.paymentMode === 'BOTH') return splitShares.companyNow
+    if (payConfig.collectionType === 'HALF') {
+      return (
+        Math.round(
+          ((estimatedFare * (Number(payConfig.advancePercent) || 50)) / 100) * 100
+        ) / 100
+      )
+    }
+    return estimatedFare
+  }, [estimatedFare, payConfig, splitShares])
+
+  useEffect(() => {
+    if (isEdit) return
+    setPayForm((f) => ({
+      ...f,
+      amount: requiredAdvancePreview > 0 ? String(requiredAdvancePreview) : '',
+      paidTo: payConfig.paymentMode === 'DRIVER' ? 'DRIVER' : 'COMPANY',
+    }))
+  }, [isEdit, requiredAdvancePreview, payConfig.paymentMode])
+
+  useEffect(() => {
+    if (isEdit) return
+    getRazorpayStatus('led_new')
+      .then((j) => setRazorpayReady(Boolean(j.data?.configured)))
+      .catch(() => setRazorpayReady(false))
+  }, [isEdit])
 
   const selectedTripType = tripTypes.find((t) => String(t._id) === String(form.tripType))
   const needsEndDate = selectedTripType
@@ -171,6 +414,16 @@ export default function LeadForm() {
         const l = json.data
         setFallbackNeedsEndDate(Boolean(l.tripType?.requiresEndDate))
         setForm(leadToForm(l))
+        if (l.convertedCustomer?.customerType || l.convertedCustomer?.code) {
+          setLinkedCustomer({
+            customerType: l.convertedCustomer.customerType || 'UNVERIFIED',
+            code: l.convertedCustomer.code || '',
+            uniqueId: l.convertedCustomer.uniqueId || '',
+            name: l.convertedCustomer.name || l.name || '',
+          })
+        } else {
+          setLinkedCustomer(null)
+        }
       } catch (err) {
         addToast(err.message || 'Failed to load lead', 'error')
         navigate('/leads', { replace: true })
@@ -196,6 +449,14 @@ export default function LeadForm() {
         setFallbackNeedsEndDate(Boolean(l.tripType?.requiresEndDate))
         setForm(leadToForm(l))
         setRepeatSourceLabel(l.uniqueId || l.code || repeatFrom)
+        if (l.convertedCustomer?.customerType || l.convertedCustomer?.code) {
+          setLinkedCustomer({
+            customerType: l.convertedCustomer.customerType || 'UNVERIFIED',
+            code: l.convertedCustomer.code || '',
+            uniqueId: l.convertedCustomer.uniqueId || '',
+            name: l.convertedCustomer.name || l.name || '',
+          })
+        }
         addToast(
           `Repeat trip from ${l.uniqueId || 'lead'} — update pickup / date / time as needed`,
           'success'
@@ -237,6 +498,72 @@ export default function LeadForm() {
     }
   }, [form.name, form.phone, form.email, isEdit])
 
+  // Resolve existing customer by phone — badge + autofill; address only for Normal/new
+  useEffect(() => {
+    if (isEdit) return
+    const phone = onlyDigits(form.phone, 10)
+    if (phone.length !== 10) {
+      setLinkedCustomer(null)
+      setCustomerLookupDone(false)
+      autofilledPhoneRef.current = ''
+      return
+    }
+    setCustomerLookupDone(false)
+    if (customerLookupTimer.current) clearTimeout(customerLookupTimer.current)
+    customerLookupTimer.current = setTimeout(async () => {
+      try {
+        const json = await listCustomers({ search: phone, limit: 10, page: 1 })
+        const rows = Array.isArray(json.data) ? json.data : []
+        const match =
+          rows.find((c) => onlyDigits(c.phone, 10) === phone) ||
+          rows.find((c) => onlyDigits(c.altPhone, 10) === phone) ||
+          null
+        if (match) {
+          setLinkedCustomer({
+            customerType: match.customerType || 'UNVERIFIED',
+            code: match.code || '',
+            uniqueId: match.uniqueId || '',
+            name: match.name || '',
+          })
+          if (autofilledPhoneRef.current !== phone) {
+            autofilledPhoneRef.current = phone
+            setForm((f) => ({
+              ...f,
+              name: match.name || f.name,
+              email: match.email || f.email,
+              alternatePhone: match.altPhone
+                ? onlyDigits(match.altPhone, 10)
+                : f.alternatePhone,
+            }))
+            setCustAddr({
+              locality: match.locality || '',
+              city: match.city || '',
+              state: match.state || '',
+              pincode: match.pincode || '',
+            })
+          }
+        } else {
+          setLinkedCustomer(null)
+          if (autofilledPhoneRef.current && autofilledPhoneRef.current !== phone) {
+            autofilledPhoneRef.current = ''
+            setCustAddr({ locality: '', city: '', state: '', pincode: '' })
+          } else if (!autofilledPhoneRef.current) {
+            /* keep user-typed address for brand-new number */
+          } else {
+            autofilledPhoneRef.current = ''
+          }
+        }
+      } catch {
+        setLinkedCustomer(null)
+      } finally {
+        setCustomerLookupDone(true)
+      }
+    }, 350)
+    return () => {
+      if (customerLookupTimer.current) clearTimeout(customerLookupTimer.current)
+    }
+  }, [form.phone, isEdit])
+
   const applyRepeatLead = async (leadCode, label) => {
     if (!leadCode) return
     setRepeatBusy(true)
@@ -246,6 +573,16 @@ export default function LeadForm() {
       setFallbackNeedsEndDate(Boolean(l.tripType?.requiresEndDate))
       setForm(leadToForm(l))
       setRepeatSourceLabel(label || l.uniqueId || l.code)
+      if (l.convertedCustomer?.customerType || l.convertedCustomer?.code) {
+        setLinkedCustomer({
+          customerType: l.convertedCustomer.customerType || 'UNVERIFIED',
+          code: l.convertedCustomer.code || '',
+          uniqueId: l.convertedCustomer.uniqueId || '',
+          name: l.convertedCustomer.name || l.name || '',
+        })
+      } else {
+        setLinkedCustomer(null)
+      }
       setRepeatResults([])
       setRepeatSearch('')
       navigate(`/leads/new?repeatFrom=${encodeURIComponent(l.code)}`, { replace: true })
@@ -257,40 +594,139 @@ export default function LeadForm() {
     }
   }
 
+  /** Enter on search: fill Contact phone (new lead stays open); existing customer autofills via phone lookup */
+  const applySearchAsNewLeadPhone = async () => {
+    const q = repeatSearch.trim()
+    const digits = onlyDigits(q, 10)
+    if (digits.length !== 10) {
+      if (repeatResults.length === 1) {
+        await applyRepeatLead(repeatResults[0].code, repeatResults[0].uniqueId)
+        return
+      }
+      if (repeatResults.length > 1) {
+        addToast('Pick a lead from the list, or enter a 10-digit phone', 'warning')
+        return
+      }
+      addToast('Enter a 10-digit phone to fill Contact', 'warning')
+      return
+    }
+
+    setRepeatBusy(true)
+    try {
+      // Prefer customer match for name/type; always stay on new lead (no full trip prefill)
+      const json = await listCustomers({ search: digits, limit: 10, page: 1 })
+      const rows = Array.isArray(json.data) ? json.data : []
+      const match =
+        rows.find((c) => onlyDigits(c.phone, 10) === digits) ||
+        rows.find((c) => onlyDigits(c.altPhone, 10) === digits) ||
+        null
+
+      autofilledPhoneRef.current = digits
+      setForm((f) => ({
+        ...f,
+        phone: digits,
+        ...(match
+          ? {
+              name: match.name || f.name,
+              email: match.email || f.email,
+              alternatePhone: match.altPhone
+                ? onlyDigits(match.altPhone, 10)
+                : f.alternatePhone,
+            }
+          : {}),
+      }))
+      if (match) {
+        setLinkedCustomer({
+          customerType: match.customerType || 'UNVERIFIED',
+          code: match.code || '',
+          uniqueId: match.uniqueId || '',
+          name: match.name || '',
+        })
+        setCustAddr({
+          locality: match.locality || '',
+          city: match.city || '',
+          state: match.state || '',
+          pincode: match.pincode || '',
+        })
+        addToast(
+          `Existing ${customerTypeLabel(match.customerType || 'UNVERIFIED')} — Contact filled`,
+          'success'
+        )
+      } else {
+        setLinkedCustomer(null)
+        setCustAddr({ locality: '', city: '', state: '', pincode: '' })
+        addToast('New number — phone filled; continue new lead', 'success')
+      }
+      setCustomerLookupDone(true)
+      setRepeatResults([])
+      setRepeatSearch('')
+      setRepeatSourceLabel('')
+      if (String(window.location.pathname).includes('/leads/new')) {
+        navigate('/leads/new', { replace: true })
+      }
+    } catch (err) {
+      // Still fill phone so Contact lookup / typing flow works
+      setForm((f) => ({ ...f, phone: digits }))
+      setCustomerLookupDone(false)
+      setRepeatResults([])
+      setRepeatSearch('')
+      addToast(err.message || 'Phone filled', 'warning')
+    } finally {
+      setRepeatBusy(false)
+    }
+  }
+
+  const searchReqId = useRef(0)
   useEffect(() => {
     if (isEdit) return
     const q = repeatSearch.trim()
+    if (searchTimer.current) clearTimeout(searchTimer.current)
     if (q.length < 2) {
       setRepeatResults([])
+      setRepeatBusy(false)
       return
     }
-    if (searchTimer.current) clearTimeout(searchTimer.current)
+    // Debounce lead search — ignore stale responses
     searchTimer.current = setTimeout(async () => {
+      const reqId = ++searchReqId.current
       setRepeatBusy(true)
       try {
-        const json = await listLeads({ search: q, limit: 8, page: 1 })
-        setRepeatResults(Array.isArray(json.data) ? json.data : [])
+        const json = await listLeads({ search: q, limit: 20, page: 1 })
+        if (reqId !== searchReqId.current) return
+        const rows = Array.isArray(json.data) ? json.data : []
+        // Prefer converted customers (Verified / B2B) near the top for repeat trip
+        rows.sort((a, b) => {
+          const rank = (r) => {
+            const t = String(r.convertedCustomer?.customerType || '').toUpperCase()
+            if (t === 'VERIFIED') return 0
+            if (t === 'B2B') return 1
+            if (r.convertedCustomer?.code || r.becameCustomer) return 2
+            return 3
+          }
+          return rank(a) - rank(b)
+        })
+        setRepeatResults(rows)
       } catch {
+        if (reqId !== searchReqId.current) return
         setRepeatResults([])
       } finally {
-        setRepeatBusy(false)
+        if (reqId === searchReqId.current) setRepeatBusy(false)
       }
-    }, 350)
+    }, 450)
     return () => {
       if (searchTimer.current) clearTimeout(searchTimer.current)
     }
   }, [repeatSearch, isEdit])
 
-  const validate = ({ requireEmailForQuote = false } = {}) => {
+  const validate = () => {
     const e = {}
     if (!form.name.trim()) e.name = 'Required'
     if (onlyDigits(form.phone, 10).length !== 10) e.phone = '10-digit phone required'
+    if (form.alternatePhone && onlyDigits(form.alternatePhone, 10).length !== 10) {
+      e.alternatePhone = '10-digit phone required'
+    }
     if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
       e.email = 'Invalid email'
-    }
-    if (requireEmailForQuote) {
-      if (!form.email.trim()) e.email = 'Email required to send quotation'
-      else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) e.email = 'Invalid email'
     }
     if (!form.tripType) e.tripType = 'Select trip type'
     if (!form.pickupLocation.trim()) e.pickupLocation = 'Required'
@@ -304,10 +740,12 @@ export default function LeadForm() {
     }
     if (!form.leadSource) e.leadSource = 'Required'
     if (form.tripPrice !== '' && Number(form.tripPrice) < 0) e.tripPrice = 'Must be ≥ 0'
-    if (requireEmailForQuote && (form.tripPrice === '' || !(Number(form.tripPrice) > 0))) {
-      e.tripPrice = 'Trip price required to send quotation'
-    }
     if (form.gstPercent !== '' && Number(form.gstPercent) < 0) e.gstPercent = 'Must be ≥ 0'
+    if (form.tollCharges !== '' && Number(form.tollCharges) < 0) e.tollCharges = 'Must be ≥ 0'
+    if (form.parkingCharges !== '' && Number(form.parkingCharges) < 0) {
+      e.parkingCharges = 'Must be ≥ 0'
+    }
+    if (form.otherCharges !== '' && Number(form.otherCharges) < 0) e.otherCharges = 'Must be ≥ 0'
     const travelTime = `${form.timeHour}:${form.timeMinute} ${form.timePeriod}`
     const travelErr = validateTravelNotTooSoon({
       travelDate: form.travelDate,
@@ -324,50 +762,57 @@ export default function LeadForm() {
     return !Object.keys(e).length
   }
 
+  const optionalMoney = (v) => (v === '' ? null : Number(v))
+
   const buildLeadBody = () => ({
     name: form.name.trim(),
     phone: onlyDigits(form.phone, 10),
+    alternatePhone: form.alternatePhone ? onlyDigits(form.alternatePhone, 10) : '',
     email: form.email.trim(),
     tripType: form.tripType,
     vehicleCategory: form.vehicleCategory || null,
-    tripPrice: form.tripPrice === '' ? null : Number(form.tripPrice),
-    gstPercent: form.gstPercent === '' ? null : Number(form.gstPercent),
+    tripPrice: optionalMoney(form.tripPrice),
+    gstPercent: optionalMoney(form.gstPercent),
+    tollCharges: optionalMoney(form.tollCharges),
+    parkingCharges: optionalMoney(form.parkingCharges),
+    otherCharges: optionalMoney(form.otherCharges),
     pickupLocation: form.pickupLocation.trim(),
     dropLocation: form.dropLocation.trim(),
     travelDate: form.travelDate,
     travelEndDate: needsEndDate ? form.travelEndDate : null,
+    totalDays: calcTotalDays(
+      form.travelDate,
+      needsEndDate ? form.travelEndDate : null,
+      1
+    ),
     travelTime: `${form.timeHour}:${form.timeMinute} ${form.timePeriod}`,
     leadSource: form.leadSource,
     remark: form.remark.trim(),
   })
 
+  const extraChargesTotal = () =>
+    (Number(form.tollCharges) || 0) +
+    (Number(form.parkingCharges) || 0) +
+    (Number(form.otherCharges) || 0)
+
   const handleSubmit = async (ev) => {
     ev.preventDefault()
+    if (!isEdit) {
+      await handleCreateLead()
+      return
+    }
     if (!validate()) return
     setSaving(true)
     setSavingMode('lead')
     try {
       const body = buildLeadBody()
-      if (isEdit) {
-        const json = await updateLead(code, body)
-        addToast('Lead updated', 'success')
-        navigate(`/leads/${json.data?.code || code}`)
-      } else {
-        const json = await createLead(body)
-        const dups = json.warnings?.duplicates || []
-        if (dups.length) {
-          addToast(
-            `Lead created — similar already exists (${dups
-              .map((d) => d.uniqueId || d.code)
-              .slice(0, 3)
-              .join(', ')})`,
-            'warning'
-          )
-        } else {
-          addToast(repeatSourceLabel ? 'Repeat trip lead created' : 'Lead created', 'success')
-        }
-        navigate(`/leads/${json.data?.code}`)
-      }
+      const json = await updateLead(code, body)
+      const zoneName = json.data?.zone?.name
+      addToast(
+        zoneName ? `Lead updated · zone ${zoneName}` : 'Lead updated',
+        'success'
+      )
+      navigate(`/leads/${json.data?.code || code}`)
     } catch (err) {
       addToast(err.message || 'Save failed', 'error')
     } finally {
@@ -376,57 +821,271 @@ export default function LeadForm() {
     }
   }
 
-  /**
-   * Extra: create lead → quotation → email → accept.
-   * Then user lands on booking tab for payment / confirm (normal booking system).
-   * Existing Lead Detail quotation UI unchanged.
-   */
-  const handleCreateAndEmailQuotation = async () => {
-    if (isEdit || !canSendQuote) return
-    if (!validate({ requireEmailForQuote: true })) return
-    setSaving(true)
-    setSavingMode('quote')
-    let leadCode = ''
-    try {
-      const body = buildLeadBody()
-      const leadJson = await createLead(body)
-      leadCode = leadJson.data?.code || ''
-      if (!leadCode) throw new Error('Lead created but code missing')
+  const paymentPayload = () => {
+    if (!(estimatedFare > 0)) return {}
+    const payload = {
+      paymentTotalAmount: estimatedFare,
+      paymentConfig: {
+        paymentMode: payConfig.paymentMode,
+        collectionType: payConfig.collectionType,
+        advancePercent: payConfig.advancePercent,
+        companyPercent: payConfig.companyPercent,
+        driverPercent: payConfig.driverPercent,
+      },
+    }
+    const amt = Number(payForm.amount) || 0
+    if (amt > 0 && payForm.paymentMethod !== 'RAZORPAY') {
+      payload.initialPayment = {
+        amount: amt,
+        paidTo: payConfig.paymentMode === 'DRIVER' ? 'DRIVER' : 'COMPANY',
+        paymentMethod: payForm.paymentMethod,
+        transactionReference: payForm.transactionReference.trim(),
+        notes: 'Payment at lead create',
+      }
+    }
+    return payload
+  }
 
+  const maybeCreateCustomer = async (leadCode) => {
+    if (!canConvertCustomer || !leadCode || isEdit) return null
+    const type = linkedType || 'UNVERIFIED'
+    const payload = {
+      customerType: type === 'VERIFIED' || type === 'B2B' ? type : 'UNVERIFIED',
+      altPhone: form.alternatePhone.trim()
+        ? onlyDigits(form.alternatePhone, 10)
+        : '',
+    }
+    if (showCustomerAddress) {
+      if (custAddr.pincode.trim() && onlyDigits(custAddr.pincode, 6).length !== 6) {
+        throw new Error('Customer pincode must be 6 digits')
+      }
+      payload.locality = custAddr.locality.trim()
+      payload.city = custAddr.city.trim()
+      payload.state = custAddr.state.trim()
+      payload.pincode = custAddr.pincode.trim()
+        ? onlyDigits(custAddr.pincode, 6)
+        : ''
+    }
+    const json = await convertLead(leadCode, payload)
+    return json?.data || null
+  }
+
+  const afterLeadCreated = async (leadCode, leadJson) => {
+    const email = form.email.trim()
+    const shouldQuote = hasTripPrice && Boolean(email)
+    const paidNote = leadJson?.initialPayment?.amount
+      ? ` · payment ${formatCurrency(leadJson.initialPayment.amount)} recorded`
+      : estimatedFare > 0
+        ? ' · payment plan saved'
+        : ''
+    const zoneNote = leadJson?.data?.zone?.name
+      ? ` · zone ${leadJson.data.zone.name}`
+      : ''
+
+    let customerNote = ''
+    try {
+      const customer = await maybeCreateCustomer(leadCode)
+      if (customer) {
+        customerNote =
+          ` · customer ${customer.uniqueId || ''} (${customerTypeLabel(customer.customerType || 'UNVERIFIED')})`.replace(
+            '  ',
+            ' '
+          )
+      }
+    } catch (cerr) {
+      addToast(
+        cerr.message
+          ? `Lead saved, but customer create failed: ${cerr.message}`
+          : 'Lead saved, but customer create failed',
+        'warning'
+      )
+    }
+
+    if (shouldQuote) {
+      const extras = extraChargesTotal()
       const quoteJson = await createQuotation(leadCode, {
         baseFare: Number(form.tripPrice),
         gstPercent: form.gstPercent === '' ? 18 : Number(form.gstPercent),
+        tollCharges: Number(form.tollCharges) || 0,
+        parkingCharges: Number(form.parkingCharges) || 0,
+        otherCharges: Number(form.otherCharges) || 0,
+        additionalCharges: extras,
         vehicleCategory: form.vehicleCategory || undefined,
-        customerEmail: form.email.trim(),
+        customerEmail: email,
+        specialNotes: form.remark.trim(),
+        travelDate: form.travelDate || undefined,
+        travelEndDate: form.travelEndDate || null,
+        totalDays: Number(form.totalDays) || undefined,
       })
       const quotationId = quoteJson.data?.id || quoteJson.data?._id
       if (!quotationId) throw new Error('Quotation created but id missing')
 
       await sendQuotation(leadCode, quotationId, {
         channels: ['EMAIL'],
-        emailTo: form.email.trim(),
+        emailTo: email,
       })
 
-      await acceptQuotation(leadCode, quotationId)
+      addToast(
+        `Lead created and quotation emailed${zoneNote}${paidNote}${customerNote}`,
+        'success'
+      )
+      navigate(
+        estimatedFare > 0 ? `/leads/${leadCode}?tab=booking` : `/leads/${leadCode}?tab=quotations`
+      )
+      return
+    }
 
-      addToast('Lead created, quotation emailed & accepted — continue booking / payment', 'success')
-      navigate(`/leads/${leadCode}?tab=booking`)
+    if (hasTripPrice && !email) {
+      addToast(
+        `Lead created — add email later to send quotation${zoneNote}${paidNote}${customerNote}`,
+        'warning'
+      )
+    } else {
+      addToast(
+        `${repeatSourceLabel ? 'Repeat trip lead created' : 'Lead created'}${zoneNote}${paidNote}${customerNote}`,
+        'success'
+      )
+    }
+    navigate(estimatedFare > 0 ? `/leads/${leadCode}?tab=booking` : `/leads/${leadCode}`)
+  }
+
+  /**
+   * Create lead always.
+   * If trip price + email present → also create quotation and email (send only, no accept).
+   * Payment block matches booking UI; paying is optional.
+   */
+  const handleCreateLead = async () => {
+    if (isEdit || !canCreateLead) return
+    if (!validate()) return
+    setSaving(true)
+    setSavingMode('lead')
+    let leadCode = ''
+    try {
+      const body = { ...buildLeadBody(), ...paymentPayload() }
+      const leadJson = await createLead(body)
+      leadCode = leadJson.data?.code || ''
+      if (!leadCode) throw new Error('Lead created but code missing')
+      await afterLeadCreated(leadCode, leadJson)
     } catch (err) {
       if (leadCode) {
         addToast(
           err.message
-            ? `Lead saved, but quote/send/accept failed: ${err.message}`
-            : 'Lead saved, but quote flow failed — open lead to retry',
+            ? `Lead saved, but quotation/email failed: ${err.message}`
+            : 'Lead saved, but quotation/email failed — open lead to retry',
           'warning'
         )
-        navigate(`/leads/${leadCode}?tab=booking`)
+        navigate(`/leads/${leadCode}`)
       } else {
-        addToast(err.message || 'Create & email failed', 'error')
+        addToast(err.message || 'Create lead failed', 'error')
       }
     } finally {
       setSaving(false)
       setSavingMode('')
     }
+  }
+
+  const handlePayWithRazorpay = async () => {
+    if (isEdit || !canCreateLead) return
+    if (!validate()) return
+    if (!(estimatedFare > 0) || !(Number(payForm.amount) > 0)) {
+      addToast('Set trip price so amount can be calculated', 'warning')
+      return
+    }
+    setPayBusy(true)
+    let leadCode = ''
+    try {
+      const body = { ...buildLeadBody(), ...paymentPayload() }
+      const leadJson = await createLead(body)
+      leadCode = leadJson.data?.code || ''
+      if (!leadCode) throw new Error('Lead created but code missing')
+
+      if (hasTripPrice && form.email.trim()) {
+        try {
+          const extras = extraChargesTotal()
+          const quoteJson = await createQuotation(leadCode, {
+            baseFare: Number(form.tripPrice),
+            gstPercent: form.gstPercent === '' ? 18 : Number(form.gstPercent),
+            tollCharges: Number(form.tollCharges) || 0,
+            parkingCharges: Number(form.parkingCharges) || 0,
+            otherCharges: Number(form.otherCharges) || 0,
+            additionalCharges: extras,
+            vehicleCategory: form.vehicleCategory || undefined,
+            customerEmail: form.email.trim(),
+            specialNotes: form.remark.trim(),
+          })
+          const quotationId = quoteJson.data?.id || quoteJson.data?._id
+          if (quotationId) {
+            await sendQuotation(leadCode, quotationId, {
+              channels: ['EMAIL'],
+              emailTo: form.email.trim(),
+            })
+          }
+        } catch {
+          /* quotation optional around Razorpay */
+        }
+      }
+
+      await payWithRazorpay(leadCode, {
+        amount: Number(payForm.amount),
+        paidTo: payConfig.paymentMode === 'DRIVER' ? 'DRIVER' : 'COMPANY',
+        paymentConfig: {
+          ...payConfig,
+          paymentTotalAmount: estimatedFare,
+        },
+        paymentTotalAmount: estimatedFare,
+      })
+      let customerNote = ''
+      try {
+        const customer = await maybeCreateCustomer(leadCode)
+        if (customer) {
+          customerNote =
+            ` · customer ${customer.uniqueId || ''} (${customerTypeLabel(customer.customerType || 'UNVERIFIED')})`.replace(
+              '  ',
+              ' '
+            )
+        }
+      } catch (cerr) {
+        addToast(
+          cerr.message
+            ? `Payment ok, but customer create failed: ${cerr.message}`
+            : 'Payment ok, but customer create failed',
+          'warning'
+        )
+      }
+      addToast(`Lead created · Razorpay payment successful${customerNote}`, 'success')
+      navigate(`/leads/${leadCode}?tab=booking`)
+    } catch (err) {
+      if (err.message === 'Razorpay checkout closed') {
+        if (leadCode) {
+          addToast('Lead created — Razorpay closed without payment', 'warning')
+          navigate(`/leads/${leadCode}?tab=booking`)
+        }
+      } else if (leadCode) {
+        addToast(err.message || 'Lead created, payment failed', 'warning')
+        navigate(`/leads/${leadCode}?tab=booking`)
+      } else {
+        addToast(err.message || 'Create / Razorpay failed', 'error')
+      }
+    } finally {
+      setPayBusy(false)
+    }
+  }
+
+  const resetPaymentFromFare = () => {
+    setPayConfig({
+      paymentMode: 'COMPANY',
+      collectionType: 'FULL',
+      advancePercent: 50,
+      companyPercent: 50,
+      driverPercent: 50,
+    })
+    setPayForm({
+      amount: estimatedFare > 0 ? String(estimatedFare) : '',
+      paidTo: 'COMPANY',
+      paymentMethod: 'RAZORPAY',
+      transactionReference: '',
+    })
+    addToast('Reset from trip fare', 'success')
   }
 
   if (loading) {
@@ -441,8 +1100,8 @@ export default function LeadForm() {
           isEdit
             ? 'Update enquiry details.'
             : repeatSourceLabel
-              ? `New trip from ${repeatSourceLabel} — pickup, date and time editable; basics prefilled.`
-              : 'Capture enquiry details. Status starts as New.'
+              ? `New trip from ${repeatSourceLabel} — fare optional; payment same as booking.`
+              : 'Fare optional. Payment matches booking (optional). Trip price + email emails quotation.'
         }
         actions={
           <button type="button" className="btn btn-secondary" onClick={() => navigate(-1)}>
@@ -459,7 +1118,8 @@ export default function LeadForm() {
               Repeat trip from existing lead
             </div>
             <p className="text-[12px] text-text-secondary">
-              Search name / phone / lead ID — details fill automatically; you can still edit everything.
+              Type a 10-digit phone and press Enter — Contact phone fills (new lead stays open). Or
+              search name / lead ID and pick a row to repeat a trip.
             </p>
             <div className="relative">
               <div className="relative">
@@ -470,33 +1130,63 @@ export default function LeadForm() {
                 <input
                   className="form-input !pl-9"
                   value={repeatSearch}
-                  onChange={(e) => setRepeatSearch(e.target.value)}
-                  placeholder="Search lead to repeat…"
-                  disabled={saving || repeatBusy}
+                  onChange={(e) => {
+                    const raw = e.target.value
+                    // Phone-like typing → hard cap 10 digits; name / lead ID stays free text
+                    const noSpace = raw.replace(/[\s+-]/g, '')
+                    if (noSpace === '' || /^\d+$/.test(noSpace)) {
+                      setRepeatSearch(onlyDigits(raw, 10))
+                      return
+                    }
+                    setRepeatSearch(raw.slice(0, 80))
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return
+                    e.preventDefault()
+                    e.stopPropagation()
+                    if (!saving) applySearchAsNewLeadPhone()
+                  }}
+                  placeholder="Phone + Enter, or search lead to repeat…"
+                  inputMode="search"
+                  maxLength={80}
+                  disabled={saving}
                 />
               </div>
               {repeatResults.length > 0 ? (
                 <ul className="absolute z-20 mt-1 w-full rounded-lg border border-border bg-white shadow-md max-h-56 overflow-auto">
-                  {repeatResults.map((r) => (
-                    <li key={r.code}>
-                      <button
-                        type="button"
-                        className="w-full text-left px-3 py-2 text-[12px] hover:bg-[#FAFAFC]"
-                        onClick={() => applyRepeatLead(r.code, r.uniqueId)}
-                      >
-                        <span className="font-medium text-primary">{r.uniqueId || '—'}</span>
-                        <span className="mx-1.5 text-text-secondary">·</span>
-                        <span>{r.name}</span>
-                        <span className="mx-1.5 text-text-secondary">·</span>
-                        <span>{r.phone}</span>
-                        {r.pickupLocation ? (
-                          <span className="block text-[11px] text-text-secondary truncate">
-                            {r.pickupLocation} → {r.dropLocation || '—'}
+                  {repeatResults.map((r) => {
+                    const ctype = String(r.convertedCustomer?.customerType || '').toUpperCase()
+                    const typeLabel = ctype
+                      ? customerTypeLabel(ctype)
+                      : 'Normal'
+                    return (
+                      <li key={r.code}>
+                        <button
+                          type="button"
+                          className="w-full text-left px-3 py-2 text-[12px] hover:bg-surface-muted"
+                          onClick={() => applyRepeatLead(r.code, r.uniqueId)}
+                        >
+                          <span className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-primary">{r.uniqueId || '—'}</span>
+                            <span className="text-text-secondary">·</span>
+                            <span>{r.name}</span>
+                            <span className="text-text-secondary">·</span>
+                            <span>{r.phone}</span>
+                            <CustomerTypeBadge
+                              type={ctype || 'UNVERIFIED'}
+                              label={typeLabel}
+                              size="xs"
+                            />
                           </span>
-                        ) : null}
-                      </button>
-                    </li>
-                  ))}
+                          {r.pickupLocation ? (
+                            <span className="block text-[11px] text-text-secondary truncate mt-0.5">
+                              {r.pickupLocation} → {r.dropLocation || '—'}
+                            </span>
+                          ) : null}
+                        </button>
+                      </li>
+                    )
+                  })}
                 </ul>
               ) : null}
             </div>
@@ -527,51 +1217,133 @@ export default function LeadForm() {
           </div>
         ) : null}
 
-        <FormSection title="Contact" columns={4}>
-          <FormField label="Name" required error={errors.name}>
-            <input
-              className="form-input"
-              value={form.name}
-              onChange={(e) => set('name', e.target.value)}
-              placeholder="Customer name"
-              disabled={saving}
-            />
-          </FormField>
-          <FormField label="Phone" required error={errors.phone}>
-            <input
-              className="form-input"
-              value={form.phone}
-              onChange={(e) => set('phone', onlyDigits(e.target.value, 10))}
-              placeholder="10-digit mobile"
-              inputMode="numeric"
-              maxLength={10}
-              disabled={saving}
-            />
-          </FormField>
-          <FormField label="Email" error={errors.email} helper="Optional">
-            <input
-              type="email"
-              className="form-input"
-              value={form.email}
-              onChange={(e) => set('email', e.target.value)}
-              placeholder="optional@email.com"
-              disabled={saving}
-            />
-          </FormField>
-          <FormField label="Lead source" required error={errors.leadSource}>
-            <select
-              className="form-input"
-              value={form.leadSource}
-              onChange={(e) => set('leadSource', e.target.value)}
-              disabled={saving}
-            >
-              {LEAD_SOURCES.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
-          </FormField>
+        <FormSection
+          title="Contact"
+          columns={1}
+          aside={
+            contactCustomerType ? (
+              <CustomerTypeBadge
+                type={contactCustomerType.type}
+                to={
+                  contactCustomerType.code
+                    ? `/customers/${contactCustomerType.code}`
+                    : undefined
+                }
+                title={
+                  contactCustomerType.uniqueId
+                    ? `${customerTypeLabel(contactCustomerType.type)} · ${contactCustomerType.uniqueId}`
+                    : customerTypeLabel(contactCustomerType.type)
+                }
+              />
+            ) : null
+          }
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+            <FormField label="Name" required error={errors.name}>
+              <input
+                className="form-input"
+                value={form.name}
+                onChange={(e) => set('name', e.target.value)}
+                placeholder="Customer name"
+                disabled={saving}
+              />
+            </FormField>
+            <FormField label="Phone" required error={errors.phone}>
+              <input
+                className="form-input"
+                value={form.phone}
+                onChange={(e) => set('phone', onlyDigits(e.target.value, 10))}
+                placeholder="10-digit mobile"
+                inputMode="numeric"
+                maxLength={10}
+                disabled={saving}
+              />
+            </FormField>
+            <FormField label="Alternate phone" helper="Optional" error={errors.alternatePhone}>
+              <input
+                className="form-input"
+                value={form.alternatePhone}
+                onChange={(e) => set('alternatePhone', onlyDigits(e.target.value, 10))}
+                placeholder="Optional 10-digit"
+                inputMode="numeric"
+                maxLength={10}
+                disabled={saving}
+              />
+            </FormField>
+            <FormField label="Email" error={errors.email} helper="Optional">
+              <input
+                type="email"
+                className="form-input"
+                value={form.email}
+                onChange={(e) => set('email', e.target.value)}
+                placeholder="optional@email.com"
+                disabled={saving}
+              />
+            </FormField>
+          </div>
+
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${
+              showCustomerAddress ? 'xl:grid-cols-5' : 'xl:grid-cols-4'
+            }`}
+          >
+            <FormField label="Lead source" required error={errors.leadSource}>
+              <select
+                className="form-input"
+                value={form.leadSource}
+                onChange={(e) => set('leadSource', e.target.value)}
+                disabled={saving}
+              >
+                {LEAD_SOURCES.map((s) => (
+                  <option key={s.value} value={s.value}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            {showCustomerAddress ? (
+              <>
+                <FormField label="Locality" helper="Area / colony">
+                  <input
+                    className="form-input"
+                    value={custAddr.locality}
+                    onChange={(e) => setCust('locality', e.target.value)}
+                    placeholder="Locality"
+                    disabled={saving || payBusy}
+                  />
+                </FormField>
+                <FormField label="City">
+                  <input
+                    className="form-input"
+                    value={custAddr.city}
+                    onChange={(e) => setCust('city', e.target.value)}
+                    placeholder="City"
+                    disabled={saving || payBusy}
+                  />
+                </FormField>
+                <FormField label="State">
+                  <input
+                    className="form-input"
+                    value={custAddr.state}
+                    onChange={(e) => setCust('state', e.target.value)}
+                    placeholder="State"
+                    disabled={saving || payBusy}
+                  />
+                </FormField>
+                <FormField label="Pincode">
+                  <input
+                    className="form-input"
+                    value={custAddr.pincode}
+                    onChange={(e) => setCust('pincode', onlyDigits(e.target.value, 6))}
+                    placeholder="6-digit"
+                    inputMode="numeric"
+                    maxLength={6}
+                    disabled={saving || payBusy}
+                  />
+                </FormField>
+              </>
+            ) : null}
+          </div>
         </FormSection>
 
         <FormSection title="Trip" columns={4}>
@@ -606,6 +1378,9 @@ export default function LeadForm() {
               placeholder="Pickup address / area"
               disabled={saving}
             />
+            <p className="mt-1 text-[11px] text-text-secondary">
+              Zone is auto-detected from pickup when you save.
+            </p>
           </FormField>
           <FormField label="Drop location" required error={errors.dropLocation}>
             <input
@@ -626,7 +1401,7 @@ export default function LeadForm() {
                   ? todayInTimeZone(travelPolicy.timezone)
                   : undefined
               }
-              onChange={(e) => set('travelDate', e.target.value)}
+              onChange={(e) => setTravel('travelDate', e.target.value)}
               disabled={saving}
             />
           </FormField>
@@ -647,7 +1422,7 @@ export default function LeadForm() {
             required
             helper={
               travelPolicy.blockPastTravelTime
-                ? `12-hour · min ${travelPolicy.leadTimeBufferMinutes} min from now`
+                ? `12-hour · min ${travelPolicy.leadTimeBufferMinutes} min from now · past times disabled for today`
                 : '12-hour · AM/PM'
             }
             error={errors.travelTime}
@@ -656,36 +1431,45 @@ export default function LeadForm() {
               <select
                 className="form-input !w-[4.25rem] !min-w-[4.25rem] shrink-0"
                 value={form.timeHour}
-                onChange={(e) => set('timeHour', e.target.value)}
+                onChange={(e) => setTravel('timeHour', e.target.value)}
                 disabled={saving}
               >
-                {HOURS.map((h) => (
-                  <option key={h} value={h}>
-                    {h}
-                  </option>
-                ))}
+                {HOURS.map((h) => {
+                  const disabled = isTimeOptionDisabled(h, form.timeMinute, form.timePeriod)
+                  return (
+                    <option key={h} value={h} disabled={disabled}>
+                      {h}
+                    </option>
+                  )
+                })}
               </select>
               <span className="shrink-0 text-text-secondary">:</span>
               <select
                 className="form-input !w-[4.25rem] !min-w-[4.25rem] shrink-0"
                 value={form.timeMinute}
-                onChange={(e) => set('timeMinute', e.target.value)}
+                onChange={(e) => setTravel('timeMinute', e.target.value)}
                 disabled={saving}
               >
-                {MINUTES.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
+                {MINUTES.map((m) => {
+                  const disabled = isTimeOptionDisabled(form.timeHour, m, form.timePeriod)
+                  return (
+                    <option key={m} value={m} disabled={disabled}>
+                      {m}
+                    </option>
+                  )
+                })}
               </select>
               <select
                 className="form-input !w-[4.25rem] !min-w-[4.25rem] shrink-0"
                 value={form.timePeriod}
-                onChange={(e) => set('timePeriod', e.target.value)}
+                onChange={(e) => setTravel('timePeriod', e.target.value)}
                 disabled={saving}
               >
-                <option value="AM">AM</option>
-                <option value="PM">PM</option>
+                {['AM', 'PM'].map((p) => (
+                  <option key={p} value={p} disabled={isPeriodDisabled(p)}>
+                    {p}
+                  </option>
+                ))}
               </select>
             </div>
           </FormField>
@@ -712,7 +1496,7 @@ export default function LeadForm() {
               className="form-input"
               value={form.tripPrice}
               onChange={(e) => set('tripPrice', e.target.value)}
-              placeholder="Base fare estimate"
+              placeholder="Base fare"
               disabled={saving}
             />
           </FormField>
@@ -728,6 +1512,42 @@ export default function LeadForm() {
               disabled={saving}
             />
           </FormField>
+          <FormField label="Toll charges" helper="Optional" error={errors.tollCharges}>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              className="form-input"
+              value={form.tollCharges}
+              onChange={(e) => set('tollCharges', e.target.value)}
+              placeholder="0"
+              disabled={saving}
+            />
+          </FormField>
+          <FormField label="Parking charges" helper="Optional" error={errors.parkingCharges}>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              className="form-input"
+              value={form.parkingCharges}
+              onChange={(e) => set('parkingCharges', e.target.value)}
+              placeholder="0"
+              disabled={saving}
+            />
+          </FormField>
+          <FormField label="Other charges" helper="Optional" error={errors.otherCharges}>
+            <input
+              type="number"
+              min="0"
+              step="1"
+              className="form-input"
+              value={form.otherCharges}
+              onChange={(e) => set('otherCharges', e.target.value)}
+              placeholder="0"
+              disabled={saving}
+            />
+          </FormField>
           <FormField label="Remark / requirement" helper="Optional" className="col-span-full">
             <textarea
               className="form-input min-h-[72px]"
@@ -739,42 +1559,251 @@ export default function LeadForm() {
           </FormField>
         </FormSection>
 
+        {!isEdit ? (
+          <div className="card p-5 space-y-3">
+            <h3 className="text-[14px] font-semibold flex items-center gap-2">
+              <CreditCard size={15} className="text-primary" /> Payment
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <FormField label="Pay to">
+                <select
+                  className="form-input"
+                  value={payConfig.paymentMode}
+                  disabled={saving || payBusy}
+                  onChange={(e) => {
+                    const mode = e.target.value
+                    const cp = Number(payConfig.companyPercent) || 50
+                    let nextAmount = estimatedFare
+                    if (mode === 'BOTH') {
+                      nextAmount = Math.round(((estimatedFare * cp) / 100) * 100) / 100
+                    } else if (payConfig.collectionType === 'HALF') {
+                      nextAmount =
+                        Math.round(
+                          ((estimatedFare * (Number(payConfig.advancePercent) || 50)) / 100) *
+                            100
+                        ) / 100
+                    }
+                    setPayConfig((p) => ({ ...p, paymentMode: mode }))
+                    setPayForm((f) => ({
+                      ...f,
+                      paidTo: mode === 'DRIVER' ? 'DRIVER' : 'COMPANY',
+                      amount: String(nextAmount || ''),
+                    }))
+                  }}
+                >
+                  <option value="COMPANY">Company</option>
+                  <option value="DRIVER">Driver</option>
+                  <option value="BOTH">Both (split)</option>
+                </select>
+              </FormField>
+              <FormField label="Method">
+                <select
+                  className="form-input"
+                  value={payForm.paymentMethod}
+                  disabled={saving || payBusy}
+                  onChange={(e) => setPayForm((p) => ({ ...p, paymentMethod: e.target.value }))}
+                >
+                  {PAYMENT_METHODS.map((m) => (
+                    <option key={m} value={m}>
+                      {m.replace('_', ' ')}
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+              {(payConfig.paymentMode === 'COMPANY' || payConfig.paymentMode === 'DRIVER') && (
+                <FormField label="Collection">
+                  <select
+                    className="form-input"
+                    value={payConfig.collectionType}
+                    disabled={saving || payBusy}
+                    onChange={(e) => {
+                      const collectionType = e.target.value
+                      setPayConfig((p) => ({ ...p, collectionType }))
+                      const adv =
+                        collectionType === 'HALF'
+                          ? Math.round(
+                              ((estimatedFare * (payConfig.advancePercent || 50)) / 100) * 100
+                            ) / 100
+                          : estimatedFare
+                      setPayForm((f) => ({ ...f, amount: String(adv || '') }))
+                    }}
+                  >
+                    <option value="FULL">Full payment</option>
+                    <option value="HALF">Half / advance</option>
+                  </select>
+                </FormField>
+              )}
+              {payConfig.paymentMode === 'BOTH' ? (
+                <>
+                  <FormField label="Company % (pay now)">
+                    <input
+                      type="number"
+                      className="form-input"
+                      value={payConfig.companyPercent}
+                      disabled={saving || payBusy}
+                      onChange={(e) => {
+                        const cp = Math.min(100, Math.max(0, Number(e.target.value) || 0))
+                        const companyNow =
+                          Math.round(((estimatedFare * cp) / 100) * 100) / 100
+                        setPayConfig((p) => ({
+                          ...p,
+                          companyPercent: cp,
+                          driverPercent: 100 - cp,
+                        }))
+                        setPayForm((f) => ({
+                          ...f,
+                          paidTo: 'COMPANY',
+                          amount: String(companyNow || ''),
+                        }))
+                      }}
+                    />
+                  </FormField>
+                  <FormField label="Driver % (pay later)">
+                    <input
+                      type="number"
+                      className="form-input"
+                      value={payConfig.driverPercent}
+                      readOnly
+                    />
+                  </FormField>
+                </>
+              ) : null}
+              <FormField
+                label={
+                  payConfig.paymentMode === 'BOTH'
+                    ? 'Company amount now (auto)'
+                    : payConfig.collectionType === 'HALF'
+                      ? 'Amount received now (editable for advance)'
+                      : 'Amount received now (full payment)'
+                }
+                helper={
+                  payConfig.paymentMode !== 'BOTH' && payConfig.collectionType === 'FULL'
+                    ? 'Full payment — amount locked to total'
+                    : undefined
+                }
+              >
+                <input
+                  className="form-input font-semibold"
+                  type="number"
+                  min={0}
+                  value={payForm.amount}
+                  disabled={saving || payBusy}
+                  readOnly={
+                    payConfig.paymentMode !== 'BOTH' && payConfig.collectionType === 'FULL'
+                  }
+                  onChange={(e) => setPayForm((p) => ({ ...p, amount: e.target.value }))}
+                />
+              </FormField>
+              {payForm.paymentMethod !== 'RAZORPAY' ? (
+                <FormField label="Txn reference (optional)">
+                  <input
+                    className="form-input"
+                    value={payForm.transactionReference}
+                    disabled={saving || payBusy}
+                    onChange={(e) =>
+                      setPayForm((p) => ({ ...p, transactionReference: e.target.value }))
+                    }
+                  />
+                </FormField>
+              ) : null}
+            </div>
+
+            {estimatedFare > 0 ? (
+              <div className="rounded-lg border border-border bg-surface-muted px-3 py-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
+                <span className="text-text-secondary">
+                  Total{' '}
+                  <span className="font-semibold text-text">{formatCurrency(estimatedFare)}</span>
+                </span>
+                <span className="text-text-secondary">
+                  Paying now{' '}
+                  <span className="font-semibold text-text">
+                    {formatCurrency(Math.max(0, Number(payForm.amount) || 0))}
+                  </span>
+                </span>
+                <span className="text-text-secondary">
+                  Pending{' '}
+                  <span className="font-semibold text-warning">
+                    {formatCurrency(
+                      Math.max(0, estimatedFare - (Number(payForm.amount) || 0))
+                    )}
+                  </span>
+                </span>
+              </div>
+            ) : null}
+
+            {payConfig.paymentMode === 'BOTH' && estimatedFare > 0 ? (
+              <p className="text-[12px] text-text-secondary">
+                Total {formatCurrency(estimatedFare)} · Company now{' '}
+                {formatCurrency(splitShares.companyNow)} · Driver later{' '}
+                {formatCurrency(splitShares.driverShare)}
+              </p>
+            ) : null}
+
+            {payForm.paymentMethod === 'RAZORPAY' ? (
+              <div className="rounded-lg border border-border bg-surface-muted p-3 space-y-2">
+                <p className="text-[12px] text-text-secondary">
+                  {razorpayReady
+                    ? payConfig.paymentMode === 'BOTH'
+                      ? `Razorpay — company share ₹${Number(payForm.amount) || 0} now; driver share later.`
+                      : 'Razorpay ready — pay online, then create lead.'
+                    : 'Razorpay keys missing. Add Key ID/Secret in API Keys settings (or .env).'}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={
+                    payBusy ||
+                    saving ||
+                    !razorpayReady ||
+                    !(Number(payForm.amount) > 0) ||
+                    !canCreateLead
+                  }
+                  onClick={handlePayWithRazorpay}
+                >
+                  {payBusy
+                    ? 'Opening Razorpay…'
+                    : payConfig.paymentMode === 'BOTH'
+                      ? `Pay company ₹${Number(payForm.amount) || 0} with Razorpay`
+                      : `Pay ₹${Number(payForm.amount) || 0} with Razorpay`}
+                </button>
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={saving || payBusy || !canCreateLead}
+              >
+                {saving && savingMode === 'lead' ? 'Creating…' : 'Create lead'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                disabled={saving || payBusy}
+                onClick={resetPaymentFromFare}
+              >
+                Reset from quotation
+              </button>
+            </div>
+          </div>
+        ) : null}
+
         <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2">
-          <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => navigate(-1)}>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            disabled={saving || payBusy}
+            onClick={() => navigate(-1)}
+          >
             Cancel
           </button>
-          {!isEdit && canSendQuote ? (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={!quoteButtonEnabled}
-              title={
-                hasTripPrice
-                  ? 'Create lead, email quotation, accept — then booking/payment'
-                  : 'Enter trip price to enable'
-              }
-              onClick={handleCreateAndEmailQuotation}
-            >
-              {saving && savingMode === 'quote'
-                ? 'Creating & accepting…'
-                : 'Create, email & accept quotation'}
+          {isEdit ? (
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving && savingMode === 'lead' ? 'Saving…' : 'Update lead'}
             </button>
           ) : null}
-          <button type="submit" className="btn btn-primary" disabled={saving}>
-            {saving && savingMode === 'lead'
-              ? 'Saving…'
-              : isEdit
-                ? 'Update lead'
-                : repeatSourceLabel
-                  ? 'Create repeat trip'
-                  : 'Create lead'}
-          </button>
         </div>
-        {!isEdit && canSendQuote && !hasTripPrice ? (
-          <p className="text-[11px] text-text-secondary text-right">
-            Add trip price to enable “Create & email quotation”.
-          </p>
-        ) : null}
       </form>
     </div>
   )

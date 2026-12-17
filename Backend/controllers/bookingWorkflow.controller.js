@@ -6,15 +6,11 @@ const Vendor = require("../models/Vendor");
 const Driver = require("../models/Driver");
 const Vehicle = require("../models/Vehicle");
 const { allocateUniqueId } = require("../utils/idSeries");
-const { logLeadActivity } = require("../utils/leadWorkflow");
+const { changeLeadStatus, logLeadActivity } = require("../utils/leadWorkflow");
 const { uploadFile, isCloudinaryConfigured } = require("../config/cloudinary");
 const { removeLocalFile } = require("../config/upload");
-const {
-    PAYMENT_MODES,
-    COLLECTION_TYPES,
-    PAYMENT_STATUSES,
-} = require("../models/Booking");
 const { PAID_TO, PAYMENT_METHODS } = require("../models/PaymentRecord");
+const { round2, computePaymentPlan } = require("../utils/paymentPlan");
 const {
     getRazorpayInstance,
     verifyPaymentSignature,
@@ -26,6 +22,7 @@ const {
     buildBookingConfirmMessages,
     buildAssignmentMessages,
 } = require("../utils/bookingMessages");
+const { calcTotalDays } = require("../utils/travelDates");
 const { postFromPayment } = require("../services/ledger.service");
 const { notifyAdmins } = require("../services/notification.service");
 const {
@@ -39,9 +36,76 @@ const findLeadByCode = async (code) => {
     return Lead.findOne({ code: ref });
 };
 
-const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const PRE_BOOKING_STATUSES = ["NEW", "FOLLOW_UP", "QUOTATION_SENT", "QUOTATION_ACCEPTED"];
 
-const PRE_BOOKING_STATUSES = ["NEW", "FOLLOW_UP", "QUOTATION_SENT"];
+/** Optional money: undefined = leave unchanged; ""/null = clear; else >= 0 number */
+const parseOptionalMoneyField = (raw, label) => {
+    if (raw === undefined) return { skip: true };
+    if (raw === null || raw === "") return { skip: false, value: null };
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < 0) {
+        const err = new Error(`${label} must be a non-negative number`);
+        err.status = 400;
+        throw err;
+    }
+    return { skip: false, value: round2(n) };
+};
+
+/**
+ * Driver fare at assign time is the driver's cut.
+ * Company commission = trip fare (ex-GST) − driver fare. GST stays separate.
+ */
+const resolveFareBaseExGst = async (booking) => {
+    let base = null;
+    if (booking?.quotation) {
+        const qid =
+            booking.quotation._id ||
+            (typeof booking.quotation === "object" ? null : booking.quotation);
+        let q = booking.quotation?.baseFare != null ? booking.quotation : null;
+        if (!q && qid) {
+            const Quotation = require("../models/Quotation");
+            q = await Quotation.findById(qid).select("baseFare gstAmount grandTotal").lean();
+        }
+        if (q) {
+            if (q.baseFare != null && Number(q.baseFare) >= 0) {
+                base = round2(q.baseFare);
+            } else if (q.grandTotal != null) {
+                base = round2(
+                    Math.max(0, Number(q.grandTotal) - (Number(q.gstAmount) || 0))
+                );
+            }
+        }
+    }
+    if (base == null) {
+        base = round2(booking.totalAmount || 0);
+    }
+    return base;
+};
+
+const applyDriverFareFields = (booking, body = {}, fareBaseExGst = null) => {
+    const fareP = parseOptionalMoneyField(body.driverFare, "Driver fare");
+    const advP = parseOptionalMoneyField(
+        body.driverAdvancePaid ?? body.driverAdvance,
+        "Driver advance"
+    );
+    if (!fareP.skip) booking.driverFare = fareP.value;
+    if (!advP.skip) booking.driverAdvancePaid = advP.value;
+
+    const fare = booking.driverFare;
+    const adv = booking.driverAdvancePaid;
+    if (fare == null) {
+        booking.driverPending = null;
+    } else {
+        booking.driverPending = round2(Math.max(0, fare - (adv == null ? 0 : adv)));
+        // Real split: not a fixed 70/30 — whatever remains after driver fare is company commission
+        const base =
+            fareBaseExGst != null
+                ? round2(fareBaseExGst)
+                : round2(booking.totalAmount || 0);
+        booking.driverShare = round2(fare);
+        booking.companyShare = round2(Math.max(0, base - fare));
+    }
+};
 
 /** Attach assigned driver/vendor onto payment for accounts visibility */
 const resolvePaymentFleet = async (lead) => {
@@ -68,98 +132,6 @@ const resolvePaymentFleet = async (lead) => {
         out.vendorName = booking.vendor.name || "";
     }
     return out;
-};
-
-const computePaymentPlan = (totalAmount, body = {}) => {
-    const total = round2(totalAmount);
-    const mode = String(body.paymentMode || "").toUpperCase();
-    if (!PAYMENT_MODES.includes(mode)) {
-        const err = new Error(`paymentMode must be one of: ${PAYMENT_MODES.join(", ")}`);
-        err.status = 400;
-        throw err;
-    }
-
-    const plan = {
-        paymentMode: mode,
-        totalAmount: total,
-        collectionType: "FULL",
-        advancePercent: 50,
-        requiredAdvance: 0,
-        companyPercent: 0,
-        driverPercent: 0,
-        companyShare: 0,
-        driverShare: 0,
-        companyCollectionType: "FULL",
-        driverCollectionType: "FULL",
-        companyAdvancePercent: 50,
-        driverAdvancePercent: 50,
-        companyRequiredAdvance: 0,
-        driverRequiredAdvance: 0,
-    };
-
-    if (mode === "COMPANY" || mode === "DRIVER") {
-        const ct = String(body.collectionType || "FULL").toUpperCase();
-        if (!COLLECTION_TYPES.includes(ct)) {
-            const err = new Error("collectionType must be FULL or HALF");
-            err.status = 400;
-            throw err;
-        }
-        plan.collectionType = ct;
-        plan.advancePercent =
-            ct === "HALF"
-                ? Math.min(100, Math.max(0, Number(body.advancePercent) || 50))
-                : 100;
-        plan.requiredAdvance = round2((total * plan.advancePercent) / 100);
-        if (mode === "COMPANY") {
-            plan.companyShare = total;
-            plan.companyRequiredAdvance = plan.requiredAdvance;
-            plan.companyCollectionType = ct;
-            plan.companyAdvancePercent = plan.advancePercent;
-        } else {
-            plan.driverShare = total;
-            plan.driverRequiredAdvance = plan.requiredAdvance;
-            plan.driverCollectionType = ct;
-            plan.driverAdvancePercent = plan.advancePercent;
-        }
-    } else {
-        const cp = Number(body.companyPercent);
-        const dp = Number(body.driverPercent);
-        if (!Number.isFinite(cp) || !Number.isFinite(dp) || Math.abs(cp + dp - 100) > 0.01) {
-            const err = new Error("Company percentage + Driver percentage must equal 100");
-            err.status = 400;
-            throw err;
-        }
-        plan.companyPercent = cp;
-        plan.driverPercent = dp;
-        plan.companyShare = round2((total * cp) / 100);
-        plan.driverShare = round2((total * dp) / 100);
-
-        const cct = String(body.companyCollectionType || "FULL").toUpperCase();
-        const dct = String(body.driverCollectionType || "FULL").toUpperCase();
-        if (!COLLECTION_TYPES.includes(cct) || !COLLECTION_TYPES.includes(dct)) {
-            const err = new Error("company/driver collectionType must be FULL or HALF");
-            err.status = 400;
-            throw err;
-        }
-        plan.companyCollectionType = cct;
-        plan.driverCollectionType = dct;
-        plan.companyAdvancePercent =
-            cct === "HALF"
-                ? Math.min(100, Math.max(0, Number(body.companyAdvancePercent) || 50))
-                : 100;
-        plan.driverAdvancePercent =
-            dct === "HALF"
-                ? Math.min(100, Math.max(0, Number(body.driverAdvancePercent) || 50))
-                : 100;
-        plan.companyRequiredAdvance = round2(
-            (plan.companyShare * plan.companyAdvancePercent) / 100
-        );
-        // BOTH: company share due now; driver share stays pending for later
-        plan.driverRequiredAdvance = 0;
-        plan.requiredAdvance = plan.companyRequiredAdvance;
-    }
-
-    return plan;
 };
 
 const sumPayments = async (leadId) => {
@@ -234,13 +206,27 @@ const approveCustomer = async (req, res, next) => {
         lead.customerApprovedAt = new Date();
         lead.customerApprovedBy = req.user?._id || null;
         lead.acceptedQuotation = quotation._id;
-        await lead.save();
+
+        const prevStatus = lead.status;
+        if (prevStatus !== "QUOTATION_ACCEPTED" && prevStatus !== "UNASSIGNED") {
+            await changeLeadStatus(lead, "QUOTATION_ACCEPTED", {
+                userId: req.user?._id,
+                actor: req.user,
+                viaAccept: true,
+                reason: "Customer / quotation approved",
+                meta: { quotationId: quotation._id },
+            });
+        } else {
+            await lead.save();
+        }
 
         await logLeadActivity({
             leadId: lead._id,
             type: "BOOKING",
             title: "Customer approved — proceed to booking",
-            message: "Internal approval (lead status unchanged)",
+            message: `Status: ${prevStatus} → ${lead.status}`,
+            previousStatus: prevStatus,
+            newStatus: lead.status,
             meta: { quotationId: quotation._id },
             userId: req.user?._id,
         });
@@ -294,18 +280,23 @@ const saveFinalTripDetails = async (req, res, next) => {
             return res.status(400).json({ success: false, message: "Valid travel date required" });
         }
 
+        const travelEndDate = body.travelEndDate
+            ? new Date(body.travelEndDate)
+            : lead.travelEndDate || null;
         lead.finalTrip = {
             locationsSameAsLead: same,
             pickupAddress: pickup,
             dropAddress: drop,
             travelDate,
-            travelEndDate: body.travelEndDate
-                ? new Date(body.travelEndDate)
-                : lead.travelEndDate || null,
+            travelEndDate,
             pickupTime: String(body.pickupTime || lead.travelTime || "").trim(),
             travelType: String(body.travelType || "").trim(),
             vehicleType: String(body.vehicleType || "").trim(),
-            totalDays: Math.max(1, Number(body.totalDays) || lead.totalDays || 1),
+            totalDays: calcTotalDays(
+                travelDate,
+                travelEndDate,
+                body.totalDays || lead.totalDays || 1
+            ),
             specialNotes: String(body.specialNotes || lead.remark || "").trim(),
             verifiedAt: new Date(),
             verifiedBy: req.user?._id || null,
@@ -446,11 +437,28 @@ const recordPayment = async (req, res, next) => {
     try {
         const lead = await findLeadByCode(req.params.code);
         if (!lead) return res.status(404).json({ success: false, message: "Lead not found" });
+        const allowAnySideEarly =
+            req.body?.allowAnySide === true ||
+            req.body?.allowAnySide === "true" ||
+            req.body?.allowAnySide === "1";
         if (!lead.paymentConfig) {
-            return res.status(400).json({
-                success: false,
-                message: "Configure payment mode before recording payments",
-            });
+            if (allowAnySideEarly && lead.booking) {
+                lead.paymentConfig = {
+                    paymentMode: "COMPANY",
+                    collectionType: "FULL",
+                    advancePercent: 100,
+                    companyPercent: 100,
+                    driverPercent: 0,
+                    companyCollectionType: "FULL",
+                    driverCollectionType: "FULL",
+                };
+                await lead.save();
+            } else {
+                return res.status(400).json({
+                    success: false,
+                    message: "Configure payment mode before recording payments",
+                });
+            }
         }
 
         const amount = round2(req.body?.amount);
@@ -472,12 +480,24 @@ const recordPayment = async (req, res, next) => {
             });
         }
 
+        const allowAnySide =
+            req.body?.allowAnySide === true ||
+            req.body?.allowAnySide === "true" ||
+            req.body?.allowAnySide === "1";
         const mode = lead.paymentConfig.paymentMode;
-        if (mode === "COMPANY" && paidTo !== "COMPANY") {
-            return res.status(400).json({ success: false, message: "Payments must go to COMPANY for this plan" });
-        }
-        if (mode === "DRIVER" && paidTo !== "DRIVER") {
-            return res.status(400).json({ success: false, message: "Payments must go to DRIVER for this plan" });
+        if (!allowAnySide) {
+            if (mode === "COMPANY" && paidTo !== "COMPANY") {
+                return res.status(400).json({
+                    success: false,
+                    message: "Payments must go to COMPANY for this plan",
+                });
+            }
+            if (mode === "DRIVER" && paidTo !== "DRIVER") {
+                return res.status(400).json({
+                    success: false,
+                    message: "Payments must go to DRIVER for this plan",
+                });
+            }
         }
 
         let proof = {};
@@ -510,6 +530,34 @@ const recordPayment = async (req, res, next) => {
         }
 
         const fleet = await resolvePaymentFleet(lead);
+        // Accounts / manual: allow picking any registered driver when paidTo=DRIVER
+        if (paidTo === "DRIVER" && (req.body?.driverId || req.body?.driverCode)) {
+            const dId = String(req.body.driverId || "").trim();
+            const dCode = String(req.body.driverCode || "").trim();
+            let d = null;
+            if (/^[a-f\d]{24}$/i.test(dId)) {
+                d = await Driver.findById(dId).select("name phone");
+            } else if (dCode) {
+                d = await Driver.findOne({
+                    $or: [{ code: dCode }, { uniqueId: dCode.toUpperCase() }],
+                }).select("name phone");
+            }
+            if (d) {
+                fleet.driver = d._id;
+                fleet.driverName = d.name || "";
+                fleet.driverPhone = d.phone || "";
+            }
+        }
+
+        const paymentType = String(req.body?.paymentType || "")
+            .trim()
+            .toUpperCase();
+        const baseNotes = String(req.body?.notes || "").trim();
+        const notes =
+            paymentType && ["FULL", "HALF", "PARTIAL", "ADVANCE"].includes(paymentType)
+                ? `[${paymentType}]${baseNotes ? ` ${baseNotes}` : ""}`
+                : baseNotes;
+
         const record = await PaymentRecord.create({
             lead: lead._id,
             booking: lead.booking || null,
@@ -523,7 +571,7 @@ const recordPayment = async (req, res, next) => {
             paymentMethod,
             transactionReference: String(req.body?.transactionReference || "").trim(),
             paymentDate: req.body?.paymentDate ? new Date(req.body.paymentDate) : new Date(),
-            notes: String(req.body?.notes || "").trim(),
+            notes,
             proof,
             recordedBy: req.user?._id || null,
         });
@@ -664,7 +712,7 @@ const buildBookingPayload = ({
         locationsSameAsLead: ft.locationsSameAsLead,
         travelType: ft.travelType || quotation.travelType,
         vehicleType: ft.vehicleType || quotation.vehicleType,
-        totalDays: ft.totalDays || 1,
+        totalDays: calcTotalDays(ft.travelDate, ft.travelEndDate, ft.totalDays || 1),
         specialNotes: ft.specialNotes || "",
         totalAmount: plan.totalAmount,
         paymentMode: plan.paymentMode,
@@ -732,6 +780,7 @@ const sendBookingConfirmEmail = async ({ booking, payments = [] }) => {
         customerName: booking.customerName,
         bookingNo: booking.uniqueId || booking.code,
         travelDate: booking.travelDate,
+        travelEndDate: booking.travelEndDate,
         pickupAddress: booking.pickupAddress,
         dropAddress: booking.dropAddress,
         vehicleType: booking.vehicleType,
@@ -770,7 +819,8 @@ const confirmBooking = async (req, res, next) => {
         if (!PRE_BOOKING_STATUSES.includes(lead.status)) {
             return res.status(400).json({
                 success: false,
-                message: "Lead must be NEW / FOLLOW_UP / QUOTATION_SENT before confirmation",
+                message:
+                    "Lead must be NEW / FOLLOW_UP / QUOTATION_SENT / QUOTATION_ACCEPTED before confirmation",
             });
         }
         if (!lead.customerApproved || !lead.acceptedQuotation) {
@@ -1004,16 +1054,23 @@ const assignFleet = async (req, res, next) => {
             return res.status(400).json({
                 success: false,
                 message:
-                    "Fleet can be changed only before trip complete (Unassigned / Assigned / Trip started)",
+                    "Fleet can be changed only before trip complete (Unassigned / Assigned)",
             });
         }
 
-        const tripAlreadyStarted = lead.status === "TRIP_STARTED";
+        const bookingPreview = await Booking.findById(lead.booking).select(
+            "driver assignmentStatus"
+        );
+        const isReassign =
+            Boolean(bookingPreview?.driver) &&
+            (bookingPreview?.assignmentStatus === "ASSIGNED" ||
+                lead.status === "ASSIGNED" ||
+                lead.status === "TRIP_STARTED");
         const changeReason = String(req.body?.changeReason || req.body?.reason || "").trim();
-        if (tripAlreadyStarted && changeReason.length < 3) {
+        if (isReassign && changeReason.length < 3) {
             return res.status(400).json({
                 success: false,
-                message: "Reason required to change vendor / driver / vehicle after trip start",
+                message: "Reason required to change vendor / driver / vehicle after assignment",
             });
         }
 
@@ -1103,11 +1160,13 @@ const assignFleet = async (req, res, next) => {
         booking.assignmentStatus = "ASSIGNED";
         booking.assignedAt = new Date();
         booking.assignedBy = req.user?._id || null;
-        if (tripAlreadyStarted) {
+        if (isReassign) {
             booking.fleetChangeReason = changeReason;
             booking.fleetChangedAt = new Date();
             booking.fleetChangedBy = req.user?._id || null;
         }
+        const fareBaseExGst = await resolveFareBaseExGst(booking);
+        applyDriverFareFields(booking, req.body || {}, fareBaseExGst);
         await booking.save();
 
         await syncFleetAvailabilityOnAssign({
@@ -1119,21 +1178,23 @@ const assignFleet = async (req, res, next) => {
         });
 
         const prevStatus = lead.status;
-        // Keep TRIP_STARTED; only move Unassigned/Confirmed → Assigned
-        if (!tripAlreadyStarted && lead.status !== "ASSIGNED") {
+        // Normalize legacy TRIP_STARTED → ASSIGNED on fleet change; first assign from Unassigned
+        if (lead.status !== "ASSIGNED") {
             lead.status = "ASSIGNED";
             await lead.save();
         }
 
-        if (prevStatus !== "ASSIGNED" && !tripAlreadyStarted) {
+        if (prevStatus !== "ASSIGNED") {
             await logLeadActivity({
                 leadId: lead._id,
                 type: "STATUS_CHANGE",
                 title: `Status: ${prevStatus} → ASSIGNED`,
-                message: "Vendor, driver and vehicle assigned",
+                message: isReassign
+                    ? "Fleet changed — status set to ASSIGNED"
+                    : "Vendor, driver and vehicle assigned",
                 previousStatus: prevStatus,
                 newStatus: "ASSIGNED",
-                reason: "Fleet assigned",
+                reason: isReassign ? changeReason : "Fleet assigned",
                 meta: {
                     vendorId: vendor?._id || null,
                     driverId: driver._id,
@@ -1146,14 +1207,14 @@ const assignFleet = async (req, res, next) => {
         await logLeadActivity({
             leadId: lead._id,
             type: "BOOKING",
-            title: tripAlreadyStarted ? "Fleet changed after trip start" : "Fleet assigned",
-            message: tripAlreadyStarted
+            title: isReassign ? "Fleet changed" : "Fleet assigned",
+            message: isReassign
                 ? `${driver.name} · ${vehicle.vehicleNumber} — Reason: ${changeReason}`
                 : `${driver.name} · ${vehicle.vehicleNumber}`,
-            reason: tripAlreadyStarted ? changeReason : undefined,
+            reason: isReassign ? changeReason : undefined,
             meta: {
-                afterTripStart: tripAlreadyStarted,
-                changeReason: tripAlreadyStarted ? changeReason : undefined,
+                reassign: isReassign,
+                changeReason: isReassign ? changeReason : undefined,
                 previousFleet,
                 vendor: vendor
                     ? { id: vendor._id, name: vendor.name, code: vendor.code }
@@ -1182,6 +1243,7 @@ const assignFleet = async (req, res, next) => {
             customerName: booking.customerName,
             bookingNo: booking.uniqueId || booking.code,
             travelDate: booking.travelDate,
+            travelEndDate: booking.travelEndDate,
             pickupAddress: booking.pickupAddress,
             pickupTime: booking.pickupTime,
             dropAddress: booking.dropAddress,
@@ -1208,10 +1270,10 @@ const assignFleet = async (req, res, next) => {
             sms: { sent: false, shareUrl: "", message: "" },
         };
 
-        const emailBody = tripAlreadyStarted
-            ? `${msgs.email}\n\nNote: Assignment updated after trip start.\nReason: ${changeReason}\n`
+        const emailBody = isReassign
+            ? `${msgs.email}\n\nNote: Assignment updated.\nReason: ${changeReason}\n`
             : msgs.email;
-        const emailSubject = tripAlreadyStarted
+        const emailSubject = isReassign
             ? `Trip assignment updated — ${booking.uniqueId || booking.code || ""} | ${
                   company?.name || "Taxi CRM"
               }`.trim()
@@ -1251,10 +1313,10 @@ const assignFleet = async (req, res, next) => {
         const phone = String(booking.customerPhone || lead.phone || "")
             .replace(/\D/g, "")
             .slice(-10);
-        const waText = tripAlreadyStarted
-            ? `${msgs.whatsapp}\n\nUpdated after trip start. Reason: ${changeReason}`
+        const waText = isReassign
+            ? `${msgs.whatsapp}\n\nAssignment updated. Reason: ${changeReason}`
             : msgs.whatsapp;
-        const smsText = tripAlreadyStarted
+        const smsText = isReassign
             ? `Booking ${booking.uniqueId || ""} updated: Driver ${driver.name} ${driver.phone}, Vehicle ${
                   vehicle.vehicleNumber
               }. Reason: ${changeReason}`.slice(0, 160)
@@ -1420,21 +1482,39 @@ const createRazorpayOrder = async (req, res, next) => {
         if (!lead) return res.status(404).json({ success: false, message: "Lead not found" });
 
         if (!lead.paymentConfig) {
-            // Auto-configure from body or defaults using accepted quotation
-            if (!lead.acceptedQuotation) {
+            let total = 0;
+            if (lead.acceptedQuotation) {
+                const quotation = await Quotation.findById(lead.acceptedQuotation);
+                if (quotation) total = Number(quotation.grandTotal) || 0;
+            }
+            if (!(total > 0) && req.body?.paymentTotalAmount != null) {
+                total = round2(req.body.paymentTotalAmount);
+            }
+            if (!(total > 0) && req.body?.amount != null) {
+                total = round2(req.body.amount);
+            }
+            if (!(total > 0)) {
+                const tripBase = Number(lead.tripPrice) || 0;
+                const gstP = Number(lead.gstPercent) || 0;
+                const extras =
+                    (Number(lead.tollCharges) || 0) +
+                    (Number(lead.parkingCharges) || 0) +
+                    (Number(lead.otherCharges) || 0);
+                total = round2(tripBase + round2((tripBase * gstP) / 100) + extras);
+            }
+            if (!(total > 0)) {
                 return res.status(400).json({
                     success: false,
-                    message: "Accept a quotation and set payment mode before Razorpay payment",
+                    message: "Set trip fare or accept a quotation before Razorpay payment",
                 });
             }
-            const quotation = await Quotation.findById(lead.acceptedQuotation);
-            if (!quotation) {
-                return res.status(400).json({ success: false, message: "Accepted quotation missing" });
-            }
-            const plan = computePaymentPlan(quotation.grandTotal, req.body?.paymentConfig || {
-                paymentMode: "COMPANY",
-                collectionType: "FULL",
-            });
+            const plan = computePaymentPlan(
+                total,
+                req.body?.paymentConfig || {
+                    paymentMode: "COMPANY",
+                    collectionType: "FULL",
+                }
+            );
             lead.paymentConfig = plan;
             await lead.save();
         }
@@ -1538,7 +1618,7 @@ const verifyRazorpayPayment = async (req, res, next) => {
             });
         }
 
-        // Fetch payment from Razorpay for amount authenticity
+        // Fetch payment + order — bind to this lead (prevent cross-lead replay)
         const { instance } = await getRazorpayInstance();
         const payment = await instance.payments.fetch(paymentId);
         const amountInr = round2((Number(payment.amount) || 0) / 100);
@@ -1546,6 +1626,26 @@ const verifyRazorpayPayment = async (req, res, next) => {
             return res.status(400).json({
                 success: false,
                 message: `Razorpay payment status is ${payment.status}`,
+            });
+        }
+        if (payment.order_id && String(payment.order_id) !== orderId) {
+            return res.status(400).json({
+                success: false,
+                message: "Razorpay payment does not match order",
+            });
+        }
+        let orderNotes = payment.notes || {};
+        try {
+            const order = await instance.orders.fetch(orderId);
+            orderNotes = { ...orderNotes, ...(order?.notes || {}) };
+        } catch {
+            /* payment notes may still be enough */
+        }
+        const notesLead = String(orderNotes.leadCode || "").trim();
+        if (notesLead && notesLead !== String(lead.code)) {
+            return res.status(400).json({
+                success: false,
+                message: "Razorpay payment does not belong to this lead",
             });
         }
 
@@ -1645,92 +1745,17 @@ const verifyRazorpayPayment = async (req, res, next) => {
     }
 };
 
-/** POST /admin/leads/:code/start-trip — admin only */
-const startTrip = async (req, res, next) => {
-    try {
-        const lead = await findLeadByCode(req.params.code);
-        if (!lead) {
-            return res.status(404).json({ success: false, message: "Lead not found" });
-        }
-        if (lead.status !== "ASSIGNED") {
-            return res.status(400).json({
-                success: false,
-                message: "Lead must be ASSIGNED before starting the trip",
-            });
-        }
-        if (!lead.booking) {
-            return res.status(400).json({ success: false, message: "Booking missing" });
-        }
-
-        const booking = await Booking.findById(lead.booking);
-        if (!booking) {
-            return res.status(404).json({ success: false, message: "Booking not found" });
-        }
-        if (booking.assignmentStatus !== "ASSIGNED" || !booking.driver || !booking.vehicle) {
-            return res.status(400).json({
-                success: false,
-                message: "Assign vendor, driver and vehicle before starting trip",
-            });
-        }
-        if (booking.tripStatus === "STARTED" || booking.tripStatus === "COMPLETED") {
-            return res.status(409).json({
-                success: false,
-                message: `Trip already ${booking.tripStatus.toLowerCase()}`,
-            });
-        }
-
-        booking.tripStatus = "STARTED";
-        booking.status = "IN_TRIP";
-        booking.tripStartedAt = new Date();
-        booking.tripStartedBy = req.user?._id || null;
-        await booking.save();
-
-        const prev = lead.status;
-        lead.status = "TRIP_STARTED";
-        await lead.save();
-
-        await logLeadActivity({
-            leadId: lead._id,
-            type: "STATUS_CHANGE",
-            title: `Status: ${prev} → TRIP_STARTED`,
-            message: "Trip started by admin",
-            previousStatus: prev,
-            newStatus: "TRIP_STARTED",
-            reason: "Trip started",
-            meta: { bookingId: booking._id },
-            userId: req.user?._id,
-        });
-        await logLeadActivity({
-            leadId: lead._id,
-            type: "BOOKING",
-            title: "Trip started",
-            message: booking.uniqueId || booking.code,
-            meta: { bookingId: booking._id },
-            userId: req.user?._id,
-        });
-
-        await notifyAdmins("BOOKINGS", {
-            title: "Trip started",
-            message: `${booking.uniqueId || booking.code} — ${lead.name || ""}`,
-            link: `/leads/${lead.code}?tab=booking`,
-            meta: { bookingId: booking._id },
-            excludeUserId: req.user?._id,
-        });
-        await notifyAdmins("LEADS", {
-            title: "Lead → TRIP_STARTED",
-            message: `${lead.uniqueId || lead.code}`,
-            link: `/leads/${lead.code}?tab=booking`,
-            excludeUserId: req.user?._id,
-        });
-
-        res.status(200).json({
-            success: true,
-            data: { booking, leadStatus: lead.status },
-            message: "Trip started",
-        });
-    } catch (error) {
-        next(error);
-    }
+/**
+ * POST /admin/leads/:code/start-trip — removed.
+ * Trip-start step dropped: assign fleet then complete from Assigned.
+ */
+const startTrip = async (req, res) => {
+    return res.status(410).json({
+        success: false,
+        message:
+            "Trip start step removed — assign fleet, collect payment if needed, then Complete trip from Assigned",
+        code: "TRIP_START_REMOVED",
+    });
 };
 
 /**
@@ -1743,10 +1768,10 @@ const completeTrip = async (req, res, next) => {
         if (!lead) {
             return res.status(404).json({ success: false, message: "Lead not found" });
         }
-        if (lead.status !== "TRIP_STARTED") {
+        if (!["ASSIGNED", "TRIP_STARTED"].includes(lead.status)) {
             return res.status(400).json({
                 success: false,
-                message: "Lead must be TRIP_STARTED to complete the trip",
+                message: "Lead must be ASSIGNED (fleet assigned) to complete the trip",
             });
         }
         if (!lead.booking) {
@@ -1769,11 +1794,25 @@ const completeTrip = async (req, res, next) => {
         if (!booking) {
             return res.status(404).json({ success: false, message: "Booking not found" });
         }
-        if (booking.tripStatus !== "STARTED") {
+        if (booking.assignmentStatus !== "ASSIGNED" || !booking.driver || !booking.vehicle) {
             return res.status(400).json({
                 success: false,
-                message: "Trip is not in STARTED state",
+                message: "Assign vendor, driver and vehicle before completing trip",
             });
+        }
+        if (booking.tripStatus === "COMPLETED") {
+            return res.status(409).json({
+                success: false,
+                message: "Trip already completed",
+            });
+        }
+
+        // Trip-start step removed: stamp start fields if still NOT_STARTED
+        if (booking.tripStatus !== "STARTED") {
+            booking.tripStatus = "STARTED";
+            booking.status = "IN_TRIP";
+            if (!booking.tripStartedAt) booking.tripStartedAt = new Date();
+            if (!booking.tripStartedBy) booking.tripStartedBy = req.user?._id || null;
         }
 
         booking.tripStatus = "COMPLETED";
@@ -1840,6 +1879,97 @@ const completeTrip = async (req, res, next) => {
     }
 };
 
+/** PATCH /admin/leads/:code/fleet-fare — edit driver fare / advance / pending after assign */
+const updateFleetDriverFare = async (req, res, next) => {
+    try {
+        const lead = await findLeadByCode(req.params.code);
+        if (!lead) {
+            return res.status(404).json({ success: false, message: "Lead not found" });
+        }
+        if (!lead.booking) {
+            return res.status(400).json({
+                success: false,
+                message: "No booking on this lead",
+            });
+        }
+        const booking = await Booking.findById(lead.booking);
+        if (!booking) {
+            return res.status(404).json({ success: false, message: "Booking not found" });
+        }
+        if (booking.assignmentStatus !== "ASSIGNED" && !booking.driver) {
+            return res.status(400).json({
+                success: false,
+                message: "Assign fleet before setting driver fare",
+            });
+        }
+        if (booking.driverPayoutLocked) {
+            return res.status(423).json({
+                success: false,
+                message: "Driver payout is locked — unlock in Accounts (admin only) before editing fare",
+                code: "PAYOUT_LOCKED",
+            });
+        }
+
+        const body = req.body || {};
+        if (
+            body.driverFare === undefined &&
+            body.driverAdvancePaid === undefined &&
+            body.driverAdvance === undefined
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: "Provide driverFare and/or driverAdvancePaid",
+            });
+        }
+
+        const fareBaseExGst = await resolveFareBaseExGst(booking);
+        applyDriverFareFields(booking, body, fareBaseExGst);
+        await booking.save();
+
+        await logLeadActivity({
+            leadId: lead._id,
+            type: "BOOKING",
+            title: "Driver fare updated",
+            message: `Fare ₹${booking.driverFare ?? "—"} · Advance ₹${
+                booking.driverAdvancePaid ?? "—"
+            } · Pending ₹${booking.driverPending ?? "—"} · Commission ₹${
+                booking.companyShare ?? "—"
+            }`,
+            meta: {
+                driverFare: booking.driverFare,
+                driverAdvancePaid: booking.driverAdvancePaid,
+                driverPending: booking.driverPending,
+                companyShare: booking.companyShare,
+                driverShare: booking.driverShare,
+                fareBaseExGst,
+            },
+            userId: req.user?._id,
+        });
+
+        res.status(200).json({
+            success: true,
+            data: {
+                booking: {
+                    id: String(booking._id),
+                    uniqueId: booking.uniqueId,
+                    code: booking.code,
+                    driverFare: booking.driverFare,
+                    driverAdvancePaid: booking.driverAdvancePaid,
+                    driverPending: booking.driverPending,
+                    companyShare: booking.companyShare,
+                    driverShare: booking.driverShare,
+                },
+            },
+            message: "Driver fare saved",
+        });
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
 module.exports = {
     approveCustomer,
     saveFinalTripDetails,
@@ -1849,6 +1979,7 @@ module.exports = {
     getPaymentSummary,
     confirmBooking,
     assignFleet,
+    updateFleetDriverFare,
     startTrip,
     completeTrip,
     getBookingForLead,

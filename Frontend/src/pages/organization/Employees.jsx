@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Eye, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Download, Eye, FileText, Pencil, Plus, Trash2 } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import SearchInput from '../../components/ui/SearchInput'
 import FilterDropdown from '../../components/ui/FilterDropdown'
@@ -13,7 +13,13 @@ import ConfirmationDialog from '../../components/ui/ConfirmationDialog'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { useListQuery } from '../../hooks/useListQuery'
-import { listStaff, deleteStaff, updateStaff } from '../../api/staff'
+import {
+  listStaff,
+  deleteStaff,
+  updateStaff,
+  exportStaffExcel,
+  exportStaffPdf,
+} from '../../api/staff'
 import { listDepartments } from '../../api/departments'
 import { listDesignations } from '../../api/designations'
 
@@ -53,6 +59,33 @@ export default function Employees() {
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [deleting, setDeleting] = useState(false)
   const [statusBusyId, setStatusBusyId] = useState(null)
+  const [exportBusy, setExportBusy] = useState('')
+
+  const buildFilterParams = useCallback(() => {
+    const params = {}
+    if (search) params.search = search
+    if (filters.status) params.status = filters.status
+    if (filters.department) params.department = filters.department
+    if (filters.designation) params.designation = filters.designation
+    return params
+  }, [search, filters.status, filters.department, filters.designation])
+
+  const handleExport = async (kind) => {
+    if (!can('staff.view')) {
+      addToast('No export permission', 'error')
+      return
+    }
+    setExportBusy(kind)
+    try {
+      if (kind === 'excel') await exportStaffExcel(buildFilterParams())
+      else await exportStaffPdf(buildFilterParams())
+      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success')
+    } catch (err) {
+      addToast(err.message || 'Export failed', 'error')
+    } finally {
+      setExportBusy('')
+    }
+  }
 
   useEffect(() => {
     listDepartments({ limit: 100 })
@@ -159,15 +192,37 @@ export default function Employees() {
         title="Employees"
         subtitle="Manage staff accounts and access."
         actions={
-          can('staff.create') ? (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => navigate('/employees/new')}
-            >
-              <Plus size={15} /> Add Employee
-            </button>
-          ) : null
+          <div className="flex gap-2 flex-wrap">
+            {can('staff.view') ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={Boolean(exportBusy)}
+                  onClick={() => handleExport('excel')}
+                >
+                  <Download size={14} /> {exportBusy === 'excel' ? '…' : 'Excel'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={Boolean(exportBusy)}
+                  onClick={() => handleExport('pdf')}
+                >
+                  <FileText size={14} /> {exportBusy === 'pdf' ? '…' : 'PDF'}
+                </button>
+              </>
+            ) : null}
+            {can('staff.create') ? (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => navigate('/employees/new')}
+              >
+                <Plus size={15} /> Add Employee
+              </button>
+            ) : null}
+          </div>
         }
       />
 
@@ -232,7 +287,7 @@ export default function Employees() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px]">
               <thead>
-                <tr className="border-b border-border bg-[#FAFAFC]">
+                <tr className="border-b border-border bg-surface-muted">
                   {['Sr. No.', 'Employee', 'ID', 'Phone', 'Department', 'Designation', 'Status', 'Docs', 'Actions'].map((h) => (
                     <th
                       key={h}
@@ -248,7 +303,7 @@ export default function Employees() {
                   const id = idOf(row)
                   const srNo = (page - 1) * limit + index + 1
                   return (
-                    <tr key={id} className="border-b border-border last:border-0 hover:bg-[#FAFAFC]">
+                    <tr key={id} className="border-b border-border last:border-0 hover:bg-surface-muted">
                       <td className="px-4 py-3 text-[12px] font-medium text-text-secondary w-16">
                         {srNo}
                       </td>

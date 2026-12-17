@@ -14,8 +14,10 @@ const {
 } = require("../utils/leadWorkflow");
 const { buildQuotationPdf } = require("../utils/quotationPdf");
 const { buildQuotationMessages } = require("../utils/quotationMessages");
+const { calcTotalDays, resolveTravelEndDate } = require("../utils/travelDates");
 const { sendMailWithAttachment, getSmtpConfig } = require("../utils/mailer");
 const { uploadFile, isCloudinaryConfigured } = require("../config/cloudinary");
+const { notifyAdmins } = require("../services/notification.service");
 
 const findLeadByCode = async (code) => {
     const ref = String(code || "").trim();
@@ -116,14 +118,24 @@ const parseQuotationBody = async (body, lead, { partial = false, existing = null
         }
         out.travelDate = d;
     }
-    if (!partial || body.travelEndDate != null) {
+    // Only override when client explicitly sends travelEndDate — otherwise keep lead prefill
+    if (Object.prototype.hasOwnProperty.call(body, "travelEndDate")) {
         out.travelEndDate = body.travelEndDate ? new Date(body.travelEndDate) : null;
     }
     if (!partial || body.validUntil != null) {
         out.validUntil = body.validUntil ? new Date(body.validUntil) : null;
     }
-    if (!partial || body.totalDays != null) {
-        out.totalDays = Math.max(1, Number(body.totalDays) || out.totalDays || 1);
+    {
+        const start = out.travelDate || existing?.travelDate || null;
+        const end =
+            Object.prototype.hasOwnProperty.call(out, "travelEndDate")
+                ? out.travelEndDate
+                : existing?.travelEndDate || null;
+        const fallback =
+            body.totalDays != null
+                ? Number(body.totalDays)
+                : existing?.totalDays || out.totalDays || 1;
+        out.totalDays = calcTotalDays(start, end, fallback);
     }
     if (!partial || body.vehicleCategory != null) {
         const ref = body.vehicleCategory;
@@ -140,10 +152,39 @@ const parseQuotationBody = async (body, lead, { partial = false, existing = null
         throw err;
     }
 
+    const moneyField = (key) => {
+        if (body[key] != null && body[key] !== "") {
+            return Math.max(0, Number(body[key]) || 0);
+        }
+        if (existing && existing[key] != null) {
+            return Math.max(0, Number(existing[key]) || 0);
+        }
+        // New quotation: pull extras from lead so auto-quote keeps toll/parking/other
+        if (!partial && !existing && lead && lead[key] != null) {
+            return Math.max(0, Number(lead[key]) || 0);
+        }
+        return 0;
+    };
+
+    const hasBreakdownInput =
+        body.tollCharges != null ||
+        body.parkingCharges != null ||
+        body.otherCharges != null ||
+        (!partial &&
+            !existing &&
+            ((Number(lead?.tollCharges) || 0) > 0 ||
+                (Number(lead?.parkingCharges) || 0) > 0 ||
+                (Number(lead?.otherCharges) || 0) > 0));
+
     const totals = calcQuotationTotals({
         baseFare: body.baseFare != null ? body.baseFare : existing?.baseFare ?? 0,
         gstPercent: body.gstPercent != null ? body.gstPercent : existing?.gstPercent ?? 18,
         discount: body.discount != null ? body.discount : existing?.discount ?? 0,
+        tollCharges: hasBreakdownInput ? moneyField("tollCharges") : existing?.tollCharges ?? 0,
+        parkingCharges: hasBreakdownInput
+            ? moneyField("parkingCharges")
+            : existing?.parkingCharges ?? 0,
+        otherCharges: hasBreakdownInput ? moneyField("otherCharges") : existing?.otherCharges ?? 0,
         additionalCharges:
             body.additionalCharges != null
                 ? body.additionalCharges
@@ -160,7 +201,10 @@ const parseQuotationBody = async (body, lead, { partial = false, existing = null
         body.baseFare != null ||
         body.gstPercent != null ||
         body.discount != null ||
-        body.additionalCharges != null
+        body.additionalCharges != null ||
+        body.tollCharges != null ||
+        body.parkingCharges != null ||
+        body.otherCharges != null
     ) {
         Object.assign(out, totals);
     }
@@ -374,11 +418,11 @@ const createQuotation = async (req, res, next) => {
         const lead = await findLeadByCode(req.params.code);
         if (!lead) return res.status(404).json({ success: false, message: "Lead not found" });
 
-        if (!["NEW", "FOLLOW_UP", "QUOTATION_SENT"].includes(lead.status)) {
+        if (!["NEW", "FOLLOW_UP", "QUOTATION_SENT", "QUOTATION_ACCEPTED"].includes(lead.status)) {
             return res.status(400).json({
                 success: false,
                 message:
-                    "Quotation can be created from NEW / FOLLOW_UP (or after QUOTATION_SENT for revisions)",
+                    "Quotation can be created from NEW / FOLLOW_UP / QUOTATION_SENT / QUOTATION_ACCEPTED",
             });
         }
 
@@ -554,6 +598,9 @@ const duplicateQuotation = async (req, res, next) => {
             gstPercent: src.gstPercent,
             gstAmount: src.gstAmount,
             discount: src.discount,
+            tollCharges: src.tollCharges || 0,
+            parkingCharges: src.parkingCharges || 0,
+            otherCharges: src.otherCharges || 0,
             additionalCharges: src.additionalCharges,
             grandTotal: src.grandTotal,
             createdBy: req.user?._id || null,
@@ -579,88 +626,90 @@ const duplicateQuotation = async (req, res, next) => {
     }
 };
 
-const quotationsDir = () => {
-    const dir = path.join(__dirname, "..", "uploads", "quotations");
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    return dir;
-};
-
-const savePdfLocally = (quotation, buffer) => {
-    const filename = `${quotation.uniqueId || quotation._id}.pdf`;
-    const full = path.join(quotationsDir(), filename);
-    fs.writeFileSync(full, buffer);
-    return {
-        url: `/uploads/quotations/${filename}`,
-        publicId: "",
-        resourceType: "raw",
-        originalName: filename,
-        mimeType: "application/pdf",
-        size: buffer.length,
-        uploadedAt: new Date(),
-        localPath: full,
-    };
+const quotationCloudUrl = (quotation) => {
+    const cloud = quotation?.pdf?.cloudUrl || "";
+    const url = quotation?.pdf?.url || "";
+    if (String(cloud).startsWith("http")) return cloud;
+    if (String(url).startsWith("http")) return url;
+    return "";
 };
 
 /**
- * Build PDF if missing. Prefer local file for reliable authenticated download;
- * Cloudinary URL is stored as secondary when upload succeeds.
+ * Build PDF if missing and store on Cloudinary only (no public /uploads).
  */
 const ensurePdf = async (quotation, { force = false } = {}) => {
-    if (!force && quotation.pdf?.url) {
-        // Local file already present
-        if (!String(quotation.pdf.url).startsWith("http")) {
-            const full = path.join(__dirname, "..", String(quotation.pdf.url).replace(/^\//, ""));
-            if (fs.existsSync(full)) return quotation;
+    // Backfill end date for older multiday quotes that only stored totalDays
+    if (!quotation.travelEndDate && Number(quotation.totalDays || 1) > 1 && quotation.travelDate) {
+        const derived = resolveTravelEndDate(
+            quotation.travelDate,
+            null,
+            quotation.totalDays
+        );
+        if (derived) {
+            quotation.travelEndDate = derived;
+            await quotation.save();
         }
-        // Remote-only — still usable for generate response; download will rebuild/proxy
-        if (String(quotation.pdf.url).startsWith("http")) return quotation;
+    }
+
+    if (!force && quotationCloudUrl(quotation)) {
+        // Normalize: prefer https URL as primary url
+        const remote = quotationCloudUrl(quotation);
+        if (quotation.pdf?.url !== remote || !quotation.pdf?.cloudUrl) {
+            quotation.pdf = {
+                ...(quotation.pdf?.toObject?.() || quotation.pdf || {}),
+                url: remote,
+                cloudUrl: remote,
+            };
+            await quotation.save();
+        }
+        return quotation;
+    }
+
+    if (!isCloudinaryConfigured()) {
+        const err = new Error("Cloudinary is not configured — cannot store quotation PDF");
+        err.status = 503;
+        throw err;
     }
 
     const company = await getCompany();
     const { buffer, companySnapshot } = await buildQuotationPdf(quotation, company);
-
-    // Always keep a local copy so download never depends on CORS redirects
-    let pdfMeta = savePdfLocally(quotation, buffer);
-
-    if (isCloudinaryConfigured()) {
-        const tmp = path.join(os.tmpdir(), `quote-${quotation._id}-${Date.now()}.pdf`);
-        fs.writeFileSync(tmp, buffer);
+    const filename = `${quotation.uniqueId || quotation._id}.pdf`;
+    const tmp = path.join(os.tmpdir(), `quote-${quotation._id}-${Date.now()}.pdf`);
+    fs.writeFileSync(tmp, buffer);
+    try {
+        const uploaded = await uploadFile(tmp, {
+            folder: "taxi/quotations",
+            mimeType: "application/pdf",
+            publicId: `taxi/quotations/${quotation.uniqueId || quotation._id}`,
+        });
+        quotation.pdf = {
+            url: uploaded.url,
+            cloudUrl: uploaded.url,
+            publicId: uploaded.publicId,
+            resourceType: uploaded.resourceType,
+            originalName: filename,
+            mimeType: "application/pdf",
+            size: buffer.length,
+            uploadedAt: new Date(),
+        };
+    } finally {
         try {
-            const uploaded = await uploadFile(tmp, {
-                folder: "taxi/quotations",
-                mimeType: "application/pdf",
-                publicId: `taxi/quotations/${quotation.uniqueId || quotation._id}`,
-            });
-            // Keep local url for API download; expose cloud URL in snapshot meta
-            pdfMeta = {
-                ...pdfMeta,
-                publicId: uploaded.publicId,
-                cloudUrl: uploaded.url,
-                resourceType: uploaded.resourceType,
-            };
-        } catch (uploadErr) {
-            // Local PDF is enough — do not fail the whole request
-            console.warn("[quotation pdf] Cloudinary upload skipped:", uploadErr.message);
-        } finally {
-            try {
-                fs.unlinkSync(tmp);
-            } catch {
-                /* ignore */
-            }
+            fs.unlinkSync(tmp);
+        } catch {
+            /* ignore */
         }
     }
 
-    quotation.pdf = pdfMeta;
     quotation.companySnapshot = companySnapshot;
     await quotation.save();
     return quotation;
 };
 
-const resolveLocalPdfPath = (quotation) => {
-    const url = quotation?.pdf?.url || "";
-    if (!url || String(url).startsWith("http")) return null;
-    const full = path.join(__dirname, "..", String(url).replace(/^\//, ""));
-    return fs.existsSync(full) ? full : null;
+/** Return PDF buffer for download / email attach (Cloudinary or rebuild). */
+const getQuotationPdfBuffer = async (quotation) => {
+    const company = await getCompany();
+    const { buffer } = await buildQuotationPdf(quotation, company);
+    return buffer;
 };
 
 const generatePdf = async (req, res, next) => {
@@ -682,12 +731,12 @@ const generatePdf = async (req, res, next) => {
         }
 
         doc = await ensurePdf(doc, { force });
-        const publicUrl = doc.pdf.cloudUrl || doc.pdf.url;
+        const publicUrl = quotationCloudUrl(doc);
         res.status(200).json({
             success: true,
             data: {
                 url: publicUrl,
-                localUrl: doc.pdf.url,
+                cloudUrl: publicUrl,
                 quotation: toPublic(doc),
             },
             message: "PDF ready",
@@ -710,24 +759,11 @@ const downloadPdf = async (req, res, next) => {
         if (!doc) return res.status(404).json({ success: false, message: "Quotation not found" });
 
         doc = await ensurePdf(doc, { force: false });
-        let full = resolveLocalPdfPath(doc);
-
-        // Rebuild local if only remote URL exists or file missing
-        if (!full) {
-            doc.pdf = {};
-            await doc.save();
-            doc = await ensurePdf(doc, { force: true });
-            full = resolveLocalPdfPath(doc);
-        }
-
-        if (!full) {
-            return res.status(500).json({ success: false, message: "Could not prepare PDF file" });
-        }
-
-        const filename = doc.pdf.originalName || `${doc.uniqueId || "quotation"}.pdf`;
+        const buffer = await getQuotationPdfBuffer(doc);
+        const filename = doc.pdf?.originalName || `${doc.uniqueId || "quotation"}.pdf`;
         res.setHeader("Content-Type", "application/pdf");
         res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
-        return res.sendFile(path.resolve(full));
+        return res.send(buffer);
     } catch (error) {
         next(error);
     }
@@ -765,21 +801,39 @@ const acceptQuotation = async (req, res, next) => {
         lead.customerApprovedAt = new Date();
         lead.customerApprovedBy = req.user?._id || null;
         lead.acceptedQuotation = doc._id;
-        await lead.save();
+
+        const prevStatus = lead.status;
+        if (prevStatus !== "QUOTATION_ACCEPTED" && prevStatus !== "UNASSIGNED") {
+            await changeLeadStatus(lead, "QUOTATION_ACCEPTED", {
+                userId: req.user?._id,
+                actor: req.user,
+                viaAccept: true,
+                reason: "Quotation accepted",
+                meta: { quotationId: doc._id },
+            });
+        } else {
+            await lead.save();
+        }
 
         await logLeadActivity({
             leadId: lead._id,
             type: "QUOTATION",
             title: "Quotation accepted (customer approved)",
-            message: `${doc.uniqueId} — lead status unchanged`,
+            message: `${doc.uniqueId} — status: ${prevStatus} → ${lead.status}`,
+            previousStatus: prevStatus,
+            newStatus: lead.status,
             meta: { quotationId: doc._id },
             userId: req.user?._id,
         });
 
         res.status(200).json({
             success: true,
-            data: { quotation: toPublic(doc), customerApproved: true },
-            message: "Quotation accepted — proceed to booking details",
+            data: {
+                quotation: toPublic(doc),
+                customerApproved: true,
+                leadStatus: lead.status,
+            },
+            message: "Quotation accepted",
         });
     } catch (error) {
         next(error);
@@ -850,15 +904,7 @@ const sendQuotation = async (req, res, next) => {
         }
 
         doc = await ensurePdf(doc);
-        const localPdfUrl = doc.pdf?.url || "";
-        const cloudPdfUrl = doc.pdf?.cloudUrl || "";
-        const absPdf = cloudPdfUrl.startsWith("http")
-            ? cloudPdfUrl
-            : localPdfUrl.startsWith("http")
-              ? localPdfUrl
-              : localPdfUrl
-                ? `${req.protocol}://${req.get("host")}${localPdfUrl.startsWith("/") ? "" : "/"}${localPdfUrl}`
-                : "";
+        const absPdf = quotationCloudUrl(doc);
 
         const company = await getCompany();
         const defaults = buildQuotationMessages({
@@ -868,6 +914,11 @@ const sendQuotation = async (req, res, next) => {
             customerName: doc.customerName,
             quotationNo: doc.uniqueId || doc.code,
             travelDate: doc.travelDate,
+            travelEndDate: resolveTravelEndDate(
+                doc.travelDate,
+                doc.travelEndDate,
+                doc.totalDays
+            ),
             pickupAddress: doc.pickupAddress,
             dropAddress: doc.dropAddress,
             vehicleType: doc.vehicleType,
@@ -917,40 +968,16 @@ const sendQuotation = async (req, res, next) => {
                             });
                         }
 
-                        // Always attach from local disk / buffer — never fetch remote Cloudinary
-                        // URLs (those can return HTTP 401 and break the whole send).
-                        let attachments = [];
-                        const localFull = localPdfUrl.startsWith("http")
-                            ? null
-                            : path.join(
-                                  __dirname,
-                                  "..",
-                                  String(localPdfUrl || "").replace(/^\//, "")
-                              );
-                        if (localFull && fs.existsSync(localFull)) {
-                            attachments = [
-                                {
-                                    filename: `${doc.uniqueId || "quotation"}.pdf`,
-                                    path: localFull,
-                                },
-                            ];
-                        } else {
-                            // Rebuild local PDF if missing
-                            doc = await ensurePdf(doc, { force: true });
-                            const rebuilt = path.join(
-                                __dirname,
-                                "..",
-                                String(doc.pdf?.url || "").replace(/^\//, "")
-                            );
-                            if (fs.existsSync(rebuilt)) {
-                                attachments = [
-                                    {
-                                        filename: `${doc.uniqueId || "quotation"}.pdf`,
-                                        path: rebuilt,
-                                    },
-                                ];
-                            }
-                        }
+                        // Attach PDF buffer (Cloudinary-backed meta; never depend on public /uploads)
+                        doc = await ensurePdf(doc, { force: false });
+                        const pdfBuffer = await getQuotationPdfBuffer(doc);
+                        const attachments = [
+                            {
+                                filename: `${doc.uniqueId || "quotation"}.pdf`,
+                                content: pdfBuffer,
+                                contentType: "application/pdf",
+                            },
+                        ];
 
                         const info = await sendMailWithAttachment({
                             to,
@@ -1076,6 +1103,26 @@ const sendQuotation = async (req, res, next) => {
             meta: { quotationId: doc._id, results },
             userId: req.user?._id,
         });
+
+        if (anySuccess) {
+            const sentChannels = results
+                .filter((r) => r.status === "SENT")
+                .map((r) => r.channel)
+                .join(", ");
+            await notifyAdmins("LEADS", {
+                title: "Quotation sent",
+                message: `${lead.uniqueId || lead.code || ""} — ${lead.name || "Customer"}${
+                    sentChannels ? ` · ${sentChannels}` : ""
+                }${doc.uniqueId ? ` · ${doc.uniqueId}` : ""}`,
+                link: `/leads/${lead.code}`,
+                meta: {
+                    leadCode: lead.code,
+                    quotationId: String(doc._id),
+                    quotationUniqueId: doc.uniqueId || "",
+                },
+                createdBy: req.user?._id,
+            });
+        }
 
         res.status(200).json({
             success: true,

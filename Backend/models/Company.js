@@ -56,16 +56,6 @@ const companySchema = new mongoose.Schema(
         logo: { type: mediaSchema, default: () => ({}) },
         qrCode: { type: mediaSchema, default: () => ({}) },
         /**
-         * Default % of trip amount that goes to vendor (0–100).
-         * Per-vendor override lives on Vendor.sharePercent when set.
-         */
-        defaultVendorSharePercent: {
-            type: Number,
-            default: 80,
-            min: 0,
-            max: 100,
-        },
-        /**
          * Lead travel scheduling rules (Company Profile).
          * When blockPastTravelTime is true, travel date+time must be
          * at least leadTimeBufferMinutes ahead of now (company timezone).

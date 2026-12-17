@@ -1,7 +1,8 @@
 import { apiRequest } from './client'
+import { downloadListExport } from './exportDownload'
 
 export const CUSTOMER_TYPES = [
-  { value: 'UNVERIFIED', label: 'Unverified' },
+  { value: 'UNVERIFIED', label: 'Normal' },
   { value: 'VERIFIED', label: 'Verified' },
   { value: 'B2B', label: 'B2B' },
 ]
@@ -28,7 +29,10 @@ export function buildCustomerFormData(payload = {}) {
     phone,
     email,
     altPhone,
+    locality,
     city,
+    state,
+    pincode,
     address,
     customerType,
     status,
@@ -41,7 +45,10 @@ export function buildCustomerFormData(payload = {}) {
   if (phone != null) fd.append('phone', phone)
   if (email != null) fd.append('email', email)
   if (altPhone != null) fd.append('altPhone', altPhone)
+  if (locality != null) fd.append('locality', locality)
   if (city != null) fd.append('city', city)
+  if (state != null) fd.append('state', state)
+  if (pincode != null) fd.append('pincode', pincode)
   if (address != null) fd.append('address', address)
   if (customerType != null) fd.append('customerType', customerType)
   if (status != null) fd.append('status', status)
@@ -84,3 +91,9 @@ export const deleteCustomer = (code) =>
 
 export const convertLeadToCustomer = (leadCode, body = {}) =>
   apiRequest(`/admin/leads/${leadCode}/convert`, { method: 'POST', body })
+
+export const exportCustomersExcel = (params = {}) =>
+  downloadListExport('/admin/customers/export.xlsx', params, 'customers.xlsx')
+
+export const exportCustomersPdf = (params = {}) =>
+  downloadListExport('/admin/customers/export.pdf', params, 'customers.pdf')

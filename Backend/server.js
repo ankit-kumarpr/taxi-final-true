@@ -1,3 +1,16 @@
+require("dotenv").config();
+
+const requiredSecrets = ["JWT_ACCESS_SECRET", "JWT_REFRESH_SECRET"];
+const missing = requiredSecrets.filter((k) => !String(process.env[k] || "").trim());
+if (missing.length) {
+    console.error(`❌ Missing required env: ${missing.join(", ")}`);
+    process.exit(1);
+}
+if (String(process.env.JWT_ACCESS_SECRET) === String(process.env.JWT_REFRESH_SECRET)) {
+    console.error("❌ JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must be different");
+    process.exit(1);
+}
+
 const app = require("./app");
 
 const PORT = process.env.PORT || 5000;

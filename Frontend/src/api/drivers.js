@@ -1,5 +1,6 @@
 import { apiRequest } from './client'
 import { buildVendorFormData } from './vendors'
+import { downloadListExport } from './exportDownload'
 
 function toQuery(params = {}) {
   const q = new URLSearchParams()
@@ -89,3 +90,9 @@ export const convertDriverToVendor = (code, body) => {
   const payload = body instanceof FormData ? body : buildVendorFormData(body)
   return apiRequest(`/admin/drivers/${code}/convert`, { method: 'POST', body: payload })
 }
+
+export const exportDriversExcel = (params = {}) =>
+  downloadListExport('/admin/drivers/export.xlsx', params, 'drivers.xlsx')
+
+export const exportDriversPdf = (params = {}) =>
+  downloadListExport('/admin/drivers/export.pdf', params, 'drivers.pdf')

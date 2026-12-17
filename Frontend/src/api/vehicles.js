@@ -1,4 +1,5 @@
 import { apiRequest } from './client'
+import { downloadListExport } from './exportDownload'
 
 function toQuery(params = {}) {
   const q = new URLSearchParams()
@@ -77,3 +78,9 @@ export const changeVehicleStatus = (code, status) =>
 
 export const deleteVehicle = (code) =>
   apiRequest(`/admin/vehicles/${code}`, { method: 'DELETE' })
+
+export const exportVehiclesExcel = (params = {}) =>
+  downloadListExport('/admin/vehicles/export.xlsx', params, 'vehicles.xlsx')
+
+export const exportVehiclesPdf = (params = {}) =>
+  downloadListExport('/admin/vehicles/export.pdf', params, 'vehicles.pdf')

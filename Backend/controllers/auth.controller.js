@@ -2,6 +2,8 @@ const crypto = require("crypto");
 const User = require("../models/User");
 const { generateAccessToken, generateRefreshToken, verifyRefreshToken } = require("../utils/tokenUtils");
 const { resolvePermissionsForUser } = require("../utils/resolvePermissions");
+const { validatePasswordStrength } = require("../utils/passwordPolicy");
+const { hashToken, matchesStoredRefreshToken } = require("../utils/tokenHash");
 
 const timingSafeCompare = (a, b) => {
     try {
@@ -11,11 +13,41 @@ const timingSafeCompare = (a, b) => {
     }
 };
 
-const cookieOptions = {
+const isProd = process.env.NODE_ENV === "production";
+
+const refreshCookieOptions = {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    secure: isProd,
+    sameSite: isProd ? "none" : "lax",
     maxAge: 7 * 24 * 60 * 60 * 1000,
+};
+
+const accessCookieOptions = {
+    httpOnly: true,
+    secure: isProd,
+    sameSite: isProd ? "none" : "lax",
+    maxAge: 15 * 60 * 1000,
+};
+
+const clearAuthCookies = (res) => {
+    res.clearCookie("refreshToken", {
+        httpOnly: true,
+        secure: isProd,
+        sameSite: isProd ? "none" : "lax",
+    });
+    res.clearCookie("accessToken", {
+        httpOnly: true,
+        secure: isProd,
+        sameSite: isProd ? "none" : "lax",
+    });
+};
+
+const MAX_LOGIN_ATTEMPTS = 5;
+const LOGIN_LOCK_MS = 15 * 60 * 1000;
+
+const setAuthCookies = (res, accessToken, refreshToken) => {
+    res.cookie("accessToken", accessToken, accessCookieOptions);
+    res.cookie("refreshToken", refreshToken, refreshCookieOptions);
 };
 
 const buildAdminPayload = async (userDoc) => {
@@ -64,6 +96,11 @@ const registerAdmin = async (req, res, next) => {
             return res.status(403).json({ success: false, message: "Invalid admin creation secret" });
         }
 
+        const strength = validatePasswordStrength(password);
+        if (!strength.ok) {
+            return res.status(400).json({ success: false, message: strength.message });
+        }
+
         const existingUser = await User.findOne({ $or: [{ email }, { phone }] });
         if (existingUser) {
             return res.status(409).json({ success: false, message: "User with email or phone already exists" });
@@ -94,9 +131,18 @@ const login = async (req, res, next) => {
         const { email, password } = req.body;
         const normalizedEmail = String(email || "").trim().toLowerCase();
 
-        const admin = await User.findOne({ email: normalizedEmail });
+        const admin = await User.findOne({ email: normalizedEmail }).select("+password +refreshToken");
         if (!admin) {
             return res.status(401).json({ success: false, message: "Invalid email or password" });
+        }
+
+        if (admin.loginLockUntil && admin.loginLockUntil.getTime() > Date.now()) {
+            const mins = Math.ceil((admin.loginLockUntil.getTime() - Date.now()) / 60000);
+            return res.status(423).json({
+                success: false,
+                message: `Account locked after too many failed logins. Try again in ~${mins} min.`,
+                code: "ACCOUNT_LOCKED",
+            });
         }
 
         if (admin.status === "BLOCKED") {
@@ -108,19 +154,28 @@ const login = async (req, res, next) => {
 
         const isMatch = await admin.matchPassword(password);
         if (!isMatch) {
+            admin.loginFailedAttempts = (Number(admin.loginFailedAttempts) || 0) + 1;
+            if (admin.loginFailedAttempts >= MAX_LOGIN_ATTEMPTS) {
+                admin.loginLockUntil = new Date(Date.now() + LOGIN_LOCK_MS);
+                admin.loginFailedAttempts = 0;
+            }
+            await admin.save();
             return res.status(401).json({ success: false, message: "Invalid email or password" });
         }
 
-        const accessToken = generateAccessToken(admin._id, "ADMIN");
-        const refresh = generateRefreshToken(admin._id, "ADMIN");
-        admin.refreshToken = refresh;
+        const tv = Number(admin.tokenVersion) || 0;
+        const accessToken = generateAccessToken(admin._id, "ADMIN", tv);
+        const refresh = generateRefreshToken(admin._id, "ADMIN", tv);
+        admin.refreshToken = hashToken(refresh);
+        admin.loginFailedAttempts = 0;
+        admin.loginLockUntil = null;
         await admin.save();
 
-        res.cookie("refreshToken", refresh, cookieOptions);
+        setAuthCookies(res, accessToken, refresh);
         return res.status(200).json({
             success: true,
             message: "Login successful",
-            data: { accessToken, user: await buildAdminPayload(admin) },
+            data: { user: await buildAdminPayload(admin) },
         });
     } catch (error) {
         next(error);
@@ -150,11 +205,12 @@ const refreshToken = async (req, res, next) => {
 
         const account = await User.findById(decoded.id).select("+refreshToken");
 
-        if (!account || account.refreshToken !== token) {
+        if (!account || !matchesStoredRefreshToken(token, account.refreshToken)) {
             if (account) {
                 account.refreshToken = null;
                 await account.save();
             }
+            clearAuthCookies(res);
             return res.status(401).json({
                 success: false,
                 message: "Invalid refresh token — please login again",
@@ -162,28 +218,41 @@ const refreshToken = async (req, res, next) => {
             });
         }
 
+        const refreshTv = Number(decoded.tv || 0);
+        const userTv = Number(account.tokenVersion || 0);
+        if (refreshTv !== userTv) {
+            account.refreshToken = null;
+            await account.save();
+            clearAuthCookies(res);
+            return res.status(401).json({
+                success: false,
+                message: "Session revoked — please login again",
+                code: "SESSION_REVOKED",
+            });
+        }
+
         if (account.status === "BLOCKED" || account.status === "INACTIVE") {
             account.refreshToken = null;
             await account.save();
-            res.clearCookie("refreshToken", cookieOptions);
+            clearAuthCookies(res);
             return res.status(403).json({
                 success: false,
                 message: "Account is not allowed to refresh token",
             });
         }
 
-        const newAccessToken = generateAccessToken(account._id, "ADMIN");
-        const newRefreshToken = generateRefreshToken(account._id, "ADMIN");
+        const newAccessToken = generateAccessToken(account._id, "ADMIN", userTv);
+        const newRefreshToken = generateRefreshToken(account._id, "ADMIN", userTv);
 
-        account.refreshToken = newRefreshToken;
+        account.refreshToken = hashToken(newRefreshToken);
         await account.save();
 
-        res.cookie("refreshToken", newRefreshToken, cookieOptions);
+        setAuthCookies(res, newAccessToken, newRefreshToken);
 
         res.status(200).json({
             success: true,
             message: "Token refreshed",
-            data: { accessToken: newAccessToken },
+            data: { ok: true },
         });
     } catch (error) {
         next(error);
@@ -192,13 +261,12 @@ const refreshToken = async (req, res, next) => {
 
 const logout = async (req, res, next) => {
     try {
-        await User.findByIdAndUpdate(req.user._id, { refreshToken: null });
-
-        res.clearCookie("refreshToken", {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === "production",
-            sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+        await User.findByIdAndUpdate(req.user._id, {
+            refreshToken: null,
+            $inc: { tokenVersion: 1 },
         });
+
+        clearAuthCookies(res);
 
         res.status(200).json({ success: true, message: "Logged out successfully" });
     } catch (error) {
@@ -225,8 +293,9 @@ const getMe = async (req, res, next) => {
 const applyPasswordChange = async (doc, currentPassword, newPassword) => {
     if (!newPassword) return null;
     const next = String(newPassword).trim();
-    if (next.length < 6) {
-        return { status: 400, message: "New password must be at least 6 characters" };
+    const strength = validatePasswordStrength(next);
+    if (!strength.ok) {
+        return { status: 400, message: strength.message };
     }
     if (!currentPassword) {
         return { status: 400, message: "Current password is required to set a new password" };
@@ -236,6 +305,9 @@ const applyPasswordChange = async (doc, currentPassword, newPassword) => {
         return { status: 400, message: "Current password is incorrect" };
     }
     doc.password = next;
+    // Kill all sessions — force re-login with new password
+    doc.refreshToken = null;
+    doc.tokenVersion = (Number(doc.tokenVersion) || 0) + 1;
     return null;
 };
 
@@ -245,7 +317,7 @@ const updateMyProfile = async (req, res, next) => {
         const currentPassword = body.currentPassword;
         const newPassword = body.newPassword;
 
-        const user = await User.findById(req.user._id).select("+password");
+        const user = await User.findById(req.user._id).select("+password +refreshToken");
         if (!user) {
             return res.status(404).json({ success: false, message: "User not found" });
         }
@@ -303,10 +375,16 @@ const updateMyProfile = async (req, res, next) => {
         }
 
         await user.save();
+        if (newPassword) {
+            clearAuthCookies(res);
+        }
         return res.status(200).json({
             success: true,
-            message: "Profile updated",
+            message: newPassword
+                ? "Profile updated — please login again with your new password"
+                : "Profile updated",
             data: await buildAdminPayload(user),
+            ...(newPassword ? { reauthRequired: true } : {}),
         });
     } catch (error) {
         next(error);

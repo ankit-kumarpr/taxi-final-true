@@ -70,7 +70,7 @@ export default function MyProfile() {
               ].map(([label, value]) => (
                 <div
                   key={label}
-                  className="rounded-lg bg-[#FAFAFC] border border-border px-3 py-2.5"
+                  className="rounded-lg bg-surface-muted border border-border px-3 py-2.5"
                 >
                   <p className="text-[11px] text-text-secondary mb-0.5">{label}</p>
                   <p className="font-medium break-words">{value || '—'}</p>

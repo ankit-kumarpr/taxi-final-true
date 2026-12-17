@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Eye, Pencil, Plus, ShieldCheck, Store, Trash2 } from 'lucide-react'
+import { Download, Eye, FileText, Pencil, Plus, ShieldCheck, Store, Trash2 } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import SearchInput from '../../components/ui/SearchInput'
 import FilterDropdown from '../../components/ui/FilterDropdown'
@@ -19,6 +19,8 @@ import {
   deleteDriver,
   changeDriverStatus,
   changeDriverVerification,
+  exportDriversExcel,
+  exportDriversPdf,
 } from '../../api/drivers'
 import { listVendors } from '../../api/vendors'
 
@@ -72,8 +74,50 @@ export default function DriversList() {
   const [pagination, setPagination] = useState({ total: 0, pages: 1, limit: 10 })
   const [loading, setLoading] = useState(true)
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [exportBusy, setExportBusy] = useState('')
 
   const canConvert = can('drivers.convert') || can('vendors.create')
+
+  const buildFilterParams = useCallback(() => {
+    const params = {}
+    if (search) params.search = search
+    if (filters.status && filters.status !== 'All') params.status = filters.status
+    if (filters.availability && filters.availability !== 'All') {
+      params.availability = filters.availability
+    }
+    if (filters.verificationStatus && filters.verificationStatus !== 'All') {
+      params.verificationStatus = filters.verificationStatus
+    }
+    if (filters.vendor && filters.vendor !== 'All') params.vendor = filters.vendor
+    if (filters.becameVendor && filters.becameVendor !== 'All') {
+      params.becameVendor = filters.becameVendor
+    }
+    return params
+  }, [
+    search,
+    filters.status,
+    filters.availability,
+    filters.verificationStatus,
+    filters.vendor,
+    filters.becameVendor,
+  ])
+
+  const handleExport = async (kind) => {
+    if (!can('drivers.view')) {
+      addToast('No export permission', 'error')
+      return
+    }
+    setExportBusy(kind)
+    try {
+      if (kind === 'excel') await exportDriversExcel(buildFilterParams())
+      else await exportDriversPdf(buildFilterParams())
+      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success')
+    } catch (err) {
+      addToast(err.message || 'Export failed', 'error')
+    } finally {
+      setExportBusy('')
+    }
+  }
 
   useEffect(() => {
     listVendors({ limit: 100, page: 1 })
@@ -145,11 +189,33 @@ export default function DriversList() {
         title="Drivers"
         subtitle="Register drivers, upload KYC docs, convert to vendor when needed."
         actions={
-          can('drivers.create') ? (
-            <Link to="/drivers/new" className="btn btn-primary">
-              <Plus size={15} /> Add Driver
-            </Link>
-          ) : null
+          <div className="flex gap-2 flex-wrap">
+            {can('drivers.view') ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={Boolean(exportBusy)}
+                  onClick={() => handleExport('excel')}
+                >
+                  <Download size={14} /> {exportBusy === 'excel' ? '…' : 'Excel'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={Boolean(exportBusy)}
+                  onClick={() => handleExport('pdf')}
+                >
+                  <FileText size={14} /> {exportBusy === 'pdf' ? '…' : 'PDF'}
+                </button>
+              </>
+            ) : null}
+            {can('drivers.create') ? (
+              <Link to="/drivers/new" className="btn btn-primary">
+                <Plus size={15} /> Add Driver
+              </Link>
+            ) : null}
+          </div>
         }
       />
 
@@ -221,7 +287,7 @@ export default function DriversList() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1000px]">
               <thead>
-                <tr className="border-b border-border bg-[#FAFAFC]">
+                <tr className="border-b border-border bg-surface-muted">
                   {[
                     'Sr. No.',
                     'Driver',
@@ -249,7 +315,7 @@ export default function DriversList() {
                   const code = row.code
                   const becameVendor = Boolean(row.convertedVendor?.code || row.becameVendor)
                   return (
-                    <tr key={code} className="border-b border-border last:border-0 hover:bg-[#FAFAFC]">
+                    <tr key={code} className="border-b border-border last:border-0 hover:bg-surface-muted">
                       <td className="px-4 py-3 text-[12px] font-medium text-text-secondary w-16">
                         {(page - 1) * limit + index + 1}
                       </td>

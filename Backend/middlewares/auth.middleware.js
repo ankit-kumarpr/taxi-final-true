@@ -13,6 +13,9 @@ const authenticate = async (req, res, next) => {
         if (req.headers.authorization && req.headers.authorization.startsWith("Bearer ")) {
             token = req.headers.authorization.split(" ")[1];
         }
+        if (!token && req.cookies?.accessToken) {
+            token = req.cookies.accessToken;
+        }
 
         if (!token) {
             return res.status(401).json({
@@ -55,6 +58,16 @@ const authenticate = async (req, res, next) => {
                 success: false,
                 message: "User belonging to this token no longer exists",
                 code: "USER_NOT_FOUND",
+            });
+        }
+
+        const tokenTv = Number(decoded.tv || 0);
+        const userTv = Number(user.tokenVersion || 0);
+        if (tokenTv !== userTv) {
+            return res.status(401).json({
+                success: false,
+                message: "Session revoked — please login again",
+                code: "SESSION_REVOKED",
             });
         }
 

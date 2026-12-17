@@ -1,21 +1,131 @@
 const mongoose = require("mongoose");
+const XLSX = require("xlsx");
+const PDFDocument = require("pdfkit");
 const PaymentRecord = require("../models/PaymentRecord");
-const { PAID_TO, PAYMENT_METHODS } = require("../models/PaymentRecord");
-const Booking = require("../models/Booking");
+const { PAYMENT_METHODS } = require("../models/PaymentRecord");
 const Lead = require("../models/Lead");
-const Invoice = require("../models/Invoice");
+const Booking = require("../models/Booking");
 const { logLeadActivity } = require("../utils/leadWorkflow");
-const {
-    getPaymentSummaryData,
-    syncBookingPayments,
-} = require("./bookingWorkflow.controller");
-const { voidByPayment } = require("../services/ledger.service");
+const { uploadFile, isCloudinaryConfigured } = require("../config/cloudinary");
+const { removeLocalFile } = require("../config/upload");
+
+const ONLINE_METHODS = ["RAZORPAY", "UPI", "CARD", "BANK_TRANSFER"];
+const PAYOUT_METHODS = ["UPI", "BANK_TRANSFER", "CASH", "CARD", "RAZORPAY", "OTHER"];
+
+const owedToDriver = (booking) => {
+    if (booking?.driverFare != null && Number(booking.driverFare) >= 0) {
+        return round2(booking.driverFare);
+    }
+    return round2(booking?.driverShare || 0);
+};
+
+const computePayoutStatus = (owed, paid) => {
+    const o = round2(owed);
+    const p = round2(paid);
+    if (p <= 0.001) return "UNPAID";
+    if (p + 0.001 >= o && o > 0) return "PAID";
+    if (o <= 0 && p > 0) return "PAID";
+    return "PARTIAL";
+};
+
+const syncDriverPayoutTotals = (booking) => {
+    const owed = owedToDriver(booking);
+    const history = Array.isArray(booking.driverPayoutHistory)
+        ? booking.driverPayoutHistory
+        : [];
+    const paid = round2(
+        history.reduce((sum, h) => sum + (Number(h.amount) || 0), 0)
+    );
+    booking.driverPayoutPaid = paid;
+    booking.driverPayoutStatus = computePayoutStatus(owed, paid);
+    const last = history.length ? history[history.length - 1] : null;
+    if (last) {
+        booking.driverPayoutLastMethod = last.method || "";
+        booking.driverPayoutLastReference = last.reference || "";
+        booking.driverPayoutLastNotes = last.notes || "";
+        booking.driverPayoutLastAt = last.paymentDate || last.createdAt || null;
+    } else {
+        booking.driverPayoutLastMethod = "";
+        booking.driverPayoutLastReference = "";
+        booking.driverPayoutLastNotes = "";
+        booking.driverPayoutLastAt = null;
+    }
+    return { owed, paid };
+};
+
+const uploadPayoutProofFromReq = async (req) => {
+    const file = req.file || req.files?.proof?.[0];
+    if (!file) return null;
+    if (!isCloudinaryConfigured()) {
+        removeLocalFile(file);
+        const err = new Error("Cloudinary is not configured for payout proof");
+        err.status = 500;
+        throw err;
+    }
+    try {
+        const uploaded = await uploadFile(file.path, {
+            folder: "taxi/driver-payout-proofs",
+            mimeType: file.mimetype,
+        });
+        return {
+            url: uploaded.url,
+            publicId: uploaded.publicId,
+            resourceType: uploaded.resourceType,
+            originalName: file.originalname,
+            mimeType: file.mimetype,
+            size: file.size,
+            uploadedAt: new Date(),
+        };
+    } finally {
+        removeLocalFile(file);
+    }
+};
+
+const mapPayoutSnapshot = (booking) => {
+    const owed = owedToDriver(booking);
+    const paid = round2(booking?.driverPayoutPaid || 0);
+    const status =
+        booking?.driverPayoutStatus || computePayoutStatus(owed, paid);
+    return {
+        owed,
+        paid,
+        pending: Math.max(0, round2(owed - paid)),
+        status,
+        locked: Boolean(booking?.driverPayoutLocked),
+        lockedAt: booking?.driverPayoutLockedAt
+            ? new Date(booking.driverPayoutLockedAt).toISOString()
+            : null,
+        lastMethod: booking?.driverPayoutLastMethod || "",
+        lastReference: booking?.driverPayoutLastReference || "",
+        lastNotes: booking?.driverPayoutLastNotes || "",
+        lastAt: booking?.driverPayoutLastAt
+            ? new Date(booking.driverPayoutLastAt).toISOString()
+            : null,
+        history: Array.isArray(booking?.driverPayoutHistory)
+            ? booking.driverPayoutHistory.map((h) => ({
+                  id: String(h._id || ""),
+                  amount: round2(h.amount),
+                  method: h.method || "",
+                  reference: h.reference || "",
+                  notes: h.notes || "",
+                  paymentDate: h.paymentDate
+                      ? new Date(h.paymentDate).toISOString().slice(0, 10)
+                      : "",
+                  proofUrl: h.proof?.url || "",
+                  proofName: h.proof?.originalName || "",
+                  createdAt: h.createdAt
+                      ? new Date(h.createdAt).toISOString()
+                      : null,
+              }))
+            : [],
+    };
+};
 
 const escapeRegex = (str) => String(str || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const parsePagination = (page, limit) => {
     const pageNum = Math.max(parseInt(page, 10) || 1, 1);
-    const limitNum = Math.min(Math.max(parseInt(limit, 10) || 10, 1), 100);
+    const limitNum = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100);
     const skip = (pageNum - 1) * limitNum;
     return { pageNum, limitNum, skip };
 };
@@ -30,245 +140,362 @@ const parseDateRange = (from, to, field = "paymentDate") => {
     return { [field]: range };
 };
 
-const toPublicPayment = (doc) => {
-    if (!doc) return null;
-    const o = doc.toObject ? doc.toObject() : { ...doc };
-    o.id = String(o._id);
-    delete o.__v;
-    if (o.paymentDate) o.paymentDate = new Date(o.paymentDate).toISOString().slice(0, 10);
-    if (o.lead && typeof o.lead === "object") {
-        o.lead = {
-            id: String(o.lead._id || ""),
-            code: o.lead.code || "",
-            uniqueId: o.lead.uniqueId || "",
-            name: o.lead.name || "",
-            phone: o.lead.phone || "",
-            status: o.lead.status || "",
-        };
+const buildPaymentFilter = async (query = {}) => {
+    const {
+        search,
+        paymentMethod,
+        paidTo,
+        collectionType,
+        customerType,
+        channel = "online",
+        dateFrom,
+        dateTo,
+        driver,
+    } = query;
+
+    const filter = { isVoid: false };
+
+    const ch = String(channel || "online").toLowerCase();
+    if (ch === "online") {
+        filter.paymentMethod = { $in: ONLINE_METHODS };
+    } else if (ch === "cash") {
+        filter.paymentMethod = "CASH";
     }
-    if (o.booking && typeof o.booking === "object") {
-        const bDriver = o.booking.driver;
-        o.booking = {
-            id: String(o.booking._id || ""),
-            code: o.booking.code || "",
-            uniqueId: o.booking.uniqueId || "",
-            totalAmount: o.booking.totalAmount || 0,
-            paymentStatus: o.booking.paymentStatus || "",
-            paymentMode: o.booking.paymentMode || "",
-            driver:
-                bDriver && typeof bDriver === "object"
-                    ? {
-                          id: String(bDriver._id || ""),
-                          name: bDriver.name || "",
-                          phone: bDriver.phone || "",
-                      }
-                    : null,
-        };
+
+    if (paymentMethod) {
+        const m = String(paymentMethod).toUpperCase();
+        if (!PAYMENT_METHODS.includes(m)) {
+            const err = new Error("Invalid paymentMethod");
+            err.status = 400;
+            throw err;
+        }
+        filter.paymentMethod = m;
     }
-    // Prefer payment snapshot; fall back to booking assigned driver
-    if (o.driver && typeof o.driver === "object") {
-        o.driver = {
-            id: String(o.driver._id || ""),
-            name: o.driver.name || o.driverName || "",
-            phone: o.driver.phone || o.driverPhone || "",
-            code: o.driver.code || "",
-        };
-        if (!o.driverName) o.driverName = o.driver.name || "";
-        if (!o.driverPhone) o.driverPhone = o.driver.phone || "";
-    } else if (!o.driverName && o.booking?.driver) {
-        o.driverName = o.booking.driver.name || "";
-        o.driverPhone = o.booking.driver.phone || "";
-        o.driver = o.booking.driver;
-    } else if (o.driver) {
-        o.driver = { id: String(o.driver), name: o.driverName || "", phone: o.driverPhone || "" };
-    } else {
-        o.driver = o.driverName
-            ? { id: "", name: o.driverName, phone: o.driverPhone || "" }
-            : null;
+
+    if (paidTo) {
+        const pt = String(paidTo).toUpperCase();
+        if (!["COMPANY", "DRIVER"].includes(pt)) {
+            const err = new Error("Invalid paidTo");
+            err.status = 400;
+            throw err;
+        }
+        filter.paidTo = pt;
     }
-    if (o.vendor && typeof o.vendor === "object") {
-        o.vendor = {
-            id: String(o.vendor._id || ""),
-            name: o.vendor.name || o.vendorName || "",
-            code: o.vendor.code || "",
-        };
-        if (!o.vendorName) o.vendorName = o.vendor.name || "";
-    } else if (o.vendorName) {
-        o.vendor = { id: o.vendor ? String(o.vendor) : "", name: o.vendorName, code: "" };
-    } else {
-        o.vendor = null;
+
+    if (driver) {
+        if (mongoose.Types.ObjectId.isValid(driver)) {
+            filter.driver = driver;
+        } else {
+            filter.driverName = { $regex: escapeRegex(driver), $options: "i" };
+        }
     }
-    if (o.recordedBy && typeof o.recordedBy === "object") {
-        o.recordedBy = {
-            id: String(o.recordedBy._id || ""),
-            name: o.recordedBy.name || "",
-            email: o.recordedBy.email || "",
-        };
+
+    const dateFilter = parseDateRange(dateFrom, dateTo, "paymentDate");
+    if (dateFilter) Object.assign(filter, dateFilter);
+
+    if (search) {
+        const q = String(search).trim();
+        const rx = { $regex: escapeRegex(q), $options: "i" };
+        const digits = q.replace(/\D/g, "").slice(0, 15);
+        const leadOr = [{ uniqueId: rx }, { code: rx }, { name: rx }];
+        if (digits) leadOr.push({ phone: { $regex: escapeRegex(digits) } });
+        const [leads, bookings] = await Promise.all([
+            Lead.find({ $or: leadOr }).select("_id").limit(300).lean(),
+            Booking.find({
+                $or: [{ uniqueId: rx }, { code: rx }, { customerName: rx }],
+            })
+                .select("_id")
+                .limit(300)
+                .lean(),
+        ]);
+        filter.$or = [
+            { transactionReference: rx },
+            { notes: rx },
+            { driverName: rx },
+            { driverPhone: rx },
+            { lead: { $in: leads.map((l) => l._id) } },
+            { booking: { $in: bookings.map((b) => b._id) } },
+        ];
     }
-    if (o.voidedBy && typeof o.voidedBy === "object") {
-        o.voidedBy = {
-            id: String(o.voidedBy._id || ""),
-            name: o.voidedBy.name || "",
-        };
-    }
-    return o;
+
+    return { filter, collectionType, customerType };
 };
 
-const toPublicOutstanding = (booking) => {
-    const o = booking.toObject ? booking.toObject() : { ...booking };
-    const pending = Math.max(0, round2((o.totalAmount || 0) - (o.totalReceived || 0)));
-    const companyPending = Math.max(0, round2((o.companyShare || 0) - (o.companyReceived || 0)));
-    const driverPending = Math.max(0, round2((o.driverShare || 0) - (o.driverReceived || 0)));
+const mapPaymentDetailRow = (doc) => {
+    const o = doc.toObject ? doc.toObject() : { ...doc };
+    const lead = o.lead && typeof o.lead === "object" ? o.lead : null;
+    const booking = o.booking && typeof o.booking === "object" ? o.booking : null;
+    const quotation =
+        booking?.quotation && typeof booking.quotation === "object"
+            ? booking.quotation
+            : null;
+    const customer =
+        lead?.convertedCustomer && typeof lead.convertedCustomer === "object"
+            ? lead.convertedCustomer
+            : null;
+    const driver =
+        (booking?.driver && typeof booking.driver === "object" && booking.driver) ||
+        (o.driver && typeof o.driver === "object" && o.driver) ||
+        null;
+
+    const totalAmount = round2(booking?.totalAmount || quotation?.grandTotal || 0);
+    const totalReceived = round2(booking?.totalReceived || 0);
+    const totalPending = Math.max(0, round2(totalAmount - totalReceived));
+    const companyShare = round2(booking?.companyShare || 0);
+    const driverShare = round2(booking?.driverShare || 0);
+    const gstAmount = round2(quotation?.gstAmount || 0);
+    const gstPercent = Number(quotation?.gstPercent) || 0;
+    const withGst = round2(quotation?.grandTotal || totalAmount);
+    const withoutGst = round2(
+        quotation?.baseFare != null
+            ? Number(quotation.baseFare)
+            : Math.max(0, withGst - gstAmount)
+    );
+
+    const collectionType = String(
+        booking?.collectionType ||
+            booking?.companyCollectionType ||
+            "FULL"
+    ).toUpperCase();
+
     return {
         id: String(o._id),
-        code: o.code || "",
-        uniqueId: o.uniqueId || "",
-        customerName: o.customerName || "",
-        customerPhone: o.customerPhone || "",
-        travelDate: o.travelDate
-            ? new Date(o.travelDate).toISOString().slice(0, 10)
+        paymentDate: o.paymentDate
+            ? new Date(o.paymentDate).toISOString().slice(0, 10)
             : "",
-        pickupAddress: o.pickupAddress || "",
-        dropAddress: o.dropAddress || "",
-        paymentMode: o.paymentMode || "",
-        paymentStatus: o.paymentStatus || "",
-        tripStatus: o.tripStatus || "",
-        assignmentStatus: o.assignmentStatus || "",
-        totalAmount: round2(o.totalAmount),
-        totalReceived: round2(o.totalReceived),
-        totalPending: pending,
-        companyShare: round2(o.companyShare),
-        companyReceived: round2(o.companyReceived),
-        companyPending,
-        driverShare: round2(o.driverShare),
-        driverReceived: round2(o.driverReceived),
-        driverPending,
-        lead: o.lead
+        amount: round2(o.amount),
+        paymentMethod: o.paymentMethod || "",
+        transactionReference: o.transactionReference || "",
+        paidTo: o.paidTo || "",
+        notes: o.notes || "",
+        lead: lead
             ? {
-                  id: String(o.lead._id || ""),
-                  code: o.lead.code || "",
-                  uniqueId: o.lead.uniqueId || "",
-                  name: o.lead.name || "",
-                  status: o.lead.status || "",
+                  id: String(lead._id || ""),
+                  code: lead.code || "",
+                  uniqueId: lead.uniqueId || "",
+                  name: lead.name || booking?.customerName || "",
+                  phone: lead.phone || booking?.customerPhone || "",
+                  status: lead.status || "",
               }
             : null,
-        vendor: o.vendor
-            ? { id: String(o.vendor._id || ""), name: o.vendor.name || "", code: o.vendor.code || "" }
-            : null,
-        driver: o.driver
+        customerType: customer?.customerType || "UNVERIFIED",
+        customerName: lead?.name || booking?.customerName || "",
+        customerPhone: lead?.phone || booking?.customerPhone || "",
+        collectionType: collectionType === "HALF" ? "HALF" : "FULL",
+        advancePercent: Number(booking?.advancePercent) || 0,
+        requiredAdvance: round2(booking?.requiredAdvance || 0),
+        paymentMode: booking?.paymentMode || "",
+        paymentStatus: booking?.paymentStatus || "",
+        booking: booking
             ? {
-                  id: String(o.driver._id || ""),
-                  name: o.driver.name || "",
-                  phone: o.driver.phone || "",
-                  code: o.driver.code || "",
+                  id: String(booking._id || ""),
+                  code: booking.code || "",
+                  uniqueId: booking.uniqueId || "",
               }
             : null,
+        tripTotal: totalAmount,
+        customerPaid: totalReceived,
+        customerPending: totalPending,
+        companyShare,
+        driverShare,
+        companyReceived: round2(booking?.companyReceived || 0),
+        driverReceived: round2(booking?.driverReceived || 0),
+        driverPayable: Math.max(
+            0,
+            round2(driverShare - (Number(booking?.driverReceived) || 0))
+        ),
+        driverPayout: booking ? mapPayoutSnapshot(booking) : null,
+        driver: driver
+            ? {
+                  id: String(driver._id || ""),
+                  name: driver.name || o.driverName || "",
+                  phone: driver.phone || o.driverPhone || "",
+              }
+            : o.driverName
+              ? { id: "", name: o.driverName, phone: o.driverPhone || "" }
+              : null,
+        fareWithoutGst: withoutGst,
+        gstPercent,
+        gstAmount,
+        fareWithGst: withGst,
+        travelDate: booking?.travelDate
+            ? new Date(booking.travelDate).toISOString().slice(0, 10)
+            : "",
+        travelEndDate: booking?.travelEndDate
+            ? new Date(booking.travelEndDate).toISOString().slice(0, 10)
+            : "",
     };
 };
 
-/** GET /admin/payments */
-const listAllPayments = async (req, res, next) => {
+const applyPostFilters = (rows, { collectionType, customerType } = {}) => {
+    let out = rows;
+    if (collectionType) {
+        const ct = String(collectionType).toUpperCase();
+        out = out.filter((r) => r.collectionType === ct);
+    }
+    if (customerType) {
+        const t = String(customerType).toUpperCase();
+        out = out.filter((r) => String(r.customerType || "").toUpperCase() === t);
+    }
+    return out;
+};
+
+/**
+ * Global Company → Driver totals from bookings (not limited to payment-record rows).
+ */
+const computeDriverPayoutTotals = async () => {
+    const bookings = await Booking.find({
+        $or: [{ driverFare: { $gt: 0 } }, { driverShare: { $gt: 0 } }],
+    })
+        .select(
+            "driverFare driverShare driverPayoutPaid driverPayoutStatus driverPayoutLocked"
+        )
+        .lean();
+
+    let driverPayable = 0;
+    let driverPaid = 0;
+    let driverOwed = 0;
+    let pendingTripCount = 0;
+    let paidTripCount = 0;
+    let partialTripCount = 0;
+
+    for (const b of bookings) {
+        const owed = owedToDriver(b);
+        if (!(owed > 0)) continue;
+        const paid = round2(b.driverPayoutPaid || 0);
+        const pending = Math.max(0, round2(owed - paid));
+        const status = computePayoutStatus(owed, paid);
+        driverOwed = round2(driverOwed + owed);
+        driverPaid = round2(driverPaid + paid);
+        driverPayable = round2(driverPayable + pending);
+        if (status === "PAID") paidTripCount += 1;
+        else if (status === "PARTIAL") partialTripCount += 1;
+        else pendingTripCount += 1;
+    }
+
+    return {
+        driverPayable,
+        driverPaid,
+        driverOwed,
+        pendingTripCount,
+        paidTripCount,
+        partialTripCount,
+        tripCount: paidTripCount + partialTripCount + pendingTripCount,
+    };
+};
+
+/** Commission = trip fare (ex-GST) − driver fare. Not a fixed % split. */
+const tripCommission = (r) => {
+    const fareExGst = round2(
+        Number(r.fareWithoutGst) > 0
+            ? r.fareWithoutGst
+            : Math.max(
+                  0,
+                  (Number(r.tripTotal) || 0) - (Number(r.gstAmount) || 0)
+              )
+    );
+    const driverCut = round2(
+        r.driverPayout?.owed != null
+            ? r.driverPayout.owed
+            : Number(r.driverShare) || 0
+    );
+    if (driverCut > 0 || r.driverPayout?.owed != null) {
+        return round2(Math.max(0, fareExGst - driverCut));
+    }
+    // No driver fare yet — fall back to stored company share
+    return round2(Number(r.companyShare) || 0);
+};
+
+const buildSummary = (rows, payoutTotals = null) => {
+    const bookingSeen = new Set();
+    let totalReceived = 0;
+    let companyCommission = 0;
+    let gstTotal = 0;
+    let tripTotal = 0;
+    let customerPending = 0;
+
+    for (const r of rows) {
+        totalReceived = round2(totalReceived + (Number(r.amount) || 0));
+        const bid = r.booking?.id || "";
+        if (bid && !bookingSeen.has(bid)) {
+            bookingSeen.add(bid);
+            companyCommission = round2(companyCommission + tripCommission(r));
+            gstTotal = round2(gstTotal + (Number(r.gstAmount) || 0));
+            tripTotal = round2(tripTotal + (Number(r.tripTotal) || 0));
+            customerPending = round2(
+                customerPending + (Number(r.customerPending) || 0)
+            );
+        }
+    }
+
+    return {
+        paymentCount: rows.length,
+        bookingCount: bookingSeen.size,
+        totalReceived,
+        driverPayable: payoutTotals?.driverPayable ?? 0,
+        driverPaid: payoutTotals?.driverPaid ?? 0,
+        driverOwed: payoutTotals?.driverOwed ?? 0,
+        pendingTripCount: payoutTotals?.pendingTripCount ?? 0,
+        paidTripCount: payoutTotals?.paidTripCount ?? 0,
+        partialTripCount: payoutTotals?.partialTripCount ?? 0,
+        companyCommission,
+        gstTotal,
+        tripTotal,
+        customerPending,
+    };
+};
+
+const fetchDetailRows = async (query = {}) => {
+    const { filter, collectionType, customerType } = await buildPaymentFilter(query);
+
+    const docs = await PaymentRecord.find(filter)
+        .populate({
+            path: "lead",
+            select: "code uniqueId name phone status convertedCustomer",
+            populate: { path: "convertedCustomer", select: "customerType uniqueId code" },
+        })
+        .populate({
+            path: "booking",
+            select:
+                "code uniqueId totalAmount totalReceived companyShare driverShare companyReceived driverReceived paymentMode collectionType companyCollectionType advancePercent requiredAdvance paymentStatus travelDate travelEndDate customerName customerPhone quotation driver driverFare driverPayoutPaid driverPayoutStatus driverPayoutLocked driverPayoutLockedAt driverPayoutLastMethod driverPayoutLastReference driverPayoutLastNotes driverPayoutLastAt driverPayoutHistory",
+            populate: [
+                { path: "driver", select: "name phone code" },
+                {
+                    path: "quotation",
+                    select: "baseFare gstPercent gstAmount grandTotal",
+                },
+            ],
+        })
+        .populate("driver", "name phone code")
+        .sort({ createdAt: -1, paymentDate: -1 })
+        .limit(5000);
+
+    const mapped = docs.map(mapPaymentDetailRow);
+    return applyPostFilters(mapped, { collectionType, customerType });
+};
+
+/** GET /admin/accounts/payment-details */
+const listPaymentDetails = async (req, res, next) => {
     try {
-        const {
-            search,
-            paidTo,
-            paymentMethod,
-            voided,
-            driver,
-            dateFrom,
-            dateTo,
-            sort = "paymentDate",
-            order = "desc",
-            page = 1,
-            limit = 10,
-        } = req.query;
+        const { page = 1, limit = 20 } = req.query;
         const { pageNum, limitNum, skip } = parsePagination(page, limit);
-        const filter = {};
-
-        if (paidTo) {
-            const pt = String(paidTo).toUpperCase();
-            if (!PAID_TO.includes(pt)) {
-                return res.status(400).json({ success: false, message: "Invalid paidTo" });
-            }
-            filter.paidTo = pt;
-        }
-        if (driver) {
-            if (mongoose.Types.ObjectId.isValid(driver)) {
-                filter.driver = driver;
-            } else {
-                filter.driverName = { $regex: escapeRegex(driver), $options: "i" };
-            }
-        }
-        if (paymentMethod) {
-            const m = String(paymentMethod).toUpperCase();
-            if (!PAYMENT_METHODS.includes(m)) {
-                return res.status(400).json({ success: false, message: "Invalid paymentMethod" });
-            }
-            filter.paymentMethod = m;
-        }
-        if (voided === "true" || voided === "1") filter.isVoid = true;
-        else if (voided === "false" || voided === "0") filter.isVoid = false;
-
-        const dateFilter = parseDateRange(dateFrom, dateTo, "paymentDate");
-        if (dateFilter) Object.assign(filter, dateFilter);
-
-        if (search) {
-            const q = String(search).trim();
-            const rx = { $regex: escapeRegex(q), $options: "i" };
-            const digits = q.replace(/\D/g, "").slice(0, 15);
-            const leadOr = [{ uniqueId: rx }, { code: rx }, { name: rx }];
-            if (digits) leadOr.push({ phone: { $regex: escapeRegex(digits) } });
-            const [leads, bookings] = await Promise.all([
-                Lead.find({ $or: leadOr }).select("_id").limit(200).lean(),
-                Booking.find({
-                    $or: [{ uniqueId: rx }, { code: rx }, { customerName: rx }],
-                })
-                    .select("_id")
-                    .limit(200)
-                    .lean(),
-            ]);
-            filter.$or = [
-                { transactionReference: rx },
-                { notes: rx },
-                { driverName: rx },
-                { driverPhone: rx },
-                { vendorName: rx },
-                { lead: { $in: leads.map((l) => l._id) } },
-                { booking: { $in: bookings.map((b) => b._id) } },
-            ];
-        }
-
-        const sortField = ["paymentDate", "amount", "createdAt", "paidTo"].includes(String(sort))
-            ? String(sort)
-            : "paymentDate";
-        const sortDir = String(order).toLowerCase() === "asc" ? 1 : -1;
-
-        const [total, rows] = await Promise.all([
-            PaymentRecord.countDocuments(filter),
-            PaymentRecord.find(filter)
-                .populate("lead", "code uniqueId name phone status")
-                .populate({
-                    path: "booking",
-                    select: "code uniqueId totalAmount paymentStatus paymentMode driver",
-                    populate: { path: "driver", select: "name phone code" },
-                })
-                .populate("driver", "name phone code")
-                .populate("vendor", "name code")
-                .populate("recordedBy", "name email")
-                .populate("voidedBy", "name")
-                .sort({ [sortField]: sortDir })
-                .skip(skip)
-                .limit(limitNum),
+        const [allRows, payoutTotals] = await Promise.all([
+            fetchDetailRows(req.query),
+            computeDriverPayoutTotals(),
         ]);
+        const summary = buildSummary(allRows, payoutTotals);
+        const total = allRows.length;
+        const rows = allRows.slice(skip, skip + limitNum);
 
         res.status(200).json({
             success: true,
-            data: rows.map(toPublicPayment),
+            data: rows,
+            summary,
             pagination: {
                 total,
                 page: pageNum,
                 limit: limitNum,
-                pages: Math.max(1, Math.ceil(total / limitNum)),
+                pages: Math.max(1, Math.ceil(total / limitNum) || 1),
             },
         });
     } catch (error) {
@@ -276,161 +503,343 @@ const listAllPayments = async (req, res, next) => {
     }
 };
 
-/** POST /admin/payments/:id/void */
-const voidPayment = async (req, res, next) => {
+const exportSheetRows = (rows) =>
+    rows.map((r) => ({
+        "Payment date": r.paymentDate,
+        Amount: r.amount,
+        Method: r.paymentMethod,
+        "Txn ID": r.transactionReference,
+        "Paid to": r.paidTo,
+        "Lead ID": r.lead?.uniqueId || "",
+        Customer: r.customerName,
+        Phone: r.customerPhone,
+        "Customer type": r.customerType,
+        "Collection": r.collectionType,
+        "Advance %": r.advancePercent,
+        "Required advance": r.requiredAdvance,
+        "Trip total": r.tripTotal,
+        "Customer paid": r.customerPaid,
+        "Customer pending": r.customerPending,
+        "Company commission": r.companyShare,
+        "Driver share": r.driverShare,
+        "Driver payable left": r.driverPayable,
+        Driver: r.driver?.name || "",
+        "Driver phone": r.driver?.phone || "",
+        "Fare without GST": r.fareWithoutGst,
+        "GST %": r.gstPercent,
+        "GST amount": r.gstAmount,
+        "Fare with GST": r.fareWithGst,
+        "Booking ID": r.booking?.uniqueId || "",
+        "Travel date": r.travelDate,
+        "Travel end": r.travelEndDate,
+        "Payment mode": r.paymentMode,
+        "Payment status": r.paymentStatus,
+    }));
+
+/** GET /admin/accounts/payment-details/export.xlsx */
+const exportPaymentDetailsExcel = async (req, res, next) => {
     try {
-        const id = req.params.id;
-        if (!mongoose.Types.ObjectId.isValid(id)) {
-            return res.status(400).json({ success: false, message: "Invalid payment id" });
-        }
-        const reason = String(req.body?.reason || req.body?.voidReason || "").trim();
-        if (reason.length < 3) {
-            return res.status(400).json({
-                success: false,
-                message: "Void reason is required (min 3 chars)",
-            });
-        }
-
-        const record = await PaymentRecord.findById(id);
-        if (!record) {
-            return res.status(404).json({ success: false, message: "Payment not found" });
-        }
-        if (record.isVoid) {
-            return res.status(400).json({ success: false, message: "Payment already voided" });
-        }
-
-        record.isVoid = true;
-        record.voidReason = reason;
-        record.voidedAt = new Date();
-        record.voidedBy = req.user?._id || null;
-        await record.save();
-
-        await voidByPayment(record._id, {
-            reason,
-            userId: req.user?._id || null,
-        });
-
-        const lead = await Lead.findById(record.lead);
-        if (lead) {
-            const summary = await getPaymentSummaryData(lead);
-            await syncBookingPayments(lead, summary);
-            await logLeadActivity({
-                leadId: lead._id,
-                type: "PAYMENT",
-                title: "Payment voided",
-                message: `Voided ₹${round2(record.amount)} (${record.paymentMethod}) — ${reason}`,
-                reason,
-                meta: {
-                    paymentId: record._id,
-                    amount: record.amount,
-                    paidTo: record.paidTo,
-                },
-                userId: req.user?._id,
-            });
-        }
-
-        const populated = await PaymentRecord.findById(record._id)
-            .populate("lead", "code uniqueId name phone status")
-            .populate({
-                path: "booking",
-                select: "code uniqueId totalAmount paymentStatus paymentMode driver",
-                populate: { path: "driver", select: "name phone code" },
-            })
-            .populate("driver", "name phone code")
-            .populate("vendor", "name code")
-            .populate("recordedBy", "name email")
-            .populate("voidedBy", "name");
-
-        res.status(200).json({
-            success: true,
-            data: toPublicPayment(populated),
-            message: "Payment voided",
-        });
+        const [rows, payoutTotals] = await Promise.all([
+            fetchDetailRows(req.query),
+            computeDriverPayoutTotals(),
+        ]);
+        const sheetRows = exportSheetRows(rows);
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.json_to_sheet(
+            sheetRows.length
+                ? sheetRows
+                : [{ Message: "No payment details for selected filters" }]
+        );
+        XLSX.utils.book_append_sheet(wb, ws, "Payment details");
+        const summary = buildSummary(rows, payoutTotals);
+        const sumWs = XLSX.utils.json_to_sheet([
+            {
+                "Total received": summary.totalReceived,
+                "Driver pending": summary.driverPayable,
+                "Driver paid": summary.driverPaid,
+                "Company commission": summary.companyCommission,
+                GST: summary.gstTotal,
+                "Trip total": summary.tripTotal,
+                "Customer pending": summary.customerPending,
+                Payments: summary.paymentCount,
+                Bookings: summary.bookingCount,
+            },
+        ]);
+        XLSX.utils.book_append_sheet(wb, sumWs, "Summary");
+        const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+        const filename = `payment-details-${new Date().toISOString().slice(0, 10)}.xlsx`;
+        res.setHeader(
+            "Content-Type",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
+        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+        res.setHeader("Content-Length", buffer.length);
+        return res.send(buffer);
     } catch (error) {
         next(error);
     }
 };
 
-/** GET /admin/accounts/outstanding */
-const listOutstanding = async (req, res, next) => {
+/** GET /admin/accounts/payment-details/export.pdf */
+const exportPaymentDetailsPdf = async (req, res, next) => {
     try {
-        const {
-            search,
-            paymentMode,
-            paymentStatus,
-            sort = "pending",
-            order = "desc",
-            page = 1,
-            limit = 10,
-        } = req.query;
-        const { pageNum, limitNum, skip } = parsePagination(page, limit);
+        const [rows, payoutTotals] = await Promise.all([
+            fetchDetailRows(req.query),
+            computeDriverPayoutTotals(),
+        ]);
+        const summary = buildSummary(rows, payoutTotals);
 
-        const filter = {
-            $expr: { $gt: [{ $subtract: ["$totalAmount", "$totalReceived"] }, 0.001] },
-            status: { $ne: "CANCELLED" },
+        const doc = new PDFDocument({
+            size: "A4",
+            layout: "landscape",
+            margin: 28,
+        });
+        const chunks = [];
+        doc.on("data", (c) => chunks.push(c));
+
+        const done = new Promise((resolve, reject) => {
+            doc.on("end", () => resolve(Buffer.concat(chunks)));
+            doc.on("error", reject);
+        });
+
+        doc.fontSize(16).text("Accounts — Payment details", { continued: false });
+        doc.moveDown(0.3);
+        doc.fontSize(9).fillColor("#555").text(
+            `Generated ${new Date().toLocaleString("en-IN")} · ${rows.length} payments`
+        );
+        doc.moveDown(0.6);
+        doc.fillColor("#111").fontSize(10);
+        doc.text(
+            `Total received: ₹${summary.totalReceived.toLocaleString("en-IN")}   |   Driver pending: ₹${summary.driverPayable.toLocaleString("en-IN")}   |   Driver paid: ₹${(summary.driverPaid || 0).toLocaleString("en-IN")}   |   Commission: ₹${summary.companyCommission.toLocaleString("en-IN")}   |   GST: ₹${summary.gstTotal.toLocaleString("en-IN")}`
+        );
+        doc.moveDown(0.8);
+
+        const headers = [
+            "Date",
+            "Lead",
+            "Customer",
+            "Type",
+            "Amt",
+            "Mode",
+            "Full/Half",
+            "Trip",
+            "Paid",
+            "Pend",
+            "Comm",
+            "Driver$",
+            "Driver",
+            "w/o GST",
+            "GST",
+        ];
+        const colW = [58, 70, 85, 48, 48, 55, 48, 48, 48, 48, 48, 48, 70, 48, 42];
+        let x = doc.page.margins.left;
+        const startY = doc.y;
+        doc.fontSize(7).fillColor("#333");
+        headers.forEach((h, i) => {
+            doc.text(h, x, startY, { width: colW[i], continued: false });
+            x += colW[i];
+        });
+        doc.moveDown(0.4);
+        doc
+            .moveTo(doc.page.margins.left, doc.y)
+            .lineTo(doc.page.width - doc.page.margins.right, doc.y)
+            .strokeColor("#ccc")
+            .stroke();
+        doc.moveDown(0.3);
+
+        const drawRow = (r) => {
+            if (doc.y > doc.page.height - 40) {
+                doc.addPage();
+            }
+            const y = doc.y;
+            const cells = [
+                r.paymentDate,
+                r.lead?.uniqueId || "—",
+                r.customerName || "—",
+                r.customerType === "UNVERIFIED" ? "Normal" : r.customerType || "—",
+                String(r.amount),
+                r.paymentMethod,
+                r.collectionType,
+                String(r.tripTotal),
+                String(r.customerPaid),
+                String(r.customerPending),
+                String(r.companyShare),
+                String(r.driverShare),
+                r.driver?.name || "—",
+                String(r.fareWithoutGst),
+                String(r.gstAmount),
+            ];
+            let cx = doc.page.margins.left;
+            cells.forEach((c, i) => {
+                doc.text(String(c || "—").slice(0, 18), cx, y, {
+                    width: colW[i],
+                    height: 14,
+                    ellipsis: true,
+                });
+                cx += colW[i];
+            });
+            doc.y = y + 14;
         };
 
-        if (paymentMode) {
-            const mode = String(paymentMode).toUpperCase();
-            if (!["COMPANY", "DRIVER", "BOTH"].includes(mode)) {
-                return res.status(400).json({ success: false, message: "Invalid paymentMode" });
-            }
-            filter.paymentMode = mode;
-        }
-        if (paymentStatus) {
-            const st = String(paymentStatus).toUpperCase();
-            if (!["UNPAID", "PARTIALLY_PAID", "PAID"].includes(st)) {
-                return res.status(400).json({ success: false, message: "Invalid paymentStatus" });
-            }
-            filter.paymentStatus = st;
+        rows.slice(0, 400).forEach(drawRow);
+        if (rows.length > 400) {
+            doc.moveDown().fontSize(8).text(`… and ${rows.length - 400} more rows (use Excel for full export)`);
         }
 
-        if (search) {
-            const rx = { $regex: escapeRegex(search), $options: "i" };
-            const digits = String(search).replace(/\D/g, "").slice(0, 15);
-            filter.$and = [
-                {
-                    $or: [
-                        { uniqueId: rx },
-                        { code: rx },
-                        { customerName: rx },
-                        { customerPhone: digits ? { $regex: escapeRegex(digits) } : rx },
-                        { pickupAddress: rx },
-                        { dropAddress: rx },
-                    ],
+        doc.end();
+        const buffer = await done;
+        const filename = `payment-details-${new Date().toISOString().slice(0, 10)}.pdf`;
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+        res.setHeader("Content-Length", buffer.length);
+        return res.send(buffer);
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * GET /admin/accounts/trips/search
+ * Find payable trips by name / phone / lead id / travel date.
+ */
+const searchPayableTrips = async (req, res, next) => {
+    try {
+        const {
+            name = "",
+            phone = "",
+            leadId = "",
+            travelDate = "",
+            search = "",
+            page = 1,
+            limit = 20,
+        } = req.query;
+
+        const { pageNum, limitNum, skip } = parsePagination(page, limit);
+        const filter = {
+            booking: { $ne: null },
+            status: {
+                $in: [
+                    "UNASSIGNED",
+                    "ASSIGNED",
+                    "TRIP_STARTED",
+                    "COMPLETED",
+                    "QUOTATION_ACCEPTED",
+                ],
+            },
+        };
+
+        const and = [];
+        const q = String(search || "").trim();
+        if (q) {
+            const rx = { $regex: escapeRegex(q), $options: "i" };
+            const digits = q.replace(/\D/g, "").slice(0, 15);
+            const or = [{ name: rx }, { uniqueId: rx }, { code: rx }];
+            if (digits) or.push({ phone: { $regex: escapeRegex(digits) } });
+            and.push({ $or: or });
+        }
+        if (name) {
+            and.push({ name: { $regex: escapeRegex(name), $options: "i" } });
+        }
+        if (phone) {
+            const digits = String(phone).replace(/\D/g, "").slice(0, 15);
+            if (digits) and.push({ phone: { $regex: escapeRegex(digits) } });
+        }
+        if (leadId) {
+            const rx = { $regex: escapeRegex(leadId), $options: "i" };
+            and.push({ $or: [{ uniqueId: rx }, { code: rx }] });
+        }
+        if (travelDate) {
+            const day = String(travelDate).slice(0, 10);
+            and.push({
+                travelDate: {
+                    $gte: new Date(`${day}T00:00:00.000Z`),
+                    $lte: new Date(`${day}T23:59:59.999Z`),
                 },
-            ];
+            });
         }
-
-        let sortSpec = { createdAt: -1 };
-        if (sort === "pending") {
-            // Will sort in memory after compute — for large sets use aggregation
-            sortSpec = { totalAmount: String(order).toLowerCase() === "asc" ? 1 : -1 };
-        } else if (sort === "travelDate") {
-            sortSpec = { travelDate: String(order).toLowerCase() === "asc" ? 1 : -1 };
-        } else if (sort === "totalAmount") {
-            sortSpec = { totalAmount: String(order).toLowerCase() === "asc" ? 1 : -1 };
-        }
+        if (and.length) filter.$and = and;
 
         const [total, rows] = await Promise.all([
-            Booking.countDocuments(filter),
-            Booking.find(filter)
-                .populate("lead", "code uniqueId name status")
-                .populate("vendor", "code name")
-                .populate("driver", "code name phone")
-                .sort(sortSpec)
+            Lead.countDocuments(filter),
+            Lead.find(filter)
+                .populate({
+                    path: "booking",
+                    select:
+                        "uniqueId code totalAmount totalReceived companyShare driverShare companyReceived driverReceived paymentStatus paymentMode collectionType travelDate travelEndDate pickupAddress dropAddress customerName customerPhone driver quotation driverFare driverAdvancePaid driverPending driverPayoutPaid driverPayoutStatus driverPayoutLocked driverPayoutLockedAt driverPayoutLastMethod driverPayoutLastReference driverPayoutLastNotes driverPayoutLastAt driverPayoutHistory",
+                    populate: [
+                        { path: "driver", select: "name phone uniqueId code" },
+                        {
+                            path: "quotation",
+                            select: "baseFare gstPercent gstAmount grandTotal",
+                        },
+                    ],
+                })
+                .populate("convertedCustomer", "customerType uniqueId")
+                .sort({ createdAt: -1, travelDate: -1 })
                 .skip(skip)
-                .limit(limitNum),
+                .limit(limitNum)
+                .lean(),
         ]);
 
-        let data = rows.map(toPublicOutstanding);
-        if (sort === "pending") {
-            data.sort((a, b) =>
-                String(order).toLowerCase() === "asc"
-                    ? a.totalPending - b.totalPending
-                    : b.totalPending - a.totalPending
-            );
-        }
+        const data = rows.map((l) => {
+            const b = l.booking || {};
+            const totalAmount = round2(b.totalAmount || 0);
+            const totalReceived = round2(b.totalReceived || 0);
+            return {
+                leadCode: l.code,
+                leadUniqueId: l.uniqueId || "",
+                name: l.name || b.customerName || "",
+                phone: l.phone || b.customerPhone || "",
+                travelDate: l.travelDate
+                    ? new Date(l.travelDate).toISOString().slice(0, 10)
+                    : b.travelDate
+                      ? new Date(b.travelDate).toISOString().slice(0, 10)
+                      : "",
+                travelEndDate: l.travelEndDate
+                    ? new Date(l.travelEndDate).toISOString().slice(0, 10)
+                    : b.travelEndDate
+                      ? new Date(b.travelEndDate).toISOString().slice(0, 10)
+                      : "",
+                pickup: b.pickupAddress || l.pickupLocation || "",
+                drop: b.dropAddress || l.dropLocation || "",
+                status: l.status,
+                customerType: l.convertedCustomer?.customerType || "UNVERIFIED",
+                booking: b._id
+                    ? {
+                          id: String(b._id),
+                          uniqueId: b.uniqueId || "",
+                          totalAmount,
+                          totalReceived,
+                          balance: Math.max(0, round2(totalAmount - totalReceived)),
+                          paymentStatus: b.paymentStatus || "UNPAID",
+                          paymentMode: b.paymentMode || "",
+                          collectionType: b.collectionType || "FULL",
+                          companyShare: round2(b.companyShare || 0),
+                          driverShare: round2(b.driverShare || 0),
+                          driverFare: b.driverFare ?? null,
+                          driver: b.driver
+                              ? {
+                                    id: String(b.driver._id || ""),
+                                    name: b.driver.name || "",
+                                    phone: b.driver.phone || "",
+                                }
+                              : null,
+                          fareWithoutGst: round2(
+                              b.quotation?.baseFare != null
+                                  ? b.quotation.baseFare
+                                  : Math.max(
+                                        0,
+                                        (b.quotation?.grandTotal || totalAmount) -
+                                            (b.quotation?.gstAmount || 0)
+                                    )
+                          ),
+                          gstAmount: round2(b.quotation?.gstAmount || 0),
+                          fareWithGst: round2(b.quotation?.grandTotal || totalAmount),
+                          driverPayout: mapPayoutSnapshot(b),
+                      }
+                    : null,
+            };
+        });
 
         res.status(200).json({
             success: true,
@@ -439,7 +848,7 @@ const listOutstanding = async (req, res, next) => {
                 total,
                 page: pageNum,
                 limit: limitNum,
-                pages: Math.max(1, Math.ceil(total / limitNum)),
+                pages: Math.max(1, Math.ceil(total / limitNum) || 1),
             },
         });
     } catch (error) {
@@ -447,223 +856,719 @@ const listOutstanding = async (req, res, next) => {
     }
 };
 
-/** GET /admin/accounts/dashboard */
-const getAccountsDashboard = async (req, res, next) => {
+/**
+ * POST /admin/accounts/driver-payout
+ * Record amount paid to driver for a trip → auto-lock.
+ * Body (JSON or multipart): { leadCode, amount, method, reference, notes, paymentDate }
+ * Optional file field: proof
+ */
+const recordDriverPayout = async (req, res, next) => {
     try {
-        const { dateFrom, dateTo } = req.query;
-        const from = dateFrom
-            ? new Date(`${dateFrom}T00:00:00.000Z`)
-            : new Date(new Date().toISOString().slice(0, 10) + "T00:00:00.000Z");
-        const to = dateTo
-            ? new Date(`${dateTo}T23:59:59.999Z`)
-            : new Date(new Date().toISOString().slice(0, 10) + "T23:59:59.999Z");
+        const leadCode = String(req.body?.leadCode || "").trim();
+        const lead = await Lead.findOne({ code: leadCode });
+        if (!lead) {
+            return res.status(404).json({ success: false, message: "Lead not found" });
+        }
+        if (!lead.booking) {
+            return res.status(400).json({ success: false, message: "No booking on this lead" });
+        }
 
-        const payMatch = {
-            isVoid: false,
-            paymentDate: { $gte: from, $lte: to },
+        const booking = await Booking.findById(lead.booking).populate(
+            "driver",
+            "name phone"
+        );
+        if (!booking) {
+            return res.status(404).json({ success: false, message: "Booking not found" });
+        }
+        const owed = owedToDriver(booking);
+        const prevPaid = round2(booking.driverPayoutPaid || 0);
+        const currentStatus =
+            booking.driverPayoutStatus || computePayoutStatus(owed, prevPaid);
+
+        // Fully paid trip — no further payout entries (even after unlock)
+        if (currentStatus === "PAID" || (owed > 0 && prevPaid + 0.001 >= owed)) {
+            booking.driverPayoutStatus = "PAID";
+            if (!booking.driverPayoutLocked) {
+                booking.driverPayoutLocked = true;
+                booking.driverPayoutLockedAt = booking.driverPayoutLockedAt || new Date();
+                booking.driverPayoutLockedBy =
+                    booking.driverPayoutLockedBy || req.user?._id || null;
+                await booking.save();
+            }
+            return res.status(400).json({
+                success: false,
+                message:
+                    "Driver amount already fully paid for this trip — no further entries allowed",
+                code: "PAYOUT_ALREADY_PAID",
+            });
+        }
+
+        if (booking.driverPayoutLocked) {
+            return res.status(423).json({
+                success: false,
+                message: "Driver payout is locked. Only admin can unlock.",
+                code: "PAYOUT_LOCKED",
+            });
+        }
+
+        const amount = round2(req.body?.amount);
+        if (!(amount > 0)) {
+            return res.status(400).json({ success: false, message: "Valid amount required" });
+        }
+
+        const method = String(req.body?.method || "UPI").toUpperCase();
+        if (!PAYOUT_METHODS.includes(method)) {
+            return res.status(400).json({
+                success: false,
+                message: `method must be one of: ${PAYOUT_METHODS.join(", ")}`,
+            });
+        }
+
+        if (!(owed > 0)) {
+            return res.status(400).json({
+                success: false,
+                message: "Set driver fare (or company/driver split) before payout",
+            });
+        }
+
+        const nextPaid = round2(prevPaid + amount);
+        if (nextPaid > owed + 0.05) {
+            return res.status(400).json({
+                success: false,
+                message: `Amount exceeds pending. Owed ₹${owed}, already paid ₹${prevPaid}, pending ₹${round2(owed - prevPaid)}`,
+            });
+        }
+
+        const reference = String(req.body?.reference || "").trim();
+        const notes = String(req.body?.notes || "").trim();
+        const paymentDate = req.body?.paymentDate
+            ? new Date(req.body.paymentDate)
+            : new Date();
+
+        let proof = {};
+        try {
+            const uploadedProof = await uploadPayoutProofFromReq(req);
+            if (uploadedProof) proof = uploadedProof;
+        } catch (uploadErr) {
+            return res.status(uploadErr.status || 500).json({
+                success: false,
+                message: uploadErr.message || "Proof upload failed",
+            });
+        }
+
+        booking.driverPayoutHistory = booking.driverPayoutHistory || [];
+        booking.driverPayoutHistory.push({
+            amount,
+            method,
+            reference,
+            notes,
+            paymentDate,
+            proof,
+            recordedBy: req.user?._id || null,
+            createdAt: new Date(),
+        });
+        syncDriverPayoutTotals(booking);
+        // Auto-lock after any successful payout entry
+        booking.driverPayoutLocked = true;
+        booking.driverPayoutLockedAt = new Date();
+        booking.driverPayoutLockedBy = req.user?._id || null;
+        await booking.save();
+
+        await logLeadActivity({
+            leadId: lead._id,
+            type: "PAYMENT",
+            title: "Driver payout recorded",
+            message: `₹${amount} → driver · status ${booking.driverPayoutStatus} · locked`,
+            meta: {
+                bookingId: booking._id,
+                amount,
+                method,
+                driverPayoutPaid: booking.driverPayoutPaid,
+                driverPayoutStatus: booking.driverPayoutStatus,
+                owed,
+                proofUrl: proof.url || "",
+            },
+            userId: req.user?._id,
+        });
+
+        res.status(201).json({
+            success: true,
+            data: {
+                leadCode: lead.code,
+                bookingId: String(booking._id),
+                bookingUniqueId: booking.uniqueId || "",
+                driver: booking.driver
+                    ? {
+                          id: String(booking.driver._id || ""),
+                          name: booking.driver.name || "",
+                          phone: booking.driver.phone || "",
+                      }
+                    : null,
+                driverPayout: mapPayoutSnapshot(booking),
+            },
+            message: "Driver payout saved and locked",
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * PUT /admin/accounts/driver-payout/:bookingId/entries/:entryId
+ * Edit an existing payout history entry (requires unlock first). Re-locks after save.
+ */
+const updateDriverPayoutEntry = async (req, res, next) => {
+    try {
+        const { bookingId, entryId } = req.params;
+        if (!mongoose.Types.ObjectId.isValid(bookingId)) {
+            return res.status(400).json({ success: false, message: "Invalid booking id" });
+        }
+        if (!mongoose.Types.ObjectId.isValid(entryId)) {
+            return res.status(400).json({ success: false, message: "Invalid entry id" });
+        }
+
+        const booking = await Booking.findById(bookingId).populate("driver", "name phone");
+        if (!booking) {
+            return res.status(404).json({ success: false, message: "Booking not found" });
+        }
+        if (booking.driverPayoutLocked) {
+            return res.status(423).json({
+                success: false,
+                message: "Driver payout is locked. Admin must unlock before editing.",
+                code: "PAYOUT_LOCKED",
+            });
+        }
+
+        const entry = (booking.driverPayoutHistory || []).id(entryId);
+        if (!entry) {
+            return res.status(404).json({ success: false, message: "Payout entry not found" });
+        }
+
+        const amount = round2(
+            req.body?.amount != null && req.body?.amount !== ""
+                ? req.body.amount
+                : entry.amount
+        );
+        if (!(amount > 0)) {
+            return res.status(400).json({ success: false, message: "Valid amount required" });
+        }
+
+        const method = String(req.body?.method || entry.method || "UPI").toUpperCase();
+        if (!PAYOUT_METHODS.includes(method)) {
+            return res.status(400).json({
+                success: false,
+                message: `method must be one of: ${PAYOUT_METHODS.join(", ")}`,
+            });
+        }
+
+        const owed = owedToDriver(booking);
+        const othersPaid = round2(
+            (booking.driverPayoutHistory || [])
+                .filter((h) => String(h._id) !== String(entryId))
+                .reduce((sum, h) => sum + (Number(h.amount) || 0), 0)
+        );
+        if (othersPaid + amount > owed + 0.05) {
+            return res.status(400).json({
+                success: false,
+                message: `Amount exceeds owed. Owed ₹${owed}, other entries ₹${othersPaid}, max for this entry ₹${round2(Math.max(0, owed - othersPaid))}`,
+            });
+        }
+
+        const reference =
+            req.body?.reference != null
+                ? String(req.body.reference).trim()
+                : entry.reference || "";
+        const notes =
+            req.body?.notes != null ? String(req.body.notes).trim() : entry.notes || "";
+        const paymentDate = req.body?.paymentDate
+            ? new Date(req.body.paymentDate)
+            : entry.paymentDate || new Date();
+
+        try {
+            const uploadedProof = await uploadPayoutProofFromReq(req);
+            if (uploadedProof) entry.proof = uploadedProof;
+        } catch (uploadErr) {
+            return res.status(uploadErr.status || 500).json({
+                success: false,
+                message: uploadErr.message || "Proof upload failed",
+            });
+        }
+
+        entry.amount = amount;
+        entry.method = method;
+        entry.reference = reference;
+        entry.notes = notes;
+        entry.paymentDate = paymentDate;
+
+        syncDriverPayoutTotals(booking);
+        booking.driverPayoutLocked = true;
+        booking.driverPayoutLockedAt = new Date();
+        booking.driverPayoutLockedBy = req.user?._id || null;
+        await booking.save();
+
+        const leadId = booking.lead || null;
+        if (leadId) {
+            await logLeadActivity({
+                leadId,
+                type: "PAYMENT",
+                title: "Driver payout entry updated",
+                message: `Entry edited · ₹${amount} · status ${booking.driverPayoutStatus} · locked`,
+                meta: {
+                    bookingId: booking._id,
+                    entryId,
+                    amount,
+                    method,
+                    driverPayoutPaid: booking.driverPayoutPaid,
+                    driverPayoutStatus: booking.driverPayoutStatus,
+                },
+                userId: req.user?._id,
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            data: {
+                bookingId: String(booking._id),
+                bookingUniqueId: booking.uniqueId || "",
+                driver: booking.driver
+                    ? {
+                          id: String(booking.driver._id || ""),
+                          name: booking.driver.name || "",
+                          phone: booking.driver.phone || "",
+                      }
+                    : null,
+                driverPayout: mapPayoutSnapshot(booking),
+            },
+            message: "Payout entry updated and locked",
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+/**
+ * POST /admin/accounts/driver-payout/:bookingId/unlock
+ * Super admin only — unlock so an entry can be edited (including fully paid trips).
+ */
+const unlockDriverPayout = async (req, res, next) => {
+    try {
+        if (!req.user?.isSuperAdmin) {
+            return res.status(403).json({
+                success: false,
+                message: "Only admin can unlock driver payout",
+            });
+        }
+        const id = req.params.bookingId;
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ success: false, message: "Invalid booking id" });
+        }
+        const booking = await Booking.findById(id);
+        if (!booking) {
+            return res.status(404).json({ success: false, message: "Booking not found" });
+        }
+        if (!booking.driverPayoutLocked) {
+            return res.status(400).json({ success: false, message: "Payout is not locked" });
+        }
+        if (!(booking.driverPayoutHistory || []).length) {
+            return res.status(400).json({
+                success: false,
+                message: "No payout entries to edit",
+            });
+        }
+
+        booking.driverPayoutLocked = false;
+        booking.driverPayoutLockedAt = null;
+        booking.driverPayoutLockedBy = null;
+        await booking.save();
+
+        if (booking.lead) {
+            await logLeadActivity({
+                leadId: booking.lead,
+                type: "PAYMENT",
+                title: "Driver payout unlocked",
+                message: "Admin unlocked driver payout so an entry can be edited",
+                meta: { bookingId: booking._id },
+                userId: req.user?._id,
+            });
+        }
+
+        res.status(200).json({
+            success: true,
+            data: {
+                bookingId: String(booking._id),
+                driverPayout: mapPayoutSnapshot(booking),
+            },
+            message: "Unlocked — you can edit a payout entry",
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+const mapTripPayoutRow = (booking, lead, driver) => {
+    const owed = owedToDriver(booking);
+    const paidTotal = round2(booking.driverPayoutPaid || 0);
+    const pending = Math.max(0, round2(owed - paidTotal));
+    const payoutStatus = computePayoutStatus(owed, paidTotal);
+    return {
+        id: String(booking._id),
+        bookingId: String(booking._id),
+        bookingUniqueId: booking.uniqueId || "",
+        leadCode: lead?.code || "",
+        leadUniqueId: lead?.uniqueId || booking.uniqueId || "",
+        customerName: lead?.name || booking.customerName || "",
+        customerPhone: lead?.phone || booking.customerPhone || "",
+        driverName: driver?.name || "",
+        driverPhone: driver?.phone || "",
+        travelDate: booking.travelDate
+            ? new Date(booking.travelDate).toISOString().slice(0, 10)
+            : "",
+        travelEndDate: booking.travelEndDate
+            ? new Date(booking.travelEndDate).toISOString().slice(0, 10)
+            : "",
+        owed,
+        paidTotal,
+        pending,
+        payoutStatus,
+        locked: Boolean(booking.driverPayoutLocked),
+        entryCount: Array.isArray(booking.driverPayoutHistory)
+            ? booking.driverPayoutHistory.length
+            : 0,
+        lastPayoutAt: booking.driverPayoutLastAt
+            ? new Date(booking.driverPayoutLastAt).toISOString().slice(0, 10)
+            : "",
+        lastMethod: booking.driverPayoutLastMethod || "",
+    };
+};
+
+/**
+ * GET /admin/accounts/driver-payments
+ * view=entries (default): payout history rows
+ * view=trips: one row per trip with owed / paid / pending
+ */
+const listDriverPayouts = async (req, res, next) => {
+    try {
+        const view = String(req.query.view || "entries").trim().toLowerCase();
+        const { pageNum, limitNum, skip } = parsePagination(
+            req.query.page,
+            req.query.limit
+        );
+        const search = String(req.query.search || "").trim();
+        const status = String(req.query.status || "").trim().toUpperCase();
+        const method = String(req.query.method || "").trim().toUpperCase();
+        const lockedQ = String(req.query.locked || "").trim().toLowerCase();
+        const dateFrom = req.query.dateFrom
+            ? new Date(`${req.query.dateFrom}T00:00:00.000Z`)
+            : null;
+        const dateTo = req.query.dateTo
+            ? new Date(`${req.query.dateTo}T23:59:59.999Z`)
+            : null;
+
+        const payoutTotals = await computeDriverPayoutTotals();
+
+        if (view === "trips") {
+            const bookingFilter = {
+                $or: [{ driverFare: { $gt: 0 } }, { driverShare: { $gt: 0 } }],
+            };
+            if (lockedQ === "true" || lockedQ === "1") {
+                bookingFilter.driverPayoutLocked = true;
+            } else if (lockedQ === "false" || lockedQ === "0") {
+                bookingFilter.driverPayoutLocked = false;
+            }
+
+            let bookings = await Booking.find(bookingFilter)
+                .populate("lead", "code uniqueId name phone")
+                .populate("driver", "name phone")
+                .sort({ travelDate: -1, updatedAt: -1 })
+                .limit(5000)
+                .lean();
+
+            let rows = bookings
+                .map((b) => mapTripPayoutRow(b, b.lead, b.driver))
+                .filter((r) => r.owed > 0);
+
+            if (status === "PAID") {
+                rows = rows.filter((r) => r.payoutStatus === "PAID");
+            } else if (status === "PARTIAL") {
+                rows = rows.filter((r) => r.payoutStatus === "PARTIAL");
+            } else if (status === "UNPAID") {
+                rows = rows.filter((r) => r.payoutStatus === "UNPAID");
+            } else if (status === "PENDING") {
+                rows = rows.filter((r) => r.pending > 0);
+            }
+
+            if (search) {
+                const q = search.toLowerCase();
+                const digits = search.replace(/\D/g, "");
+                rows = rows.filter((r) => {
+                    const hay = `${r.leadUniqueId} ${r.leadCode} ${r.customerName} ${r.customerPhone} ${r.driverName} ${r.driverPhone} ${r.bookingUniqueId}`.toLowerCase();
+                    if (hay.includes(q)) return true;
+                    if (digits && String(r.customerPhone || "").includes(digits)) return true;
+                    if (digits && String(r.driverPhone || "").includes(digits)) return true;
+                    return false;
+                });
+            }
+
+            if (dateFrom || dateTo) {
+                rows = rows.filter((r) => {
+                    if (!r.travelDate) return false;
+                    const d = new Date(`${r.travelDate}T12:00:00.000Z`);
+                    if (dateFrom && d < dateFrom) return false;
+                    if (dateTo && d > dateTo) return false;
+                    return true;
+                });
+            }
+
+            const total = rows.length;
+            const pageRows = rows.slice(skip, skip + limitNum);
+
+            return res.status(200).json({
+                success: true,
+                view: "trips",
+                data: pageRows,
+                summary: {
+                    ...payoutTotals,
+                    entryCount: total,
+                    tripCount: total,
+                    amountSum: payoutTotals.driverPaid,
+                    pendingSum: payoutTotals.driverPayable,
+                    paidSum: payoutTotals.driverPaid,
+                },
+                pagination: {
+                    total,
+                    page: pageNum,
+                    limit: limitNum,
+                    pages: Math.max(1, Math.ceil(total / limitNum) || 1),
+                },
+            });
+        }
+
+        const bookingMatch = {
+            "driverPayoutHistory.0": { $exists: true },
         };
+        if (["UNPAID", "PARTIAL", "PAID"].includes(status)) {
+            bookingMatch.driverPayoutStatus = status;
+        }
+        if (lockedQ === "true" || lockedQ === "1") {
+            bookingMatch.driverPayoutLocked = true;
+        } else if (lockedQ === "false" || lockedQ === "0") {
+            bookingMatch.driverPayoutLocked = false;
+        }
 
-        const [payAgg, outstandingAgg, bookingStatusAgg, invoiceStatusAgg, methodAgg] =
-            await Promise.all([
-                PaymentRecord.aggregate([
-                    { $match: payMatch },
+        const pipeline = [
+            { $match: bookingMatch },
+            {
+                $lookup: {
+                    from: "leads",
+                    localField: "lead",
+                    foreignField: "_id",
+                    as: "leadDoc",
+                },
+            },
+            {
+                $lookup: {
+                    from: "drivers",
+                    localField: "driver",
+                    foreignField: "_id",
+                    as: "driverDoc",
+                },
+            },
+            {
+                $addFields: {
+                    leadDoc: { $arrayElemAt: ["$leadDoc", 0] },
+                    driverDoc: { $arrayElemAt: ["$driverDoc", 0] },
+                },
+            },
+            { $unwind: "$driverPayoutHistory" },
+        ];
+
+        const entryMatch = {};
+        if (method && PAYOUT_METHODS.includes(method)) {
+            entryMatch["driverPayoutHistory.method"] = method;
+        }
+        if (dateFrom || dateTo) {
+            entryMatch["driverPayoutHistory.paymentDate"] = {};
+            if (dateFrom) entryMatch["driverPayoutHistory.paymentDate"].$gte = dateFrom;
+            if (dateTo) entryMatch["driverPayoutHistory.paymentDate"].$lte = dateTo;
+        }
+        if (Object.keys(entryMatch).length) {
+            pipeline.push({ $match: entryMatch });
+        }
+
+        if (search) {
+            const rx = new RegExp(escapeRegex(search), "i");
+            const digits = String(search).replace(/\D/g, "");
+            const or = [
+                { uniqueId: rx },
+                { code: rx },
+                { customerName: rx },
+                { customerPhone: rx },
+                { "leadDoc.uniqueId": rx },
+                { "leadDoc.code": rx },
+                { "leadDoc.name": rx },
+                { "leadDoc.phone": rx },
+                { "driverDoc.name": rx },
+                { "driverDoc.phone": rx },
+                { "driverPayoutHistory.reference": rx },
+                { "driverPayoutHistory.notes": rx },
+            ];
+            if (digits) {
+                or.push({ customerPhone: { $regex: escapeRegex(digits) } });
+                or.push({ "leadDoc.phone": { $regex: escapeRegex(digits) } });
+                or.push({ "driverDoc.phone": { $regex: escapeRegex(digits) } });
+            }
+            pipeline.push({ $match: { $or: or } });
+        }
+
+        pipeline.push({
+            $sort: {
+                "driverPayoutHistory.paymentDate": -1,
+                "driverPayoutHistory.createdAt": -1,
+            },
+        });
+
+        pipeline.push({
+            $facet: {
+                rows: [
+                    { $skip: skip },
+                    { $limit: limitNum },
                     {
-                        $group: {
-                            _id: "$paidTo",
-                            total: { $sum: "$amount" },
-                            count: { $sum: 1 },
-                        },
-                    },
-                ]),
-                Booking.aggregate([
-                    {
-                        $match: {
-                            status: { $ne: "CANCELLED" },
-                            $expr: {
-                                $gt: [{ $subtract: ["$totalAmount", "$totalReceived"] }, 0.001],
+                        $project: {
+                            _id: 0,
+                            entryId: { $toString: "$driverPayoutHistory._id" },
+                            bookingId: { $toString: "$_id" },
+                            bookingUniqueId: { $ifNull: ["$uniqueId", ""] },
+                            leadCode: { $ifNull: ["$leadDoc.code", ""] },
+                            leadUniqueId: {
+                                $ifNull: ["$leadDoc.uniqueId", "$uniqueId"],
                             },
+                            customerName: {
+                                $ifNull: [
+                                    "$leadDoc.name",
+                                    { $ifNull: ["$customerName", ""] },
+                                ],
+                            },
+                            customerPhone: {
+                                $ifNull: [
+                                    "$leadDoc.phone",
+                                    { $ifNull: ["$customerPhone", ""] },
+                                ],
+                            },
+                            driverName: { $ifNull: ["$driverDoc.name", ""] },
+                            driverPhone: { $ifNull: ["$driverDoc.phone", ""] },
+                            travelDate: "$travelDate",
+                            travelEndDate: "$travelEndDate",
+                            amount: "$driverPayoutHistory.amount",
+                            method: "$driverPayoutHistory.method",
+                            reference: "$driverPayoutHistory.reference",
+                            notes: "$driverPayoutHistory.notes",
+                            paymentDate: "$driverPayoutHistory.paymentDate",
+                            proofUrl: {
+                                $ifNull: ["$driverPayoutHistory.proof.url", ""],
+                            },
+                            proofName: {
+                                $ifNull: [
+                                    "$driverPayoutHistory.proof.originalName",
+                                    "",
+                                ],
+                            },
+                            createdAt: "$driverPayoutHistory.createdAt",
+                            owed: {
+                                $cond: [
+                                    {
+                                        $and: [
+                                            { $ne: ["$driverFare", null] },
+                                            { $gte: ["$driverFare", 0] },
+                                        ],
+                                    },
+                                    "$driverFare",
+                                    { $ifNull: ["$driverShare", 0] },
+                                ],
+                            },
+                            paidTotal: { $ifNull: ["$driverPayoutPaid", 0] },
+                            payoutStatus: {
+                                $ifNull: ["$driverPayoutStatus", "UNPAID"],
+                            },
+                            locked: { $ifNull: ["$driverPayoutLocked", false] },
                         },
                     },
+                ],
+                total: [{ $count: "count" }],
+                totals: [
                     {
                         $group: {
                             _id: null,
-                            pendingAmount: {
-                                $sum: { $subtract: ["$totalAmount", "$totalReceived"] },
-                            },
-                            count: { $sum: 1 },
-                            companyPending: {
-                                $sum: {
-                                    $max: [
-                                        0,
-                                        { $subtract: ["$companyShare", "$companyReceived"] },
-                                    ],
-                                },
-                            },
-                            driverPending: {
-                                $sum: {
-                                    $max: [0, { $subtract: ["$driverShare", "$driverReceived"] }],
-                                },
-                            },
+                            amountSum: { $sum: "$driverPayoutHistory.amount" },
+                            bookingIds: { $addToSet: "$_id" },
                         },
                     },
-                ]),
-                Booking.aggregate([
-                    { $match: { status: { $ne: "CANCELLED" } } },
-                    { $group: { _id: "$paymentStatus", count: { $sum: 1 } } },
-                ]),
-                Invoice.aggregate([
-                    { $match: { isDeleted: false } },
-                    { $group: { _id: "$status", count: { $sum: 1 } } },
-                ]),
-                PaymentRecord.aggregate([
-                    { $match: payMatch },
-                    {
-                        $group: {
-                            _id: "$paymentMethod",
-                            total: { $sum: "$amount" },
-                            count: { $sum: 1 },
-                        },
-                    },
-                ]),
-            ]);
-
-        let companyCollected = 0;
-        let driverCollected = 0;
-        let paymentCount = 0;
-        for (const row of payAgg) {
-            paymentCount += row.count;
-            if (row._id === "COMPANY") companyCollected = round2(row.total);
-            if (row._id === "DRIVER") driverCollected = round2(row.total);
-        }
-
-        const outstanding = outstandingAgg[0] || {
-            pendingAmount: 0,
-            count: 0,
-            companyPending: 0,
-            driverPending: 0,
-        };
-
-        const paymentStatusCounts = { UNPAID: 0, PARTIALLY_PAID: 0, PAID: 0 };
-        for (const row of bookingStatusAgg) {
-            if (row._id && paymentStatusCounts[row._id] != null) {
-                paymentStatusCounts[row._id] = row.count;
-            }
-        }
-
-        const invoiceCounts = { DRAFT: 0, FINALIZED: 0, SENT: 0, VOID: 0 };
-        for (const row of invoiceStatusAgg) {
-            if (row._id && invoiceCounts[row._id] != null) invoiceCounts[row._id] = row.count;
-        }
-
-        res.status(200).json({
-            success: true,
-            data: {
-                range: {
-                    dateFrom: from.toISOString().slice(0, 10),
-                    dateTo: to.toISOString().slice(0, 10),
-                },
-                collected: {
-                    total: round2(companyCollected + driverCollected),
-                    company: companyCollected,
-                    driver: driverCollected,
-                    paymentCount,
-                },
-                outstanding: {
-                    count: outstanding.count || 0,
-                    pendingAmount: round2(outstanding.pendingAmount || 0),
-                    companyPending: round2(outstanding.companyPending || 0),
-                    driverPending: round2(outstanding.driverPending || 0),
-                },
-                bookingPaymentStatus: paymentStatusCounts,
-                invoiceStatus: invoiceCounts,
-                byMethod: methodAgg.map((m) => ({
-                    method: m._id,
-                    total: round2(m.total),
-                    count: m.count,
-                })),
+                ],
             },
         });
-    } catch (error) {
-        next(error);
-    }
-};
 
-/** GET /admin/accounts/split-summary */
-const getSplitSummary = async (req, res, next) => {
-    try {
-        const { search, vendor, driver, page = 1, limit = 10 } = req.query;
-        const { pageNum, limitNum, skip } = parsePagination(page, limit);
+        const agg = await Booking.aggregate(pipeline);
+        const facet = agg[0] || { rows: [], total: [], totals: [] };
+        const total = facet.total[0]?.count || 0;
+        const amountSum = round2(facet.totals[0]?.amountSum || 0);
+        const tripCount = facet.totals[0]?.bookingIds?.length || 0;
 
-        const filter = {
-            paymentMode: "BOTH",
-            status: { $ne: "CANCELLED" },
-        };
+        const data = (facet.rows || []).map((r) => {
+            const owed = round2(r.owed);
+            const paidTotal = round2(r.paidTotal);
+            return {
+                id: r.entryId || `${r.bookingId}-${r.paymentDate}`,
+                entryId: r.entryId || "",
+                bookingId: r.bookingId || "",
+                bookingUniqueId: r.bookingUniqueId || "",
+                leadCode: r.leadCode || "",
+                leadUniqueId: r.leadUniqueId || "",
+                customerName: r.customerName || "",
+                customerPhone: r.customerPhone || "",
+                driverName: r.driverName || "",
+                driverPhone: r.driverPhone || "",
+                travelDate: r.travelDate
+                    ? new Date(r.travelDate).toISOString().slice(0, 10)
+                    : "",
+                travelEndDate: r.travelEndDate
+                    ? new Date(r.travelEndDate).toISOString().slice(0, 10)
+                    : "",
+                amount: round2(r.amount),
+                method: r.method || "",
+                reference: r.reference || "",
+                notes: r.notes || "",
+                paymentDate: r.paymentDate
+                    ? new Date(r.paymentDate).toISOString().slice(0, 10)
+                    : "",
+                proofUrl: r.proofUrl || "",
+                proofName: r.proofName || "",
+                createdAt: r.createdAt
+                    ? new Date(r.createdAt).toISOString()
+                    : null,
+                owed,
+                paidTotal,
+                pending: Math.max(0, round2(owed - paidTotal)),
+                payoutStatus: computePayoutStatus(owed, paidTotal),
+                locked: Boolean(r.locked),
+            };
+        });
 
-        if (vendor && mongoose.Types.ObjectId.isValid(vendor)) {
-            filter.vendor = vendor;
-        }
-        if (driver && mongoose.Types.ObjectId.isValid(driver)) {
-            filter.driver = driver;
-        }
-        if (search) {
-            const rx = { $regex: escapeRegex(search), $options: "i" };
-            filter.$or = [
-                { uniqueId: rx },
-                { customerName: rx },
-                { customerPhone: rx },
-            ];
-        }
-
-        const [total, rows, totalsAgg] = await Promise.all([
-            Booking.countDocuments(filter),
-            Booking.find(filter)
-                .populate("lead", "code uniqueId name status")
-                .populate("vendor", "code name")
-                .populate("driver", "code name phone")
-                .sort({ createdAt: -1 })
-                .skip(skip)
-                .limit(limitNum),
-            Booking.aggregate([
-                { $match: filter },
-                {
-                    $group: {
-                        _id: null,
-                        companyShare: { $sum: "$companyShare" },
-                        companyReceived: { $sum: "$companyReceived" },
-                        driverShare: { $sum: "$driverShare" },
-                        driverReceived: { $sum: "$driverReceived" },
-                        totalAmount: { $sum: "$totalAmount" },
-                        totalReceived: { $sum: "$totalReceived" },
-                    },
-                },
-            ]),
-        ]);
-
-        const t = totalsAgg[0] || {};
         res.status(200).json({
             success: true,
-            data: {
-                rows: rows.map(toPublicOutstanding),
-                totals: {
-                    companyShare: round2(t.companyShare),
-                    companyReceived: round2(t.companyReceived),
-                    companyPending: round2(
-                        Math.max(0, (t.companyShare || 0) - (t.companyReceived || 0))
-                    ),
-                    driverShare: round2(t.driverShare),
-                    driverReceived: round2(t.driverReceived),
-                    driverPending: round2(
-                        Math.max(0, (t.driverShare || 0) - (t.driverReceived || 0))
-                    ),
-                    totalAmount: round2(t.totalAmount),
-                    totalReceived: round2(t.totalReceived),
-                },
+            view: "entries",
+            data,
+            summary: {
+                ...payoutTotals,
+                entryCount: total,
+                tripCount,
+                amountSum,
+                pendingSum: payoutTotals.driverPayable,
+                paidSum: payoutTotals.driverPaid,
             },
             pagination: {
                 total,
                 page: pageNum,
                 limit: limitNum,
-                pages: Math.max(1, Math.ceil(total / limitNum)),
+                pages: Math.max(1, Math.ceil(total / limitNum) || 1),
             },
         });
     } catch (error) {
@@ -671,150 +1576,307 @@ const getSplitSummary = async (req, res, next) => {
     }
 };
 
-/** GET /admin/accounts/reports */
-const getAccountsReports = async (req, res, next) => {
-    try {
-        const { dateFrom, dateTo } = req.query;
-        const from = dateFrom
-            ? new Date(`${dateFrom}T00:00:00.000Z`)
-            : new Date(new Date(new Date().setDate(1)).toISOString().slice(0, 10) + "T00:00:00.000Z");
-        const to = dateTo
-            ? new Date(`${dateTo}T23:59:59.999Z`)
-            : new Date();
+/**
+ * One row per booking/lead — full A–Z accounts snapshot.
+ */
+const mapCompleteReportRow = (booking, paymentAgg = null) => {
+    const lead = booking.lead && typeof booking.lead === "object" ? booking.lead : null;
+    const quotation =
+        booking.quotation && typeof booking.quotation === "object"
+            ? booking.quotation
+            : null;
+    const customer =
+        lead?.convertedCustomer && typeof lead.convertedCustomer === "object"
+            ? lead.convertedCustomer
+            : null;
+    const driver =
+        booking.driver && typeof booking.driver === "object" ? booking.driver : null;
+    const vendor =
+        booking.vendor && typeof booking.vendor === "object" ? booking.vendor : null;
+    const vehicle =
+        booking.vehicle && typeof booking.vehicle === "object" ? booking.vehicle : null;
 
-        const payMatch = {
-            isVoid: false,
-            paymentDate: { $gte: from, $lte: to },
-        };
+    const fareWithGst = round2(quotation?.grandTotal || booking.totalAmount || 0);
+    const gstAmount = round2(quotation?.gstAmount || 0);
+    const gstPercent = Number(quotation?.gstPercent) || 0;
+    const fareWithoutGst = round2(
+        quotation?.baseFare != null
+            ? Number(quotation.baseFare)
+            : Math.max(0, fareWithGst - gstAmount)
+    );
+    const driverFare = owedToDriver(booking);
+    const driverPayoutPaid = round2(booking.driverPayoutPaid || 0);
+    const driverPayoutPending = Math.max(0, round2(driverFare - driverPayoutPaid));
+    const driverPayoutStatus = computePayoutStatus(driverFare, driverPayoutPaid);
+    const commission = round2(Math.max(0, fareWithoutGst - driverFare));
+    const customerPaid = round2(booking.totalReceived || 0);
+    const customerPending = Math.max(0, round2(fareWithGst - customerPaid));
+    const collectionType = String(
+        booking.collectionType || booking.companyCollectionType || "FULL"
+    ).toUpperCase();
 
-        const [daily, byMethod, byPaidTo, aging] = await Promise.all([
-            PaymentRecord.aggregate([
-                { $match: payMatch },
-                {
-                    $group: {
-                        _id: {
-                            $dateToString: { format: "%Y-%m-%d", date: "$paymentDate" },
-                        },
-                        total: { $sum: "$amount" },
-                        count: { $sum: 1 },
-                        company: {
-                            $sum: {
-                                $cond: [{ $eq: ["$paidTo", "COMPANY"] }, "$amount", 0],
-                            },
-                        },
-                        driver: {
-                            $sum: {
-                                $cond: [{ $eq: ["$paidTo", "DRIVER"] }, "$amount", 0],
-                            },
-                        },
-                    },
+    const payCount = paymentAgg?.count || 0;
+    const paySum = round2(paymentAgg?.sum || 0);
+    const lastPayAt = paymentAgg?.lastDate
+        ? new Date(paymentAgg.lastDate).toISOString().slice(0, 10)
+        : "";
+    const lastPayMethod = paymentAgg?.lastMethod || "";
+
+    const payoutHistory = Array.isArray(booking.driverPayoutHistory)
+        ? booking.driverPayoutHistory
+        : [];
+
+    return {
+        id: String(booking._id),
+        bookingId: String(booking._id),
+        bookingUniqueId: booking.uniqueId || "",
+        bookingCode: booking.code || "",
+        bookingStatus: booking.status || "",
+        tripStatus: booking.tripStatus || "",
+        assignmentStatus: booking.assignmentStatus || "",
+
+        leadCode: lead?.code || "",
+        leadUniqueId: lead?.uniqueId || "",
+        leadStatus: lead?.status || "",
+        customerName: lead?.name || booking.customerName || "",
+        customerPhone: lead?.phone || booking.customerPhone || "",
+        customerEmail: lead?.email || booking.customerEmail || "",
+        customerType: customer?.customerType || "UNVERIFIED",
+
+        travelDate: booking.travelDate
+            ? new Date(booking.travelDate).toISOString().slice(0, 10)
+            : "",
+        travelEndDate: booking.travelEndDate
+            ? new Date(booking.travelEndDate).toISOString().slice(0, 10)
+            : "",
+        pickupTime: booking.pickupTime || "",
+        pickupAddress: booking.pickupAddress || "",
+        dropAddress: booking.dropAddress || "",
+        travelType: booking.travelType || "",
+        vehicleType: booking.vehicleType || "",
+        totalDays: Number(booking.totalDays) || 1,
+
+        driverName: driver?.name || "",
+        driverPhone: driver?.phone || "",
+        driverCode: driver?.code || driver?.uniqueId || "",
+        vendorName: vendor?.name || "",
+        vendorCode: vendor?.code || "",
+        vehicleNumber: vehicle?.vehicleNumber || "",
+        vehicleLabel: vehicle?.makerModel || booking.vehicleType || "",
+
+        quotationUniqueId: quotation?.uniqueId || quotation?.code || "",
+        fareWithoutGst,
+        gstPercent,
+        gstAmount,
+        fareWithGst,
+        tripTotal: round2(booking.totalAmount || fareWithGst),
+
+        paymentMode: booking.paymentMode || "",
+        collectionType: collectionType === "HALF" ? "HALF" : "FULL",
+        advancePercent: Number(booking.advancePercent) || 0,
+        requiredAdvance: round2(booking.requiredAdvance || 0),
+        paymentStatus: booking.paymentStatus || "",
+        customerPaid,
+        customerPending,
+        companyReceived: round2(booking.companyReceived || 0),
+        driverReceived: round2(booking.driverReceived || 0),
+
+        paymentEntryCount: payCount,
+        paymentEntrySum: paySum,
+        lastCustomerPaymentDate: lastPayAt,
+        lastCustomerPaymentMethod: lastPayMethod,
+
+        driverFare,
+        driverAdvancePaid:
+            booking.driverAdvancePaid != null
+                ? round2(booking.driverAdvancePaid)
+                : null,
+        driverPendingAssign:
+            booking.driverPending != null ? round2(booking.driverPending) : null,
+        driverPayoutPaid,
+        driverPayoutPending,
+        driverPayoutStatus,
+        driverPayoutLocked: Boolean(booking.driverPayoutLocked),
+        driverPayoutEntryCount: payoutHistory.length,
+        lastDriverPayoutDate: booking.driverPayoutLastAt
+            ? new Date(booking.driverPayoutLastAt).toISOString().slice(0, 10)
+            : "",
+        lastDriverPayoutMethod: booking.driverPayoutLastMethod || "",
+        lastDriverPayoutReference: booking.driverPayoutLastReference || "",
+
+        companyCommission: commission,
+        companyShareStored: round2(booking.companyShare || 0),
+        driverShareStored: round2(booking.driverShare || 0),
+
+        specialNotes: booking.specialNotes || "",
+        createdAt: booking.createdAt
+            ? new Date(booking.createdAt).toISOString().slice(0, 10)
+            : "",
+    };
+};
+
+const fetchCompleteReportRows = async (query = {}) => {
+    const search = String(query.search || "").trim();
+    const paymentStatus = String(query.paymentStatus || "").trim().toUpperCase();
+    const payoutStatus = String(query.payoutStatus || "").trim().toUpperCase();
+    const leadStatus = String(query.leadStatus || "").trim().toUpperCase();
+    const customerType = String(query.customerType || "").trim().toUpperCase();
+    const dateFrom = query.dateFrom
+        ? new Date(`${query.dateFrom}T00:00:00.000Z`)
+        : null;
+    const dateTo = query.dateTo
+        ? new Date(`${query.dateTo}T23:59:59.999Z`)
+        : null;
+
+    const filter = {};
+    if (paymentStatus) filter.paymentStatus = paymentStatus;
+    if (["UNPAID", "PARTIAL", "PAID"].includes(payoutStatus)) {
+        filter.driverPayoutStatus = payoutStatus;
+    }
+    if (dateFrom || dateTo) {
+        filter.travelDate = {};
+        if (dateFrom) filter.travelDate.$gte = dateFrom;
+        if (dateTo) filter.travelDate.$lte = dateTo;
+    }
+
+    let bookings = await Booking.find(filter)
+        .populate({
+            path: "lead",
+            select: "code uniqueId name phone email status convertedCustomer",
+            populate: {
+                path: "convertedCustomer",
+                select: "customerType uniqueId code",
+            },
+        })
+        .populate("quotation", "uniqueId code baseFare gstPercent gstAmount grandTotal")
+        .populate("driver", "name phone code uniqueId")
+        .populate("vendor", "name code")
+        .populate("vehicle", "vehicleNumber makerModel")
+        .sort({ travelDate: -1, createdAt: -1 })
+        .limit(5000)
+        .lean();
+
+    if (search) {
+        const q = search.toLowerCase();
+        const digits = search.replace(/\D/g, "");
+        bookings = bookings.filter((b) => {
+            const lead = b.lead || {};
+            const driver = b.driver || {};
+            const hay = `${lead.uniqueId || ""} ${lead.code || ""} ${lead.name || ""} ${lead.phone || ""} ${b.customerName || ""} ${b.customerPhone || ""} ${b.uniqueId || ""} ${driver.name || ""} ${driver.phone || ""}`.toLowerCase();
+            if (hay.includes(q)) return true;
+            if (digits && String(lead.phone || b.customerPhone || "").includes(digits)) {
+                return true;
+            }
+            return false;
+        });
+    }
+
+    if (leadStatus) {
+        bookings = bookings.filter(
+            (b) => String(b.lead?.status || "").toUpperCase() === leadStatus
+        );
+    }
+    if (customerType) {
+        bookings = bookings.filter((b) => {
+            const t =
+                b.lead?.convertedCustomer?.customerType || "UNVERIFIED";
+            return String(t).toUpperCase() === customerType;
+        });
+    }
+
+    const bookingIds = bookings.map((b) => b._id);
+    let payAggs = [];
+    if (bookingIds.length) {
+        payAggs = await PaymentRecord.aggregate([
+            {
+                $match: {
+                    booking: { $in: bookingIds },
+                    isVoid: { $ne: true },
                 },
-                { $sort: { _id: 1 } },
-            ]),
-            PaymentRecord.aggregate([
-                { $match: payMatch },
-                {
-                    $group: {
-                        _id: "$paymentMethod",
-                        total: { $sum: "$amount" },
-                        count: { $sum: 1 },
-                    },
+            },
+            {
+                $sort: { paymentDate: -1, createdAt: -1 },
+            },
+            {
+                $group: {
+                    _id: "$booking",
+                    count: { $sum: 1 },
+                    sum: { $sum: "$amount" },
+                    lastDate: { $first: "$paymentDate" },
+                    lastMethod: { $first: "$paymentMethod" },
                 },
-                { $sort: { total: -1 } },
-            ]),
-            PaymentRecord.aggregate([
-                { $match: payMatch },
-                {
-                    $group: {
-                        _id: "$paidTo",
-                        total: { $sum: "$amount" },
-                        count: { $sum: 1 },
-                    },
-                },
-            ]),
-            Booking.aggregate([
-                {
-                    $match: {
-                        status: { $ne: "CANCELLED" },
-                        $expr: {
-                            $gt: [{ $subtract: ["$totalAmount", "$totalReceived"] }, 0.001],
-                        },
-                    },
-                },
-                {
-                    $project: {
-                        pending: { $subtract: ["$totalAmount", "$totalReceived"] },
-                        days: {
-                            $floor: {
-                                $divide: [
-                                    {
-                                        $subtract: [
-                                            "$$NOW",
-                                            { $ifNull: ["$travelDate", "$createdAt"] },
-                                        ],
-                                    },
-                                    1000 * 60 * 60 * 24,
-                                ],
-                            },
-                        },
-                    },
-                },
-                {
-                    $bucket: {
-                        groupBy: "$days",
-                        boundaries: [0, 8, 16, 100000],
-                        default: "other",
-                        output: {
-                            count: { $sum: 1 },
-                            pendingAmount: { $sum: "$pending" },
-                        },
-                    },
-                },
-            ]),
+            },
         ]);
+    }
+    const payMap = new Map(payAggs.map((p) => [String(p._id), p]));
 
-        const agingMap = {
-            "0-7": { count: 0, pendingAmount: 0 },
-            "8-15": { count: 0, pendingAmount: 0 },
-            "16+": { count: 0, pendingAmount: 0 },
-        };
-        for (const b of aging) {
-            const bucket =
-                b._id === 0 ? "0-7" : b._id === 8 ? "8-15" : "16+";
-            agingMap[bucket].count += b.count;
-            agingMap[bucket].pendingAmount = round2(
-                agingMap[bucket].pendingAmount + (b.pendingAmount || 0)
-            );
-        }
+    return bookings.map((b) =>
+        mapCompleteReportRow(b, payMap.get(String(b._id)) || null)
+    );
+};
 
-        const totalCollected = daily.reduce((s, d) => s + d.total, 0);
+const buildCompleteReportSummary = (rows) => {
+    let fareWithoutGst = 0;
+    let gstTotal = 0;
+    let fareWithGst = 0;
+    let customerPaid = 0;
+    let customerPending = 0;
+    let driverOwed = 0;
+    let driverPaid = 0;
+    let driverPending = 0;
+    let commission = 0;
+
+    for (const r of rows) {
+        fareWithoutGst = round2(fareWithoutGst + (Number(r.fareWithoutGst) || 0));
+        gstTotal = round2(gstTotal + (Number(r.gstAmount) || 0));
+        fareWithGst = round2(fareWithGst + (Number(r.fareWithGst) || 0));
+        customerPaid = round2(customerPaid + (Number(r.customerPaid) || 0));
+        customerPending = round2(
+            customerPending + (Number(r.customerPending) || 0)
+        );
+        driverOwed = round2(driverOwed + (Number(r.driverFare) || 0));
+        driverPaid = round2(driverPaid + (Number(r.driverPayoutPaid) || 0));
+        driverPending = round2(
+            driverPending + (Number(r.driverPayoutPending) || 0)
+        );
+        commission = round2(commission + (Number(r.companyCommission) || 0));
+    }
+
+    return {
+        tripCount: rows.length,
+        fareWithoutGst,
+        gstTotal,
+        fareWithGst,
+        customerPaid,
+        customerPending,
+        driverOwed,
+        driverPaid,
+        driverPending,
+        companyCommission: commission,
+    };
+};
+
+/** GET /admin/accounts/complete-report */
+const listCompleteReport = async (req, res, next) => {
+    try {
+        const { pageNum, limitNum, skip } = parsePagination(
+            req.query.page,
+            req.query.limit
+        );
+        const allRows = await fetchCompleteReportRows(req.query);
+        const summary = buildCompleteReportSummary(allRows);
+        const total = allRows.length;
+        const rows = allRows.slice(skip, skip + limitNum);
 
         res.status(200).json({
             success: true,
-            data: {
-                range: {
-                    dateFrom: from.toISOString().slice(0, 10),
-                    dateTo: to.toISOString().slice(0, 10),
-                },
-                totalCollected: round2(totalCollected),
-                daily: daily.map((d) => ({
-                    date: d._id,
-                    total: round2(d.total),
-                    count: d.count,
-                    company: round2(d.company),
-                    driver: round2(d.driver),
-                })),
-                byMethod: byMethod.map((m) => ({
-                    method: m._id,
-                    total: round2(m.total),
-                    count: m.count,
-                })),
-                byPaidTo: byPaidTo.map((m) => ({
-                    paidTo: m._id,
-                    total: round2(m.total),
-                    count: m.count,
-                })),
-                aging: agingMap,
+            data: rows,
+            summary,
+            pagination: {
+                total,
+                page: pageNum,
+                limit: limitNum,
+                pages: Math.max(1, Math.ceil(total / limitNum) || 1),
             },
         });
     } catch (error) {
@@ -822,113 +1884,104 @@ const getAccountsReports = async (req, res, next) => {
     }
 };
 
-/** GET /admin/accounts/export/payments.csv */
-const exportPaymentsCsv = async (req, res, next) => {
+/** GET /admin/accounts/complete-report/export.xlsx */
+const exportCompleteReportExcel = async (req, res, next) => {
     try {
-        const { dateFrom, dateTo, paidTo, paymentMethod, voided, driver } = req.query;
-        const filter = {};
-        if (paidTo && PAID_TO.includes(String(paidTo).toUpperCase())) {
-            filter.paidTo = String(paidTo).toUpperCase();
-        }
-        if (paymentMethod && PAYMENT_METHODS.includes(String(paymentMethod).toUpperCase())) {
-            filter.paymentMethod = String(paymentMethod).toUpperCase();
-        }
-        if (driver) {
-            if (mongoose.Types.ObjectId.isValid(driver)) {
-                filter.driver = driver;
-            } else {
-                filter.driverName = { $regex: escapeRegex(driver), $options: "i" };
-            }
-        }
-        if (voided === "true" || voided === "1") filter.isVoid = true;
-        else if (voided === "false" || voided === "0") filter.isVoid = false;
-        else filter.isVoid = false;
+        const rows = await fetchCompleteReportRows(req.query);
+        const summary = buildCompleteReportSummary(rows);
+        const sheetRows = rows.map((r) => ({
+            "Lead ID": r.leadUniqueId,
+            "Lead code": r.leadCode,
+            "Lead status": r.leadStatus,
+            "Booking ID": r.bookingUniqueId,
+            "Booking status": r.bookingStatus,
+            "Trip status": r.tripStatus,
+            "Assignment": r.assignmentStatus,
+            Customer: r.customerName,
+            Phone: r.customerPhone,
+            Email: r.customerEmail,
+            "Customer type": r.customerType,
+            "Travel from": r.travelDate,
+            "Travel to": r.travelEndDate,
+            "Pickup time": r.pickupTime,
+            Pickup: r.pickupAddress,
+            Drop: r.dropAddress,
+            "Travel type": r.travelType,
+            "Vehicle type": r.vehicleType,
+            Days: r.totalDays,
+            Driver: r.driverName,
+            "Driver phone": r.driverPhone,
+            "Driver code": r.driverCode,
+            Vendor: r.vendorName,
+            Vehicle: r.vehicleNumber || r.vehicleLabel,
+            Quotation: r.quotationUniqueId,
+            "Fare (ex-GST)": r.fareWithoutGst,
+            "GST %": r.gstPercent,
+            GST: r.gstAmount,
+            "Fare (with GST)": r.fareWithGst,
+            "Trip total": r.tripTotal,
+            "Payment mode": r.paymentMode,
+            "Full / Half": r.collectionType,
+            "Payment status": r.paymentStatus,
+            "Customer paid": r.customerPaid,
+            "Customer pending": r.customerPending,
+            "Company received": r.companyReceived,
+            "Driver received (customer→driver)": r.driverReceived,
+            "Customer payment entries": r.paymentEntryCount,
+            "Last customer payment": r.lastCustomerPaymentDate,
+            "Last pay method": r.lastCustomerPaymentMethod,
+            "Driver fare (assign)": r.driverFare,
+            "Driver payout paid": r.driverPayoutPaid,
+            "Driver payout pending": r.driverPayoutPending,
+            "Driver payout status": r.driverPayoutStatus,
+            "Driver payout locked": r.driverPayoutLocked ? "YES" : "NO",
+            "Driver payout entries": r.driverPayoutEntryCount,
+            "Last driver payout": r.lastDriverPayoutDate,
+            "Last payout mode": r.lastDriverPayoutMethod,
+            "Last payout ref": r.lastDriverPayoutReference,
+            "Company commission": r.companyCommission,
+            Notes: r.specialNotes,
+            Created: r.createdAt,
+        }));
 
-        const dateFilter = parseDateRange(dateFrom, dateTo, "paymentDate");
-        if (dateFilter) Object.assign(filter, dateFilter);
-
-        const rows = await PaymentRecord.find(filter)
-            .populate("lead", "uniqueId name phone")
-            .populate({
-                path: "booking",
-                select: "uniqueId driver",
-                populate: { path: "driver", select: "name phone" },
-            })
-            .populate("driver", "name phone")
-            .populate("vendor", "name")
-            .populate("recordedBy", "name")
-            .sort({ paymentDate: -1 })
-            .limit(5000);
-
-        const header = [
-            "paymentDate",
-            "amount",
-            "paidTo",
-            "driverName",
-            "driverPhone",
-            "vendorName",
-            "paymentMethod",
-            "transactionReference",
-            "leadId",
-            "customerName",
-            "customerPhone",
-            "bookingId",
-            "isVoid",
-            "voidReason",
-            "recordedBy",
-            "notes",
-        ];
-        const lines = [header.join(",")];
-        const esc = (v) => {
-            const s = String(v ?? "");
-            if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-            return s;
-        };
-        for (const r of rows) {
-            const driverName = r.driverName || r.driver?.name || r.booking?.driver?.name || "";
-            const driverPhone =
-                r.driverPhone || r.driver?.phone || r.booking?.driver?.phone || "";
-            lines.push(
-                [
-                    r.paymentDate ? new Date(r.paymentDate).toISOString().slice(0, 10) : "",
-                    r.amount,
-                    r.paidTo,
-                    driverName,
-                    driverPhone,
-                    r.vendorName || r.vendor?.name || "",
-                    r.paymentMethod,
-                    r.transactionReference || "",
-                    r.lead?.uniqueId || "",
-                    r.lead?.name || "",
-                    r.lead?.phone || "",
-                    r.booking?.uniqueId || "",
-                    r.isVoid ? "YES" : "NO",
-                    r.voidReason || "",
-                    r.recordedBy?.name || "",
-                    r.notes || "",
-                ]
-                    .map(esc)
-                    .join(",")
-            );
-        }
-
-        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        const wb = XLSX.utils.book_new();
+        const ws = XLSX.utils.json_to_sheet(
+            sheetRows.length
+                ? sheetRows
+                : [{ Message: "No bookings for selected filters" }]
+        );
+        XLSX.utils.book_append_sheet(wb, ws, "Complete report");
+        const sumWs = XLSX.utils.json_to_sheet([summary]);
+        XLSX.utils.book_append_sheet(wb, sumWs, "Summary");
+        const buffer = XLSX.write(wb, { type: "buffer", bookType: "xlsx" });
+        const filename = `accounts-complete-report-${new Date()
+            .toISOString()
+            .slice(0, 10)}.xlsx`;
+        res.setHeader(
+            "Content-Type",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        );
         res.setHeader(
             "Content-Disposition",
-            `attachment; filename="payments-export-${Date.now()}.csv"`
+            `attachment; filename="${filename}"`
         );
-        res.status(200).send(lines.join("\n"));
+        res.setHeader("Content-Length", buffer.length);
+        return res.send(buffer);
     } catch (error) {
         next(error);
     }
 };
 
 module.exports = {
-    listAllPayments,
-    voidPayment,
-    listOutstanding,
-    getAccountsDashboard,
-    getSplitSummary,
-    getAccountsReports,
-    exportPaymentsCsv,
+    listPaymentDetails,
+    exportPaymentDetailsExcel,
+    exportPaymentDetailsPdf,
+    searchPayableTrips,
+    listDriverPayouts,
+    listCompleteReport,
+    exportCompleteReportExcel,
+    recordDriverPayout,
+    updateDriverPayoutEntry,
+    unlockDriverPayout,
+    ONLINE_METHODS,
 };

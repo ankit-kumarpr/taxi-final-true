@@ -30,26 +30,36 @@ function timeAgo(iso) {
 }
 
 export default function Notifications() {
-  const { notifications, unreadCount, markRead, markAllRead, remove, refresh, loading } =
-    useNotifications()
+  const {
+    notifications,
+    unreadCount,
+    markRead,
+    markAllRead,
+    remove,
+    removeAll,
+    refresh,
+    loading,
+  } = useNotifications()
   const { addToast } = useToast()
   const navigate = useNavigate()
   const [search, setSearch] = useState('')
   const [type, setType] = useState('All')
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false)
+  const [deletingAll, setDeletingAll] = useState(false)
 
-  const filtered = useMemo(
-    () =>
-      notifications.filter((n) => {
-        const q = search.toLowerCase()
-        const match =
-          !q ||
-          n.title?.toLowerCase().includes(q) ||
-          n.message?.toLowerCase().includes(q)
-        return match && (type === 'All' || n.type === type)
-      }),
-    [notifications, search, type]
-  )
+  const filtered = useMemo(() => {
+    const rows = notifications.filter((n) => {
+      const q = search.toLowerCase()
+      const match =
+        !q ||
+        n.title?.toLowerCase().includes(q) ||
+        n.message?.toLowerCase().includes(q)
+      return match && (type === 'All' || n.type === type)
+    })
+    // Unread first on load / list
+    return [...rows].sort((a, b) => Number(!a.read) - Number(!b.read) || 0)
+  }, [notifications, search, type])
 
   return (
     <div>
@@ -58,7 +68,12 @@ export default function Notifications() {
         subtitle={`${unreadCount} unread · admin in-app only (customer email/WA/SMS unchanged).`}
         actions={
           <div className="flex gap-2">
-            <button type="button" className="btn btn-secondary" onClick={refresh} title="Refresh">
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => refresh()}
+              title="Refresh"
+            >
               <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
             </button>
             {unreadCount > 0 ? (
@@ -71,6 +86,16 @@ export default function Notifications() {
                 }}
               >
                 <CheckCheck size={14} /> Mark all read
+              </button>
+            ) : null}
+            {notifications.length > 0 ? (
+              <button
+                type="button"
+                className="btn btn-secondary text-danger"
+                disabled={deletingAll}
+                onClick={() => setConfirmDeleteAll(true)}
+              >
+                <Trash2 size={14} /> Delete all
               </button>
             ) : null}
           </div>
@@ -161,6 +186,28 @@ export default function Notifications() {
         }}
         title="Delete Notification"
         message="Remove this notification?"
+        danger
+      />
+
+      <ConfirmationDialog
+        open={confirmDeleteAll}
+        onClose={() => setConfirmDeleteAll(false)}
+        onConfirm={async () => {
+          setDeletingAll(true)
+          try {
+            await removeAll()
+            addToast('All notifications deleted', 'success')
+            setConfirmDeleteAll(false)
+          } catch (err) {
+            addToast(err.message || 'Delete all failed', 'error')
+          } finally {
+            setDeletingAll(false)
+          }
+        }}
+        title="Delete all notifications"
+        message="This will permanently remove all your notifications. Continue?"
+        confirmLabel={deletingAll ? 'Deleting…' : 'Delete all'}
+        danger
       />
     </div>
   )

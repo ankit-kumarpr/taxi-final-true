@@ -109,7 +109,7 @@ const vendorSchema = new mongoose.Schema(
             default: "ACTIVE",
         },
         /**
-         * Vendor share % of trip (0–100). null = use Company.defaultVendorSharePercent.
+         * Vendor share % of trip (0–100). null = use system default share.
          */
         sharePercent: {
             type: Number,

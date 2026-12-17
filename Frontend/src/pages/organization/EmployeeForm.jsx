@@ -171,10 +171,17 @@ export default function EmployeeForm() {
       if (!form.email.trim()) next.email = 'Required'
       else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) next.email = 'Invalid email'
       if (!form.password) next.password = 'Required'
-      else if (form.password.length < 6) next.password = 'Min 6 characters'
-    } else if (form.password && form.password.length < 6) {
-      next.password = 'Min 6 characters'
+      else if (form.password.length < 8) next.password = 'Min 8 characters'
+      else if (!/[A-Za-z]/.test(form.password) || !/[0-9]/.test(form.password)) {
+        next.password = 'Need a letter and a number'
+      }
+    } else if (form.password) {
+      if (form.password.length < 8) next.password = 'Min 8 characters'
+      else if (!/[A-Za-z]/.test(form.password) || !/[0-9]/.test(form.password)) {
+        next.password = 'Need a letter and a number'
+      }
     }
+    if (!form.designation) next.designation = 'Required'
 
     const a = form.address
     if (!a.street.trim()) next['address.street'] = 'Required'
@@ -291,7 +298,7 @@ export default function EmployeeForm() {
             <FormField label="Email" required={!isEdit} error={errors.email}>
               <input
                 type="email"
-                className={`form-input ${errors.email ? 'border-danger' : ''} ${isEdit ? 'bg-[#FAFAFC]' : ''}`}
+                className={`form-input ${errors.email ? 'border-danger' : ''} ${isEdit ? 'bg-surface-muted' : ''}`}
                 value={form.email}
                 onChange={(e) => set('email', e.target.value)}
                 placeholder="name@company.com"
@@ -337,7 +344,7 @@ export default function EmployeeForm() {
                 ))}
               </select>
             </FormField>
-            <FormField label="Designation">
+            <FormField label="Designation" required error={errors.designation}>
               <select
                 className="form-input disabled:opacity-60"
                 value={form.designation}

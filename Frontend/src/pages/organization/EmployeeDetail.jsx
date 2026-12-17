@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import {
-  ArrowLeft, Briefcase, Building2, ExternalLink, FileText, Mail, MapPin, Pencil, Phone, Shield, Trash2,
+  ArrowLeft, Briefcase, Building2, ExternalLink, FileText, Mail, MapPin, MapPinned, Pencil, Phone, Shield, Trash2,
 } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import StatusBadge from '../../components/ui/StatusBadge'
@@ -12,6 +12,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { getStaff, deleteStaff, setStaffPermissions } from '../../api/staff'
 import { getPermissionCatalog } from '../../api/permissions'
+import { listZonesForEmployee } from '../../api/zones'
 
 export default function EmployeeDetail() {
   const { id } = useParams()
@@ -27,6 +28,8 @@ export default function EmployeeDetail() {
   const [denyKeys, setDenyKeys] = useState([])
   const [permSaving, setPermSaving] = useState(false)
   const [permLoading, setPermLoading] = useState(false)
+  const [zones, setZones] = useState([])
+  const [zonesLoading, setZonesLoading] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -51,6 +54,25 @@ export default function EmployeeDetail() {
     })()
     return () => { cancelled = true }
   }, [id, addToast])
+
+  useEffect(() => {
+    if (!id) return undefined
+    let cancelled = false
+    ;(async () => {
+      setZonesLoading(true)
+      try {
+        const json = await listZonesForEmployee(id, { status: 'ACTIVE', limit: 50 })
+        if (!cancelled) setZones(Array.isArray(json.data) ? json.data : [])
+      } catch {
+        if (!cancelled) setZones([])
+      } finally {
+        if (!cancelled) setZonesLoading(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [id])
 
   useEffect(() => {
     if (!can('staff.permissions')) return undefined
@@ -193,17 +215,58 @@ export default function EmployeeDetail() {
 
         <div className="lg:col-span-2 space-y-4">
           <div className="card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <h3 className="text-[14px] font-semibold text-text flex items-center gap-2">
+                <MapPinned size={15} className="text-primary" /> Assigned zones
+              </h3>
+              {can('zones.view') ? (
+                <Link to="/zones" className="text-[12px] font-medium text-primary hover:underline">
+                  Manage zones
+                </Link>
+              ) : null}
+            </div>
+            {zonesLoading ? (
+              <p className="text-[12px] text-text-secondary">Loading zones…</p>
+            ) : zones.length === 0 ? (
+              <p className="text-[12px] text-text-secondary">
+                No zones assigned. Open Zones → Assign employees to add this person to a zone.
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {zones.map((z) => (
+                  <li
+                    key={z._id || z.id}
+                    className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-muted px-3 py-2.5"
+                  >
+                    <span
+                      className="inline-block h-3 w-3 rounded-sm shrink-0 ring-1 ring-black/10"
+                      style={{ background: z.color || '#2563EB' }}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-medium text-text truncate">{z.name}</p>
+                      {z.description ? (
+                        <p className="text-[11px] text-text-secondary truncate">{z.description}</p>
+                      ) : null}
+                    </div>
+                    <StatusBadge status={z.status || 'ACTIVE'} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="card p-5">
             <h3 className="text-[14px] font-semibold text-text mb-3">Role & access</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[13px]">
-              <div className="rounded-lg bg-[#FAFAFC] border border-border px-3 py-2.5">
+              <div className="rounded-lg bg-surface-muted border border-border px-3 py-2.5">
                 <p className="text-[11px] text-text-secondary mb-0.5">Department</p>
                 <p className="font-medium">{employee.department?.name || '—'}</p>
               </div>
-              <div className="rounded-lg bg-[#FAFAFC] border border-border px-3 py-2.5">
+              <div className="rounded-lg bg-surface-muted border border-border px-3 py-2.5">
                 <p className="text-[11px] text-text-secondary mb-0.5">Designation</p>
                 <p className="font-medium">{employee.designation?.name || '—'}</p>
               </div>
-              <div className="rounded-lg bg-[#FAFAFC] border border-border px-3 py-2.5 sm:col-span-2">
+              <div className="rounded-lg bg-surface-muted border border-border px-3 py-2.5 sm:col-span-2">
                 <p className="text-[11px] text-text-secondary mb-0.5">Effective permissions</p>
                 <p className="font-medium">
                   {employee.isSuperAdmin

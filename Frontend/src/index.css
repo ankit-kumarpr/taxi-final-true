@@ -11,8 +11,9 @@
   --color-bg: #F5F5FC;
   --color-card: #FFFFFF;
   --color-text: #191B35;
-  --color-text-secondary: #777991;
+  --color-text-secondary: #3F4158;
   --color-border: #E9E9F2;
+  --color-surface-muted: #FAFAFC;
   --color-success: #20B981;
   --color-success-bg: #ECFDF5;
   --color-warning: #F59E0B;
@@ -115,7 +116,7 @@ button {
 }
 
 .btn-secondary:hover:not(:disabled) {
-  background: #F8F8FC;
+  background: var(--color-surface-muted);
 }
 
 .btn-danger {
@@ -133,7 +134,7 @@ button {
 }
 
 .btn-ghost:hover:not(:disabled) {
-  background: #F0F0F8;
+  background: var(--color-surface-muted);
   color: var(--color-text);
 }
 
@@ -149,16 +150,20 @@ button {
   padding: 0 12px;
   font-size: 13px;
   color: var(--color-text);
-  background: white;
-  border: 1px solid var(--color-border);
+  background: #FFFFFF;
+  border: 1.5px solid #9B9BB0;
   border-radius: 8px;
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+.form-input:hover:not(:disabled):not(:focus) {
+  border-color: #7E7E96;
+}
+
 .form-input:focus {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(105, 65, 217, 0.12);
+  box-shadow: 0 0 0 3px rgba(105, 65, 217, 0.14);
 }
 
 .form-input::placeholder {
@@ -177,17 +182,21 @@ button {
   padding: 10px 12px;
   font-size: 13px;
   color: var(--color-text);
-  background: white;
-  border: 1px solid var(--color-border);
+  background: #FFFFFF;
+  border: 1.5px solid #9B9BB0;
   border-radius: 8px;
   outline: none;
   resize: vertical;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+.form-textarea:hover:not(:disabled):not(:focus) {
+  border-color: #7E7E96;
+}
+
 .form-textarea:focus {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(105, 65, 217, 0.12);
+  box-shadow: 0 0 0 3px rgba(105, 65, 217, 0.14);
 }
 
 .form-label {
@@ -214,8 +223,14 @@ button {
 .rich-text-editor .ql-toolbar.ql-snow {
   border: none;
   border-bottom: 1px solid var(--color-border);
-  background: #fafafc;
+  background: var(--color-surface-muted);
   padding: 8px 10px;
+}
+
+/* Table / section labels — darker text only (not backgrounds) */
+table thead th {
+  color: var(--color-text-secondary);
+  font-weight: 600;
 }
 .rich-text-editor .ql-container.ql-snow {
   border: none;

@@ -79,7 +79,7 @@ export default function PermissionMatrix({
 
         return (
           <div key={group.key} className="rounded-xl border border-border overflow-hidden">
-            <div className="flex items-center justify-between gap-3 px-3 py-2.5 bg-[#FAFAFC] border-b border-border">
+            <div className="flex items-center justify-between gap-3 px-3 py-2.5 bg-surface-muted border-b border-border">
               <div>
                 <p className="text-[13px] font-semibold text-text">{group.label}</p>
                 <p className="text-[11px] text-text-secondary">{keys.length} permissions</p>

@@ -123,6 +123,10 @@ export default function Settings() {
         <Link to="/api-keys" className="text-primary font-medium">
           API Keys
         </Link>
+        . Service areas →{' '}
+        <Link to="/zones" className="text-primary font-medium">
+          Zones
+        </Link>
         .
       </p>
     </div>

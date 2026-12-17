@@ -1,19 +1,16 @@
+const {
+    formatTravelDate,
+    formatTravelDateRange,
+    resolveTravelEndDate,
+} = require("./travelDates");
+
 const formatInrPlain = (n) =>
     `₹${Number(n || 0).toLocaleString("en-IN", {
         minimumFractionDigits: 0,
         maximumFractionDigits: 2,
     })}`;
 
-const fmtTravelDate = (d) => {
-    if (!d) return "—";
-    const dt = new Date(d);
-    if (Number.isNaN(dt.getTime())) return "—";
-    return dt.toLocaleDateString("en-IN", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-    });
-};
+const fmtTravelDate = formatTravelDate;
 
 /**
  * Professional customer-facing quotation messages (company-branded).
@@ -25,6 +22,7 @@ const buildQuotationMessages = ({
     customerName = "Customer",
     quotationNo = "",
     travelDate,
+    travelEndDate = null,
     pickupAddress = "",
     dropAddress = "",
     vehicleType = "",
@@ -36,7 +34,12 @@ const buildQuotationMessages = ({
     const name = String(customerName || "Customer").trim() || "Customer";
     const qNo = String(quotationNo || "").trim() || "—";
     const amount = formatInrPlain(grandTotal);
-    const dateLabel = fmtTravelDate(travelDate);
+    const resolvedEnd = resolveTravelEndDate(travelDate, travelEndDate);
+    const dateLabel = formatTravelDateRange(travelDate, resolvedEnd);
+    const endLabel =
+        resolvedEnd && dateLabel.includes("–")
+            ? formatTravelDate(resolvedEnd)
+            : null;
     const route = [pickupAddress, dropAddress].filter(Boolean).join(" → ") || "—";
     const vehicle = String(vehicleType || "").trim() || "—";
     const trip = String(travelType || "").trim();
@@ -57,6 +60,7 @@ const buildQuotationMessages = ({
         ``,
         `• Quotation No: *${qNo}*`,
         `• Travel Date: ${dateLabel}`,
+        endLabel ? `• End Date: ${endLabel}` : null,
         trip ? `• Travel Type: ${trip}` : null,
         `• Route: ${route}`,
         `• Vehicle: ${vehicle}`,
@@ -85,6 +89,7 @@ const buildQuotationMessages = ({
         ``,
         `Quotation No   : ${qNo}`,
         `Travel Date    : ${dateLabel}`,
+        endLabel ? `End Date       : ${endLabel}` : null,
         trip ? `Travel Type    : ${trip}` : null,
         `Route          : ${route}`,
         `Vehicle        : ${vehicle}`,

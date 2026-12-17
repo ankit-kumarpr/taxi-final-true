@@ -10,6 +10,8 @@ import LeadForm from './pages/leads/LeadForm'
 import LeadDetail from './pages/leads/LeadDetail'
 import UnassignedBookings from './pages/bookings/UnassignedBookings'
 import AssignedBookings from './pages/bookings/AssignedBookings'
+import CompletedBookings from './pages/bookings/CompletedBookings'
+import QuotationSentList from './pages/bookings/QuotationSentList'
 
 import CustomersList from './pages/customers/CustomersList'
 import CustomerForm from './pages/customers/CustomerForm'
@@ -25,19 +27,16 @@ import VehicleDetail from './pages/vehicles/VehicleDetail'
 import CarCategories from './pages/vehicles/CarCategories'
 
 import TripTypes from './pages/trips/TripTypes'
+import Zones from './pages/zones/Zones'
 
 import InvoicesList from './pages/invoices/InvoicesList'
 import QuotationsList from './pages/quotations/QuotationsList'
-import AccountsDashboard from './pages/accounts/AccountsDashboard'
-import OutstandingList from './pages/accounts/OutstandingList'
-import SplitSummary from './pages/accounts/SplitSummary'
-import DayBook from './pages/accounts/DayBook'
-
 import PaymentsList from './pages/payments/PaymentsList'
-
-import Reports from './pages/reports/Reports'
-import RevenueReport from './pages/reports/RevenueReport'
-import PerformanceReport from './pages/reports/PerformanceReport'
+import PaymentDetails from './pages/accounts/PaymentDetails'
+import AddPayment from './pages/accounts/AddPayment'
+import DriverPaymentList from './pages/accounts/DriverPaymentList'
+import DriverPayout from './pages/accounts/DriverPayout'
+import AccountsCompleteReport from './pages/accounts/AccountsCompleteReport'
 
 import Settings from './pages/settings/Settings'
 import ApiKeys from './pages/settings/ApiKeys'
@@ -65,7 +64,7 @@ export default function App() {
           <Route
             element={
               <RequirePermission
-                permissions={['dashboard.view', 'leads.view', 'accounts.view', 'staff.view']}
+                permissions={['dashboard.view', 'leads.view', 'staff.view']}
               />
             }
           >
@@ -84,8 +83,10 @@ export default function App() {
             <Route element={<RequirePermission permissions={['leads.view']} />}>
               <Route path="leads" element={<LeadsList />} />
               <Route path="leads/:code" element={<LeadDetail />} />
+              <Route path="bookings/quotation-sent" element={<QuotationSentList />} />
               <Route path="bookings/unassigned" element={<UnassignedBookings />} />
               <Route path="bookings/assigned" element={<AssignedBookings />} />
+              <Route path="bookings/completed" element={<CompletedBookings />} />
             </Route>
 
             <Route element={<RequirePermission permissions={['customers.create']} />}>
@@ -132,6 +133,10 @@ export default function App() {
               <Route path="trip-types" element={<TripTypes />} />
             </Route>
 
+            <Route element={<RequirePermission permissions={['zones.view']} />}>
+              <Route path="zones" element={<Zones />} />
+            </Route>
+
             <Route element={<RequirePermission permissions={['leads.view', 'leads.quotations']} />}>
               <Route path="quotations" element={<QuotationsList />} />
             </Route>
@@ -139,40 +144,30 @@ export default function App() {
             <Route
               element={
                 <RequirePermission
-                  permissions={['invoices.view', 'leads.bookings_confirm', 'accounts.view']}
+                  permissions={['invoices.view', 'leads.bookings_confirm']}
                 />
               }
             >
               <Route path="invoices" element={<InvoicesList />} />
             </Route>
 
-            <Route
-              element={
-                <RequirePermission
-                  permissions={[
-                    'accounts.view',
-                    'accounts.payments',
-                    'accounts.ledger',
-                    'leads.payments',
-                  ]}
-                />
-              }
-            >
-              <Route path="accounts" element={<AccountsDashboard />} />
-              <Route path="accounts/day-book" element={<DayBook />} />
-              <Route path="accounts/outstanding" element={<OutstandingList />} />
-              <Route path="accounts/split" element={<SplitSummary />} />
+            <Route element={<RequirePermission permissions={['leads.payments', 'leads.view']} />}>
               <Route path="payments" element={<PaymentsList />} />
             </Route>
 
             <Route
               element={
-                <RequirePermission permissions={['reports.view', 'accounts.view']} />
+                <RequirePermission
+                  permissions={['accounts.view', 'leads.payments', 'leads.view']}
+                />
               }
             >
-              <Route path="reports" element={<Reports />} />
-              <Route path="reports/revenue" element={<RevenueReport />} />
-              <Route path="reports/performance" element={<PerformanceReport />} />
+              <Route path="accounts" element={<PaymentDetails />} />
+              <Route path="accounts/payment-details" element={<PaymentDetails />} />
+              <Route path="accounts/complete-report" element={<AccountsCompleteReport />} />
+              <Route path="accounts/add-payment" element={<AddPayment />} />
+              <Route path="accounts/driver-payments" element={<DriverPaymentList />} />
+              <Route path="accounts/driver-payout" element={<DriverPayout />} />
             </Route>
           </Route>
 

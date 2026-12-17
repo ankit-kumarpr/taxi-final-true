@@ -242,8 +242,8 @@ export default function Vendors() {
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px]">
               <thead>
-                <tr className="border-b border-border bg-[#FAFAFC]">
-                  {['Sr. No.', 'Vendor', 'ID', 'Type', 'Share %', 'Phone', 'City', 'Status', 'Actions'].map((h) => (
+                <tr className="border-b border-border bg-surface-muted">
+                  {['Sr. No.', 'Vendor', 'ID', 'Type', 'Phone', 'City', 'Status', 'Actions'].map((h) => (
                     <th
                       key={h}
                       className="px-4 py-2.5 text-left text-[11px] font-semibold text-text-secondary uppercase tracking-wide"
@@ -264,7 +264,7 @@ export default function Vendors() {
                     navigate(`/vendors/${code}`)
                   }
                   return (
-                    <tr key={code || row.email || index} className="border-b border-border last:border-0 hover:bg-[#FAFAFC]">
+                    <tr key={code || row.email || index} className="border-b border-border last:border-0 hover:bg-surface-muted">
                       <td className="px-4 py-3 text-[12px] font-medium text-text-secondary w-16">
                         {(page - 1) * limit + index + 1}
                       </td>
@@ -285,20 +285,6 @@ export default function Vendors() {
                       </td>
                       <td className="px-4 py-3 text-[12px] text-text-secondary">
                         {row.vendorType?.name || '—'}
-                      </td>
-                      <td className="px-4 py-3 text-[12px] text-text-secondary">
-                        {row.effectiveSharePercent != null ? (
-                          <span>
-                            {row.effectiveSharePercent}%
-                            {row.useGlobalShare ? (
-                              <span className="text-[10px] text-text-secondary/80"> · default</span>
-                            ) : (
-                              <span className="text-[10px] text-primary"> · custom</span>
-                            )}
-                          </span>
-                        ) : (
-                          '—'
-                        )}
                       </td>
                       <td className="px-4 py-3 text-[12px] text-text-secondary">{row.phone || '—'}</td>
                       <td className="px-4 py-3 text-[12px] text-text-secondary">

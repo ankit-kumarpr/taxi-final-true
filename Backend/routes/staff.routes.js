@@ -10,6 +10,8 @@ const {
     updateStaff,
     deleteStaff,
     setStaffPermissions,
+    exportStaffExcel,
+    exportStaffPdf,
 } = require("../controllers/staff.controller");
 
 router.get(
@@ -18,6 +20,8 @@ router.get(
     getPermissionCatalog
 );
 router.get("/", requirePermission("staff.view"), listStaff);
+router.get("/export.xlsx", requirePermission("staff.view"), exportStaffExcel);
+router.get("/export.pdf", requirePermission("staff.view"), exportStaffPdf);
 router.get("/:id", requirePermission("staff.view"), getStaffById);
 router.post("/", requirePermission("staff.create"), receiveEmployeeDocuments, createStaff);
 router.patch("/:id", requirePermission("staff.edit"), receiveEmployeeDocuments, updateStaff);

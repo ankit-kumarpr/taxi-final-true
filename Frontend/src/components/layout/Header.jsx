@@ -53,7 +53,9 @@ export default function Header({ onMenuClick, collapsed }) {
     return () => document.removeEventListener('keydown', handler)
   }, [])
 
-  const recentNotifs = notifications.slice(0, 5)
+  const recentNotifs = [...notifications]
+    .sort((a, b) => Number(!a.read) - Number(!b.read))
+    .slice(0, 5)
 
   const handleSearch = (e) => {
     e.preventDefault()
@@ -119,8 +121,11 @@ export default function Header({ onMenuClick, collapsed }) {
           >
             <Bell size={18} />
             {unreadCount > 0 && (
-              <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-[16px] px-0.5 rounded-full bg-danger text-white text-[9px] font-bold flex items-center justify-center">
-                {unreadCount > 9 ? '9+' : unreadCount}
+              <span
+                className="absolute -top-0.5 -right-0.5 z-10 min-w-[16px] h-[16px] px-0.5 rounded-full text-white text-[9px] font-bold flex items-center justify-center leading-none"
+                style={{ backgroundColor: '#EF4444' }}
+              >
+                {unreadCount > 99 ? '99+' : unreadCount}
               </span>
             )}
           </button>

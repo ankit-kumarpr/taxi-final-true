@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Eye, EyeOff, Hash, KeyRound, Mail, Pencil, Shield, Car } from 'lucide-react'
+import { Eye, EyeOff, Hash, KeyRound, Mail, Pencil, Shield, Car, MapPinned } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import FormField from '../../components/ui/FormField'
 import { useAuth } from '../../context/AuthContext'
@@ -82,6 +82,13 @@ export default function ApiKeys() {
   const [regUsername, setRegUsername] = useState('')
   const [regBaseUrl, setRegBaseUrl] = useState('https://www.regcheck.org.uk/api/reg.asmx')
 
+  const [googleMapsApiKey, setGoogleMapsApiKey] = useState('')
+  const [hasGoogleMapsApiKey, setHasGoogleMapsApiKey] = useState(false)
+  const [googleMapsApiKeyHint, setGoogleMapsApiKeyHint] = useState('')
+  const [geoapifyApiKey, setGeoapifyApiKey] = useState('')
+  const [hasGeoapifyApiKey, setHasGeoapifyApiKey] = useState(false)
+  const [geoapifyApiKeyHint, setGeoapifyApiKeyHint] = useState('')
+
   const [idSeries, setIdSeries] = useState(emptySeries)
   const [snapshot, setSnapshot] = useState(null)
 
@@ -96,6 +103,12 @@ export default function ApiKeys() {
     setKeySecret('')
     setRegUsername(data?.regCheck?.username || '')
     setRegBaseUrl(data?.regCheck?.baseUrl || 'https://www.regcheck.org.uk/api/reg.asmx')
+    setHasGoogleMapsApiKey(Boolean(data?.maps?.hasGoogleMapsApiKey))
+    setGoogleMapsApiKeyHint(data?.maps?.googleMapsApiKeyHint || '')
+    setGoogleMapsApiKey('')
+    setHasGeoapifyApiKey(Boolean(data?.maps?.hasGeoapifyApiKey))
+    setGeoapifyApiKeyHint(data?.maps?.geoapifyApiKeyHint || '')
+    setGeoapifyApiKey('')
     setIdSeries({
       employee: {
         prefix: 'TW',
@@ -195,6 +208,7 @@ export default function ApiKeys() {
           username: regUsername.trim(),
           baseUrl: regBaseUrl.trim() || 'https://www.regcheck.org.uk/api/reg.asmx',
         },
+        maps: {},
         idSeries: {
           employee: {
             middle: idSeries.employee.middle.trim(),
@@ -233,6 +247,12 @@ export default function ApiKeys() {
       }
       if (keySecret.trim()) {
         body.razorpay.keySecret = keySecret.trim()
+      }
+      if (googleMapsApiKey.trim()) {
+        body.maps.googleMapsApiKey = googleMapsApiKey.trim()
+      }
+      if (geoapifyApiKey.trim()) {
+        body.maps.geoapifyApiKey = geoapifyApiKey.trim()
       }
 
       const json = await updateApiSettings(body)
@@ -291,7 +311,7 @@ export default function ApiKeys() {
     <div>
       <PageHeader
         title="API Keys"
-        subtitle="Email, Razorpay, RegCheck vehicle lookup, and unique ID series."
+        subtitle="Email, Razorpay, RegCheck, map geocoding (Geoapify), and unique ID series."
         actions={
           canEdit && !editing ? (
             <button type="button" className="btn btn-primary" onClick={() => setEditing(true)}>
@@ -356,6 +376,32 @@ export default function ApiKeys() {
           </div>
 
           <div className="card p-5">
+            <h3 className="text-[14px] font-semibold text-text mb-4 flex items-center gap-2">
+              <MapPinned size={15} className="text-primary" /> Maps / Zones
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Google Maps API key</p>
+                <p className="text-[13px] font-medium tracking-wider">
+                  {hasGoogleMapsApiKey
+                    ? googleMapsApiKeyHint || '••••••••••••'
+                    : 'Not set — Google places won’t show'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Geoapify (optional)</p>
+                <p className="text-[13px] font-medium tracking-wider">
+                  {hasGeoapifyApiKey ? geoapifyApiKeyHint || '••••••••••••' : 'Not set'}
+                </p>
+              </div>
+              <div className="sm:col-span-2">
+                <p className="text-[11px] text-text-secondary mb-0.5">Map tiles</p>
+                <p className="text-[13px] font-medium">OpenStreetMap (free)</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="card p-5">
             <h3 className="text-[14px] font-semibold text-text mb-1 flex items-center gap-2">
               <Hash size={15} className="text-primary" /> Unique ID series
             </h3>
@@ -363,42 +409,42 @@ export default function ApiKeys() {
               Format: <span className="font-medium text-text">TW</span> + middle + number (from 0001)
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
-              <div className="rounded-lg border border-border bg-[#FAFAFC] px-3 py-3">
+              <div className="rounded-lg border border-border bg-surface-muted px-3 py-3">
                 <p className="text-[11px] text-text-secondary mb-1">Employee</p>
                 <p className="text-[15px] font-semibold tracking-wide">{empPreview}</p>
                 <p className="text-[11px] text-text-secondary mt-1">
                   Middle: {idSeries.employee.middle || '—'} · Next: {idSeries.employee.nextNumber}
                 </p>
               </div>
-              <div className="rounded-lg border border-border bg-[#FAFAFC] px-3 py-3">
+              <div className="rounded-lg border border-border bg-surface-muted px-3 py-3">
                 <p className="text-[11px] text-text-secondary mb-1">Vendor</p>
                 <p className="text-[15px] font-semibold tracking-wide">{venPreview}</p>
                 <p className="text-[11px] text-text-secondary mt-1">
                   Middle: {idSeries.vendor.middle || '—'} · Next: {idSeries.vendor.nextNumber}
                 </p>
               </div>
-              <div className="rounded-lg border border-border bg-[#FAFAFC] px-3 py-3">
+              <div className="rounded-lg border border-border bg-surface-muted px-3 py-3">
                 <p className="text-[11px] text-text-secondary mb-1">Driver</p>
                 <p className="text-[15px] font-semibold tracking-wide">{drvPreview}</p>
                 <p className="text-[11px] text-text-secondary mt-1">
                   Middle: {idSeries.driver.middle || '—'} · Next: {idSeries.driver.nextNumber}
                 </p>
               </div>
-              <div className="rounded-lg border border-border bg-[#FAFAFC] px-3 py-3">
+              <div className="rounded-lg border border-border bg-surface-muted px-3 py-3">
                 <p className="text-[11px] text-text-secondary mb-1">Vehicle</p>
                 <p className="text-[15px] font-semibold tracking-wide">{vehPreview}</p>
                 <p className="text-[11px] text-text-secondary mt-1">
                   Middle: {idSeries.vehicle.middle || '—'} · Next: {idSeries.vehicle.nextNumber}
                 </p>
               </div>
-              <div className="rounded-lg border border-border bg-[#FAFAFC] px-3 py-3">
+              <div className="rounded-lg border border-border bg-surface-muted px-3 py-3">
                 <p className="text-[11px] text-text-secondary mb-1">Lead</p>
                 <p className="text-[15px] font-semibold tracking-wide">{ledPreview}</p>
                 <p className="text-[11px] text-text-secondary mt-1">
                   Middle: {idSeries.lead.middle || '—'} · Next: {idSeries.lead.nextNumber}
                 </p>
               </div>
-              <div className="rounded-lg border border-border bg-[#FAFAFC] px-3 py-3">
+              <div className="rounded-lg border border-border bg-surface-muted px-3 py-3">
                 <p className="text-[11px] text-text-secondary mb-1">Customer</p>
                 <p className="text-[15px] font-semibold tracking-wide">{cusPreview}</p>
                 <p className="text-[11px] text-text-secondary mt-1">
@@ -410,7 +456,7 @@ export default function ApiKeys() {
 
           <div className="rounded-xl border border-border bg-primary-light/40 px-4 py-3 flex items-start gap-2 text-[12px] text-text-secondary">
             <Shield size={14} className="text-primary mt-0.5 shrink-0" />
-            Secrets are encrypted. RegCheck username is used server-side for vehicle RC lookup. Unique IDs auto-assign on create.
+            Secrets are encrypted. Geoapify key (optional) powers zone address search; map drawing works without it. Unique IDs auto-assign on create.
           </div>
         </div>
       )}
@@ -505,6 +551,44 @@ export default function ApiKeys() {
 
           <div className="card p-5">
             <h3 className="text-[15px] font-semibold text-text mb-1 pb-3 border-b border-border flex items-center gap-2">
+              <MapPinned size={15} className="text-primary" /> Maps / Zones
+            </h3>
+            <p className="text-[12px] text-text-secondary mt-3 mb-4">
+              <strong>Google Maps key</strong> (recommended): enable{' '}
+              <em>Places API</em> + <em>Geocoding API</em> in Google Cloud so shops / registered places
+              appear like Google Maps. Map draw tiles stay free (OpenStreetMap). Geoapify is optional
+              backup.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+              <SecretInput
+                label="Google Maps API key"
+                value={googleMapsApiKey}
+                onChange={setGoogleMapsApiKey}
+                placeholder={
+                  hasGoogleMapsApiKey ? 'Leave blank to keep current' : 'Paste Google Maps API key'
+                }
+                helper={
+                  hasGoogleMapsApiKey
+                    ? 'Key is set. Enter a new value only to replace it.'
+                    : 'Required for Google-registered locations'
+                }
+                disabled={saving}
+              />
+              <SecretInput
+                label="Geoapify API key (optional)"
+                value={geoapifyApiKey}
+                onChange={setGeoapifyApiKey}
+                placeholder={
+                  hasGeoapifyApiKey ? 'Leave blank to keep current' : 'Paste Geoapify API key'
+                }
+                helper="Free alternative if Google key is not set"
+                disabled={saving}
+              />
+            </div>
+          </div>
+
+          <div className="card p-5">
+            <h3 className="text-[15px] font-semibold text-text mb-1 pb-3 border-b border-border flex items-center gap-2">
               <Hash size={15} className="text-primary" /> Unique ID series
             </h3>
             <p className="text-[12px] text-text-secondary mt-3 mb-4">
@@ -516,7 +600,7 @@ export default function ApiKeys() {
                 <p className="text-[13px] font-semibold text-text mb-3">Employee</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <FormField label="Prefix">
-                    <input className="form-input bg-[#FAFAFC]" value="TW" disabled />
+                    <input className="form-input bg-surface-muted" value="TW" disabled />
                   </FormField>
                   <FormField label="Middle code" required helper="Letters/numbers only">
                     <input
@@ -543,7 +627,7 @@ export default function ApiKeys() {
                     />
                   </FormField>
                   <FormField label="Preview">
-                    <div className="form-input flex items-center font-semibold tracking-wide bg-[#FAFAFC]">
+                    <div className="form-input flex items-center font-semibold tracking-wide bg-surface-muted">
                       {empPreview}
                     </div>
                   </FormField>
@@ -554,7 +638,7 @@ export default function ApiKeys() {
                 <p className="text-[13px] font-semibold text-text mb-3">Vendor</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <FormField label="Prefix">
-                    <input className="form-input bg-[#FAFAFC]" value="TW" disabled />
+                    <input className="form-input bg-surface-muted" value="TW" disabled />
                   </FormField>
                   <FormField label="Middle code" required helper="Letters/numbers only">
                     <input
@@ -581,7 +665,7 @@ export default function ApiKeys() {
                     />
                   </FormField>
                   <FormField label="Preview">
-                    <div className="form-input flex items-center font-semibold tracking-wide bg-[#FAFAFC]">
+                    <div className="form-input flex items-center font-semibold tracking-wide bg-surface-muted">
                       {venPreview}
                     </div>
                   </FormField>
@@ -592,7 +676,7 @@ export default function ApiKeys() {
                 <p className="text-[13px] font-semibold text-text mb-3">Driver</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <FormField label="Prefix">
-                    <input className="form-input bg-[#FAFAFC]" value="TW" disabled />
+                    <input className="form-input bg-surface-muted" value="TW" disabled />
                   </FormField>
                   <FormField label="Middle code" required helper="Letters/numbers only">
                     <input
@@ -619,7 +703,7 @@ export default function ApiKeys() {
                     />
                   </FormField>
                   <FormField label="Preview">
-                    <div className="form-input flex items-center font-semibold tracking-wide bg-[#FAFAFC]">
+                    <div className="form-input flex items-center font-semibold tracking-wide bg-surface-muted">
                       {drvPreview}
                     </div>
                   </FormField>
@@ -630,7 +714,7 @@ export default function ApiKeys() {
                 <p className="text-[13px] font-semibold text-text mb-3">Vehicle</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <FormField label="Prefix">
-                    <input className="form-input bg-[#FAFAFC]" value="TW" disabled />
+                    <input className="form-input bg-surface-muted" value="TW" disabled />
                   </FormField>
                   <FormField label="Middle code" required helper="Letters/numbers only">
                     <input
@@ -657,7 +741,7 @@ export default function ApiKeys() {
                     />
                   </FormField>
                   <FormField label="Preview">
-                    <div className="form-input flex items-center font-semibold tracking-wide bg-[#FAFAFC]">
+                    <div className="form-input flex items-center font-semibold tracking-wide bg-surface-muted">
                       {vehPreview}
                     </div>
                   </FormField>
@@ -668,7 +752,7 @@ export default function ApiKeys() {
                 <p className="text-[13px] font-semibold text-text mb-3">Lead</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <FormField label="Prefix">
-                    <input className="form-input bg-[#FAFAFC]" value="TW" disabled />
+                    <input className="form-input bg-surface-muted" value="TW" disabled />
                   </FormField>
                   <FormField label="Middle code" required helper="Letters/numbers only">
                     <input
@@ -695,7 +779,7 @@ export default function ApiKeys() {
                     />
                   </FormField>
                   <FormField label="Preview">
-                    <div className="form-input flex items-center font-semibold tracking-wide bg-[#FAFAFC]">
+                    <div className="form-input flex items-center font-semibold tracking-wide bg-surface-muted">
                       {ledPreview}
                     </div>
                   </FormField>
@@ -706,7 +790,7 @@ export default function ApiKeys() {
                 <p className="text-[13px] font-semibold text-text mb-3">Customer</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                   <FormField label="Prefix">
-                    <input className="form-input bg-[#FAFAFC]" value="TW" disabled />
+                    <input className="form-input bg-surface-muted" value="TW" disabled />
                   </FormField>
                   <FormField label="Middle code" required helper="Letters/numbers only">
                     <input
@@ -733,7 +817,7 @@ export default function ApiKeys() {
                     />
                   </FormField>
                   <FormField label="Preview">
-                    <div className="form-input flex items-center font-semibold tracking-wide bg-[#FAFAFC]">
+                    <div className="form-input flex items-center font-semibold tracking-wide bg-surface-muted">
                       {cusPreview}
                     </div>
                   </FormField>

@@ -27,7 +27,7 @@ import StatCard from '../components/ui/StatCard'
 import StatusBadge from '../components/ui/StatusBadge'
 import { useToast } from '../context/ToastContext'
 import { getDashboard } from '../api/dashboard'
-import { formatCurrency, formatDate } from '../utils/format'
+import { formatCurrency, formatDate, formatTravelRange } from '../utils/format'
 
 const RANGE_OPTIONS = [
   { value: 'today', label: 'Today' },
@@ -145,7 +145,7 @@ export default function Dashboard() {
         iconColor: '#3B82F6',
         sparkline: sparkFromDaily,
         sparkColor: '#3B82F6',
-        to: '/accounts/outstanding',
+        to: '/payments',
       },
       {
         id: 'fleet',
@@ -484,7 +484,7 @@ export default function Dashboard() {
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[640px]">
                   <thead>
-                    <tr className="border-b border-border bg-[#FAFAFC]">
+                    <tr className="border-b border-border bg-surface-muted">
                       {['#', 'Customer', 'Phone', 'Travel', 'Status', 'Action'].map((h) => (
                         <th
                           key={h}
@@ -509,7 +509,7 @@ export default function Dashboard() {
                       recentLeads.map((l, i) => (
                         <tr
                           key={l.id}
-                          className="border-b border-border last:border-0 hover:bg-[#FAFAFC]/60"
+                          className="border-b border-border last:border-0 hover:bg-surface-muted/60"
                         >
                           <td className="px-4 py-3 text-[12px] text-text-secondary tabular-nums">
                             {l.uniqueId || i + 1}
@@ -517,7 +517,7 @@ export default function Dashboard() {
                           <td className="px-4 py-3 text-[13px] font-medium text-text">{l.name || '—'}</td>
                           <td className="px-4 py-3 text-[12px] text-text-secondary">{l.phone || '—'}</td>
                           <td className="px-4 py-3 text-[12px] text-text-secondary">
-                            {l.travelDate ? formatDate(l.travelDate) : '—'}
+                            {formatTravelRange(l.travelDate, l.travelEndDate)}
                           </td>
                           <td className="px-4 py-3">
                             <StatusBadge status={l.status} />
@@ -561,7 +561,7 @@ export default function Dashboard() {
                     <button
                       key={l.id}
                       type="button"
-                      className="w-full text-left px-4 py-3 hover:bg-[#FAFAFC]/60 flex items-start gap-3"
+                      className="w-full text-left px-4 py-3 hover:bg-surface-muted/60 flex items-start gap-3"
                       onClick={() => navigate(`/leads/${l.code}`)}
                     >
                       <div className="w-9 h-9 rounded-full bg-[#F4F0FF] text-primary flex items-center justify-center shrink-0 text-[11px] font-bold">
@@ -574,14 +574,14 @@ export default function Dashboard() {
                         </p>
                       </div>
                       <span className="text-[11px] text-text-secondary shrink-0">
-                        {l.travelDate ? formatDate(l.travelDate) : '—'}
+                        {formatTravelRange(l.travelDate, l.travelEndDate)}
                       </span>
                     </button>
                   ))
                 )}
               </div>
               {(s?.todayFollowUps > 0 || s?.overdueFollowUps > 0) && (
-                <div className="px-4 py-3 border-t border-border bg-[#FAFAFC] text-[12px] flex justify-between">
+                <div className="px-4 py-3 border-t border-border bg-surface-muted text-[12px] flex justify-between">
                   <span className="text-text-secondary">Follow-ups</span>
                   <span className="font-semibold">
                     {s.todayFollowUps} today · {s.overdueFollowUps} overdue

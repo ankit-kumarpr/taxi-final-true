@@ -1,5 +1,4 @@
 require("dotenv").config();
-const path = require("path");
 const express = require("express");
 const cookieParser = require("cookie-parser");
 const cors = require("cors");
@@ -77,18 +76,7 @@ app.use(compression({ level: 6, threshold: 1024 }));
 app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use(cookieParser());
-app.use(
-    "/uploads",
-    express.static(path.join(__dirname, "uploads"), {
-        setHeaders: (res, filePath) => {
-            if (String(filePath).toLowerCase().endsWith(".pdf")) {
-                res.setHeader("Content-Type", "application/pdf");
-                res.setHeader("Content-Disposition", "inline");
-            }
-        },
-        fallthrough: true,
-    })
-);
+// Files go to Cloudinary — do not expose a public /uploads static tree
 
 const globalLimiter = rateLimit({
     windowMs: 10 * 60 * 1000,

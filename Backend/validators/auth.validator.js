@@ -12,7 +12,13 @@ const registerValidator = [
     body("name").notEmpty().withMessage("Name is required").isLength({ min: 2 }).withMessage("Name must be at least 2 characters"),
     body("email").isEmail().withMessage("Provide a valid email").normalizeEmail(),
     body("phone").notEmpty().withMessage("Phone is required").isMobilePhone().withMessage("Provide a valid phone number"),
-    body("password").isLength({ min: 6 }).withMessage("Password must be at least 6 characters"),
+    body("password")
+        .isLength({ min: 8 })
+        .withMessage("Password must be at least 8 characters")
+        .matches(/[A-Za-z]/)
+        .withMessage("Password must include a letter")
+        .matches(/[0-9]/)
+        .withMessage("Password must include a number"),
     ...addressValidation,
 ];
 

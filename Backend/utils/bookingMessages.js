@@ -1,17 +1,5 @@
 const { formatInr } = require("./leadWorkflow");
-
-const formatTravelDate = (d) => {
-    if (!d) return "—";
-    try {
-        return new Date(d).toLocaleDateString("en-IN", {
-            day: "2-digit",
-            month: "short",
-            year: "numeric",
-        });
-    } catch {
-        return "—";
-    }
-};
+const { formatTravelDateRange } = require("./travelDates");
 
 const buildBookingConfirmMessages = ({
     companyName = "",
@@ -20,6 +8,7 @@ const buildBookingConfirmMessages = ({
     customerName = "",
     bookingNo = "",
     travelDate = null,
+    travelEndDate = null,
     pickupAddress = "",
     dropAddress = "",
     vehicleType = "",
@@ -36,6 +25,7 @@ const buildBookingConfirmMessages = ({
     const total = formatInr(totalAmount);
     const pending = formatInr(totalPending);
     const status = String(paymentStatus || "UNPAID").replace(/_/g, " ");
+    const travelLabel = formatTravelDateRange(travelDate, travelEndDate);
 
     const paymentLines =
         Array.isArray(payments) && payments.length
@@ -57,7 +47,7 @@ const buildBookingConfirmMessages = ({
         `Your booking with ${brand} is confirmed.`,
         ``,
         `Booking ID     : ${booking}`,
-        `Travel date    : ${formatTravelDate(travelDate)}`,
+        `Travel date    : ${travelLabel}`,
         `Pickup         : ${pickupAddress || "—"}`,
         `Drop           : ${dropAddress || "—"}`,
         `Vehicle type   : ${vehicleType || "—"}`,
@@ -93,6 +83,7 @@ const buildAssignmentMessages = ({
     customerName = "",
     bookingNo = "",
     travelDate = null,
+    travelEndDate = null,
     pickupAddress = "",
     pickupTime = "",
     dropAddress = "",
@@ -110,6 +101,7 @@ const buildAssignmentMessages = ({
     const vehNo = String(vehicleNumber || "—").trim();
     const vType = String(vehicleType || "—").trim();
     const vendor = String(vendorName || "").trim();
+    const travelLabel = formatTravelDateRange(travelDate, travelEndDate);
 
     const emailSubject = `Your trip assignment — ${booking} | ${brand}`;
 
@@ -118,7 +110,7 @@ const buildAssignmentMessages = ({
         ``,
         `Your driver and vehicle have been assigned for booking ${booking}.`,
         ``,
-        `Travel date    : ${formatTravelDate(travelDate)}${pickupTime ? ` · ${pickupTime}` : ""}`,
+        `Travel date    : ${travelLabel}${pickupTime ? ` · ${pickupTime}` : ""}`,
         `Pickup         : ${pickupAddress || "—"}`,
         `Drop           : ${dropAddress || "—"}`,
         ``,
@@ -145,12 +137,12 @@ const buildAssignmentMessages = ({
         `Driver: ${driver} (${dPhone})`,
         `Vehicle: ${vehNo}${vType && vType !== "—" ? ` · ${vType}` : ""}`,
         `Pickup: ${pickupAddress || "—"}`,
-        `Date: ${formatTravelDate(travelDate)}${pickupTime ? ` ${pickupTime}` : ""}`,
+        `Date: ${travelLabel}${pickupTime ? ` ${pickupTime}` : ""}`,
         ``,
         `— ${brand}`,
     ].join("\n");
 
-    const sms = `Booking ${booking}: Driver ${driver} ${dPhone}, Vehicle ${vehNo}. Pickup ${formatTravelDate(travelDate)}. - ${brand}`.slice(
+    const sms = `Booking ${booking}: Driver ${driver} ${dPhone}, Vehicle ${vehNo}. Travel ${travelLabel}. - ${brand}`.slice(
         0,
         160
     );
@@ -166,6 +158,7 @@ const buildInvoiceMessages = ({
     invoiceNo = "",
     bookingNo = "",
     travelDate = null,
+    travelEndDate = null,
     pickupAddress = "",
     dropAddress = "",
     grandTotal = 0,
@@ -178,6 +171,7 @@ const buildInvoiceMessages = ({
     const name = String(customerName || "Customer").trim();
     const inv = String(invoiceNo || "—").trim();
     const bkg = String(bookingNo || "—").trim();
+    const travelLabel = formatTravelDateRange(travelDate, travelEndDate);
 
     const emailSubject = `Invoice ${inv} — ${brand}`;
     const email = [
@@ -187,7 +181,7 @@ const buildInvoiceMessages = ({
         ``,
         `Invoice No     : ${inv}`,
         `Booking ID     : ${bkg}`,
-        `Travel date    : ${formatTravelDate(travelDate)}`,
+        `Travel date    : ${travelLabel}`,
         `Pickup         : ${pickupAddress || "—"}`,
         `Drop           : ${dropAddress || "—"}`,
         driverName ? `Driver         : ${driverName}` : null,
@@ -211,12 +205,13 @@ const buildInvoiceMessages = ({
         `Hi ${name}, here is your invoice ✅`,
         `Invoice: ${inv}`,
         `Booking: ${bkg}`,
+        `Travel: ${travelLabel}`,
         `Total: ${formatInr(grandTotal)} · Paid: ${formatInr(amountPaid)}`,
         amountDue > 0.001 ? `Due: ${formatInr(amountDue)}` : `Fully paid`,
         `— ${brand}`,
     ].join("\n");
 
-    const sms = `Invoice ${inv}: Total ${formatInr(grandTotal)}, Paid ${formatInr(amountPaid)}. Booking ${bkg}. - ${brand}`.slice(
+    const sms = `Invoice ${inv}: Travel ${travelLabel}. Total ${formatInr(grandTotal)}, Paid ${formatInr(amountPaid)}. Booking ${bkg}. - ${brand}`.slice(
         0,
         160
     );

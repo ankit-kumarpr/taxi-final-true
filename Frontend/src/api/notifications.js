@@ -34,6 +34,9 @@ export const markAllNotificationsRead = () =>
 export const deleteNotification = (id) =>
   apiRequest(`/admin/notifications/${id}`, { method: 'DELETE' })
 
+export const deleteAllNotifications = () =>
+  apiRequest('/admin/notifications', { method: 'DELETE' })
+
 export const getNotificationPreferences = () =>
   apiRequest('/admin/notifications/preferences')
 

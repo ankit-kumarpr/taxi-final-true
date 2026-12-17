@@ -2,6 +2,11 @@ const PDFDocument = require("pdfkit");
 const https = require("https");
 const http = require("http");
 const { formatInr } = require("./leadWorkflow");
+const {
+    formatTravelDate,
+    formatTravelDateRange,
+    resolveTravelEndDate,
+} = require("./travelDates");
 
 const fetchBuffer = (url, redirectsLeft = 3) =>
     new Promise((resolve) => {
@@ -216,9 +221,17 @@ const buildQuotationPdf = async (quotation, company) => {
     drawText(metaRight, left, y, { width: pageWidth, align: "right" });
     y += 18;
 
+    const travelEnd = resolveTravelEndDate(q.travelDate, q.travelEndDate, q.totalDays);
+    const isMultiDay = Boolean(travelEnd) && Number(q.totalDays || 1) > 1;
     const rows = [
         ["Client Name", `${q.customerName || ""} - ${q.customerPhone || ""}`],
-        ["Travelling Date", fmtDate(q.travelDate)],
+        [
+            "Travelling Date",
+            isMultiDay
+                ? formatTravelDate(q.travelDate)
+                : formatTravelDateRange(q.travelDate, travelEnd),
+        ],
+        ...(isMultiDay ? [["End Date", formatTravelDate(travelEnd)]] : []),
         ["Pickup Time", q.pickupTime || "—"],
         ["Pickup Address", q.pickupAddress || "—"],
         ["Drop Address", q.dropAddress || "—"],
@@ -237,7 +250,16 @@ const buildQuotationPdf = async (quotation, company) => {
         ],
     ];
     if (Number(q.discount) > 0) rows.push(["Discount", formatInr(q.discount)]);
-    if (Number(q.additionalCharges) > 0) {
+    if (Number(q.tollCharges) > 0) rows.push(["Toll Charges", formatInr(q.tollCharges)]);
+    if (Number(q.parkingCharges) > 0) {
+        rows.push(["Parking Charges", formatInr(q.parkingCharges)]);
+    }
+    if (Number(q.otherCharges) > 0) rows.push(["Other Charges", formatInr(q.otherCharges)]);
+    const breakdownSum =
+        (Number(q.tollCharges) || 0) +
+        (Number(q.parkingCharges) || 0) +
+        (Number(q.otherCharges) || 0);
+    if (Number(q.additionalCharges) > 0 && breakdownSum <= 0) {
         rows.push(["Additional Charges", formatInr(q.additionalCharges)]);
     }
     rows.push([

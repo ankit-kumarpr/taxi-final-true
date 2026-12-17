@@ -152,6 +152,57 @@ const bookingSchema = new mongoose.Schema(
             ref: "User",
             default: null,
         },
+        /** Optional amounts set at fleet assign (driver settlement) */
+        driverFare: { type: Number, default: null, min: 0 },
+        driverAdvancePaid: { type: Number, default: null, min: 0 },
+        /** Auto: max(0, driverFare - driverAdvancePaid) when fare is set */
+        driverPending: { type: Number, default: null, min: 0 },
+
+        /**
+         * Company → driver payout for this trip (accounts desk).
+         * Separate from driverReceived (customer paid to driver).
+         */
+        driverPayoutPaid: { type: Number, default: 0, min: 0 },
+        driverPayoutStatus: {
+            type: String,
+            enum: ["UNPAID", "PARTIAL", "PAID"],
+            default: "UNPAID",
+        },
+        driverPayoutLocked: { type: Boolean, default: false },
+        driverPayoutLockedAt: { type: Date, default: null },
+        driverPayoutLockedBy: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "User",
+            default: null,
+        },
+        driverPayoutLastMethod: { type: String, default: "", trim: true },
+        driverPayoutLastReference: { type: String, default: "", trim: true },
+        driverPayoutLastNotes: { type: String, default: "", trim: true },
+        driverPayoutLastAt: { type: Date, default: null },
+        driverPayoutHistory: [
+            {
+                amount: { type: Number, required: true, min: 0.01 },
+                method: { type: String, default: "", trim: true },
+                reference: { type: String, default: "", trim: true },
+                notes: { type: String, default: "", trim: true },
+                paymentDate: { type: Date, default: Date.now },
+                proof: {
+                    url: { type: String, default: "" },
+                    publicId: { type: String, default: "" },
+                    resourceType: { type: String, default: "image" },
+                    originalName: { type: String, default: "" },
+                    mimeType: { type: String, default: "" },
+                    size: { type: Number, default: 0 },
+                    uploadedAt: { type: Date, default: null },
+                },
+                recordedBy: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: "User",
+                    default: null,
+                },
+                createdAt: { type: Date, default: Date.now },
+            },
+        ],
         /** Required when fleet is changed after trip start */
         fleetChangeReason: { type: String, default: "", trim: true },
         fleetChangedAt: { type: Date, default: null },

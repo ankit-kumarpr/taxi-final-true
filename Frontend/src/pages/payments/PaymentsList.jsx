@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Download, Eye, Ban, RefreshCw } from 'lucide-react'
+import { Eye, Ban, RefreshCw } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import SearchInput from '../../components/ui/SearchInput'
 import FilterDropdown from '../../components/ui/FilterDropdown'
@@ -16,10 +16,9 @@ import { useListQuery } from '../../hooks/useListQuery'
 import {
   listAllPayments,
   voidPayment,
-  exportPaymentsCsv,
   PAID_TO_OPTIONS,
   PAYMENT_METHOD_OPTIONS,
-} from '../../api/accounts'
+} from '../../api/payments'
 import { formatCurrency, formatDate } from '../../utils/format'
 
 export default function PaymentsList() {
@@ -48,7 +47,6 @@ export default function PaymentsList() {
   const [voidTarget, setVoidTarget] = useState(null)
   const [voidReason, setVoidReason] = useState('')
   const [voidBusy, setVoidBusy] = useState(false)
-  const [exportBusy, setExportBusy] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -115,46 +113,15 @@ export default function PaymentsList() {
     }
   }
 
-  const handleExport = async () => {
-    setExportBusy(true)
-    try {
-      const params = {}
-      if (filters.paidTo) params.paidTo = filters.paidTo
-      if (filters.paymentMethod) params.paymentMethod = filters.paymentMethod
-      if (filters.voided) params.voided = filters.voided
-      if (filters.driver) params.driver = filters.driver
-      if (filters.dateFrom) params.dateFrom = filters.dateFrom
-      if (filters.dateTo) params.dateTo = filters.dateTo
-      await exportPaymentsCsv(params)
-      addToast('CSV downloaded', 'success')
-    } catch (err) {
-      addToast(err.message || 'Export failed', 'error')
-    } finally {
-      setExportBusy(false)
-    }
-  }
-
   return (
     <div>
       <PageHeader
         title="Payments"
-        subtitle="All payment records across leads — filter, void, export."
+        subtitle="All payment records across leads — filter and void."
         actions={
-          <div className="flex gap-2 flex-wrap">
-            <button type="button" className="btn btn-secondary" onClick={load} title="Refresh">
-              <RefreshCw size={14} />
-            </button>
-            {can('accounts.export') || can('accounts.view') ? (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={exportBusy}
-                onClick={handleExport}
-              >
-                <Download size={14} /> {exportBusy ? '…' : 'Export CSV'}
-              </button>
-            ) : null}
-          </div>
+          <button type="button" className="btn btn-secondary" onClick={load} title="Refresh">
+            <RefreshCw size={14} />
+          </button>
         }
       />
 
@@ -229,7 +196,7 @@ export default function PaymentsList() {
           <div className="card overflow-x-auto">
             <table className="w-full text-left min-w-[1000px]">
               <thead>
-                <tr className="border-b border-border bg-[#FAFAFC] text-[11px] uppercase text-text-secondary">
+                <tr className="border-b border-border bg-surface-muted text-[11px] uppercase text-text-secondary">
                   <th className="px-4 py-3 font-medium">Sr.</th>
                   <th className="px-4 py-3 font-medium">Date</th>
                   <th className="px-4 py-3 font-medium">Amount</th>
@@ -251,7 +218,7 @@ export default function PaymentsList() {
                   return (
                     <tr
                       key={r.id}
-                      className="border-b border-border last:border-0 hover:bg-[#FAFAFC]/50"
+                      className="border-b border-border last:border-0 hover:bg-surface-muted/50"
                     >
                       <td className="px-4 py-3 text-[12px] text-text-secondary tabular-nums">
                         {srNo}
@@ -318,7 +285,7 @@ export default function PaymentsList() {
                               label: 'Void payment',
                               icon: Ban,
                               tone: 'danger',
-                              hidden: r.isVoid || !(can('accounts.payments') || can('leads.payments')),
+                              hidden: r.isVoid || !can('leads.payments'),
                               onClick: () => {
                                 setVoidReason('')
                                 setVoidTarget(r)

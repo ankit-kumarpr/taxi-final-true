@@ -7,7 +7,6 @@ import { useToast } from '../../context/ToastContext'
 import { createVendor, getVendor, updateVendor } from '../../api/vendors'
 import { convertDriverToVendor, getDriver } from '../../api/drivers'
 import { listVendorTypes } from '../../api/vendorTypes'
-import { getCompany } from '../../api/company'
 
 const STEPS = [
   { key: 'company', label: 'Company' },
@@ -110,18 +109,11 @@ export default function VendorForm() {
   const [loading, setLoading] = useState(isEdit || isConvert)
   const [errors, setErrors] = useState({})
   const [sourceDriverLabel, setSourceDriverLabel] = useState('')
-  const [globalSharePercent, setGlobalSharePercent] = useState(80)
 
   useEffect(() => {
     listVendorTypes({ status: 'ACTIVE', limit: 100, page: 1 })
       .then((json) => setVendorTypes(Array.isArray(json.data) ? json.data : []))
       .catch(() => setVendorTypes([]))
-    getCompany()
-      .then((json) => {
-        const pct = Number(json.data?.defaultVendorSharePercent)
-        setGlobalSharePercent(Number.isFinite(pct) ? pct : 80)
-      })
-      .catch(() => setGlobalSharePercent(80))
   }, [])
 
   useEffect(() => {
@@ -168,13 +160,9 @@ export default function VendorForm() {
           password: '',
           confirmPassword: '',
           status: v.status || 'ACTIVE',
-          useGlobalShare: v.useGlobalShare !== false && (v.sharePercent == null || v.sharePercent === ''),
-          sharePercent:
-            v.sharePercent != null && v.sharePercent !== '' ? String(v.sharePercent) : '',
+          useGlobalShare: true,
+          sharePercent: '',
         })
-        if (v.defaultVendorSharePercent != null) {
-          setGlobalSharePercent(Number(v.defaultVendorSharePercent) || 80)
-        }
         setExistingDocs(Array.isArray(v.documents) ? v.documents : [])
         setRemoveDocumentIds([])
         setFiles({})
@@ -302,12 +290,6 @@ export default function VendorForm() {
       }
       if (form.aadhaarNumber && form.aadhaarNumber.length !== 12) {
         next.aadhaarNumber = 'Must be 12 digits'
-      }
-      if (!form.useGlobalShare) {
-        const pct = Number(form.sharePercent)
-        if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
-          next.sharePercent = 'Enter a % between 0 and 100'
-        }
       }
     }
     if (index === 1) {
@@ -461,8 +443,8 @@ export default function VendorForm() {
         username: form.username.trim().toLowerCase(),
         password: form.password,
         status: form.status,
-        useGlobalShare: form.useGlobalShare,
-        sharePercent: form.useGlobalShare ? '' : form.sharePercent,
+        useGlobalShare: true,
+        sharePercent: '',
         files,
         otherFiles,
         removeDocumentIds,
@@ -564,44 +546,6 @@ export default function VendorForm() {
                     </option>
                   ))}
                 </select>
-              </FormField>
-              <FormField
-                label="Vendor share %"
-                className="sm:col-span-2"
-                error={errors.sharePercent}
-                helper={
-                  form.useGlobalShare
-                    ? `Using company default (${globalSharePercent}%). Uncheck to set a custom % for this vendor.`
-                    : 'Custom share for this vendor only. Company default stays unchanged for other vendors.'
-                }
-              >
-                <label className="flex items-center gap-2 text-[13px] text-text mb-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.useGlobalShare}
-                    onChange={(e) => {
-                      const checked = e.target.checked
-                      setForm((prev) => ({
-                        ...prev,
-                        useGlobalShare: checked,
-                        sharePercent: checked ? '' : prev.sharePercent || String(globalSharePercent),
-                      }))
-                    }}
-                  />
-                  Use company default ({globalSharePercent}%)
-                </label>
-                {!form.useGlobalShare && (
-                  <input
-                    className="form-input"
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.01"
-                    value={form.sharePercent}
-                    onChange={(e) => setField('sharePercent', e.target.value)}
-                    placeholder="e.g. 75"
-                  />
-                )}
               </FormField>
               {/* TODO: re-enable Contact Person / Owner Name when needed
               <FormField label="Contact Person Name">
@@ -811,7 +755,7 @@ export default function VendorForm() {
                     onChange={(e) => onPickFile(field.key, e.target.files)}
                   />
                   {files[field.key] ? (
-                    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md border border-border bg-[#FAFAFC] px-2.5 py-1.5">
+                    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md border border-border bg-surface-muted px-2.5 py-1.5">
                       <p className="text-[12px] text-text truncate" title={files[field.key].name}>
                         New: {files[field.key].name}
                       </p>
@@ -824,7 +768,7 @@ export default function VendorForm() {
                       </button>
                     </div>
                   ) : existingByKey[field.key] ? (
-                    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md border border-border bg-[#FAFAFC] px-2.5 py-1.5">
+                    <div className="mt-1.5 flex items-center justify-between gap-2 rounded-md border border-border bg-surface-muted px-2.5 py-1.5">
                       <a
                         href={existingByKey[field.key].url}
                         target="_blank"
@@ -860,7 +804,7 @@ export default function VendorForm() {
                     {otherFiles.map((file, index) => (
                       <li
                         key={`${file.name}-${file.size}-${index}`}
-                        className="flex items-center justify-between gap-2 rounded-md border border-border bg-[#FAFAFC] px-2.5 py-1.5"
+                        className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface-muted px-2.5 py-1.5"
                       >
                         <p className="text-[12px] text-text truncate" title={file.name}>
                           New: {file.name}
@@ -892,7 +836,7 @@ export default function VendorForm() {
                     {existingOthers.map((d) => (
                       <li
                         key={docKey(d)}
-                        className="flex items-center justify-between gap-2 rounded-md border border-border bg-[#FAFAFC] px-2.5 py-1.5"
+                        className="flex items-center justify-between gap-2 rounded-md border border-border bg-surface-muted px-2.5 py-1.5"
                       >
                         <a
                           href={d.url}

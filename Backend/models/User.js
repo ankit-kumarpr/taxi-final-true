@@ -40,7 +40,7 @@ const userSchema = new mongoose.Schema(
         },
         email: { type: String, required: true, unique: true, lowercase: true },
         phone: { type: String, required: true, unique: true },
-        password: { type: String, required: true },
+        password: { type: String, required: true, select: false },
         userType: {
             type: String,
             enum: ["ADMIN"],
@@ -65,12 +65,12 @@ const userSchema = new mongoose.Schema(
         },
         /**
          * Full bypass — owner / main admin.
-         * Default undefined so existing DB users are promoted to super on first resolve
-         * (mongoose default:false was locking everyone out).
+         * Explicit true = super. Explicit false = never auto-promoted.
+         * Legacy null kept as super in resolvePermissions (old owner docs only).
          */
         isSuperAdmin: {
             type: Boolean,
-            default: undefined,
+            default: false,
         },
         /**
          * Option C micro overrides on top of designation template:
@@ -85,7 +85,11 @@ const userSchema = new mongoose.Schema(
             type: [employeeDocumentSchema],
             default: [],
         },
-        refreshToken: { type: String },
+        refreshToken: { type: String, select: false },
+        /** Bumped on logout / password change — invalidates outstanding access JWTs */
+        tokenVersion: { type: Number, default: 0 },
+        loginFailedAttempts: { type: Number, default: 0 },
+        loginLockUntil: { type: Date, default: null },
         createdBy: {
             type: mongoose.Schema.Types.ObjectId,
             ref: "User",

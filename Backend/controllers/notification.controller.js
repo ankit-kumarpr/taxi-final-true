@@ -122,6 +122,20 @@ const deleteNotification = async (req, res, next) => {
     }
 };
 
+/** DELETE /admin/notifications — clear all for current user */
+const deleteAllNotifications = async (req, res, next) => {
+    try {
+        const result = await Notification.deleteMany({ user: req.user._id });
+        res.status(200).json({
+            success: true,
+            data: { deleted: result.deletedCount || 0 },
+            message: "All notifications deleted",
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 /** GET /admin/notifications/preferences */
 const getPreferences = async (req, res, next) => {
     try {
@@ -173,6 +187,7 @@ module.exports = {
     markRead,
     markAllRead,
     deleteNotification,
+    deleteAllNotifications,
     getPreferences,
     updatePreferences,
 };

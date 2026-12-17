@@ -3,6 +3,7 @@ const https = require("https");
 const http = require("http");
 const { formatInr } = require("./leadWorkflow");
 const { formatAddress } = require("./quotationPdf");
+const { formatTravelDateRange } = require("./travelDates");
 
 const fetchBuffer = (url, redirectsLeft = 3) =>
     new Promise((resolve) => {
@@ -167,9 +168,24 @@ const buildInvoicePdf = async (invoice, company = {}) => {
     const discount = numOrZero(inv.discount);
     const otherCharges = numOrZero(inv.additionalCharges);
     const nightCharges = numOrZero(inv.nightCharges);
+    const parseFeeAmount = (v) => {
+        if (v == null || v === "") return 0;
+        const s = String(v).trim().toLowerCase();
+        if (!s || s === "inclusive" || s === "—" || s === "-" || s === "na" || s === "n/a") {
+            return 0;
+        }
+        const n = Number(String(v).replace(/[^\d.]/g, ""));
+        return Number.isFinite(n) ? n : 0;
+    };
+    const tollAmt = parseFeeAmount(inv.tollPlaza);
+    const parkingAmt = parseFeeAmount(inv.parkingFee);
+    const extrasTotal = Math.round((tollAmt + parkingAmt + otherCharges + nightCharges) * 100) / 100;
     let gstPercent = numOrZero(inv.gstPercent);
     let gstAmount = numOrZero(inv.gstAmount);
-    let grandTotal = firstPositive(inv.grandTotal, lineSum + gstAmount - discount + otherCharges);
+    let grandTotal = firstPositive(
+        inv.grandTotal,
+        lineSum + gstAmount - discount + extrasTotal
+    );
     let amountPaid = firstPositive(inv.amountPaid, paidFromSnapshot);
     let amountDue = Math.max(0, numOrZero(inv.amountDue));
     if (amountDue <= 0 && grandTotal > 0) {
@@ -183,8 +199,7 @@ const buildInvoicePdf = async (invoice, company = {}) => {
         inv.lineItems?.[0]?.amount,
         inv.lineItems?.[0]?.unitPrice,
         grandTotal > 0 && gstAmount >= 0
-            ? Math.round((grandTotal - gstAmount + discount - otherCharges - nightCharges) * 100) /
-                  100
+            ? Math.round((grandTotal - gstAmount + discount - extrasTotal) * 100) / 100
             : 0,
         grandTotal
     );
@@ -197,13 +212,24 @@ const buildInvoicePdf = async (invoice, company = {}) => {
         gstPercent = Math.round((gstAmount / journeyFare) * 10000) / 100;
     }
     if (grandTotal <= 0 && journeyFare > 0) {
-        grandTotal = Math.round((journeyFare + gstAmount - discount + otherCharges + nightCharges) * 100) / 100;
+        grandTotal =
+            Math.round((journeyFare + gstAmount - discount + extrasTotal) * 100) / 100;
     }
 
     const halfGst = Math.round((gstAmount / 2) * 100) / 100;
     const halfPct = Math.round((gstPercent / 2) * 100) / 100;
-    const tollPlaza = inv.tollPlaza != null && inv.tollPlaza !== "" ? inv.tollPlaza : "Inclusive";
-    const parkingFee = inv.parkingFee != null && inv.parkingFee !== "" ? inv.parkingFee : "—";
+    const tollPlaza =
+        inv.tollPlaza != null && inv.tollPlaza !== ""
+            ? inv.tollPlaza
+            : tollAmt > 0
+              ? String(tollAmt)
+              : "Inclusive";
+    const parkingFee =
+        inv.parkingFee != null && inv.parkingFee !== ""
+            ? inv.parkingFee
+            : parkingAmt > 0
+              ? String(parkingAmt)
+              : "—";
 
     const paymentLabel = (() => {
         if (amountDue <= 0.001 && amountPaid > 0) {
@@ -328,7 +354,7 @@ const buildInvoicePdf = async (invoice, company = {}) => {
         ["To", inv.dropAddress || "—"],
         ["Pickup", inv.pickupAddress || "—"],
         ["Drop", inv.dropAddress || "—"],
-        ["Date", fmtDate(inv.travelDate)],
+        ["Date", formatTravelDateRange(inv.travelDate, inv.travelEndDate)],
         ["Vehicle No", inv.vehicleNumber || "—"],
         ["Type", inv.vehicleType || "—"],
         ["Journey Type", inv.travelType || "—"],

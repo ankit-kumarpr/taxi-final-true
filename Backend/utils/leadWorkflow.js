@@ -13,6 +13,7 @@ const assertTransition = (
         allowAssign = false,
         allowTripStart = false,
         allowTripComplete = false,
+        allowAccept = false,
     } = {}
 ) => {
     const prev = String(from || "").toUpperCase();
@@ -26,6 +27,14 @@ const assertTransition = (
 
     if (TERMINAL_STATUSES.includes(prev) && next !== prev) {
         const err = new Error(`Cannot change status from terminal state ${prev}`);
+        err.status = 400;
+        throw err;
+    }
+
+    if (next === "QUOTATION_ACCEPTED" && !allowAccept) {
+        const err = new Error(
+            "QUOTATION_ACCEPTED is only set when a quotation is accepted — cannot set manually"
+        );
         err.status = 400;
         throw err;
     }
@@ -47,7 +56,9 @@ const assertTransition = (
     }
 
     if (next === "TRIP_STARTED" && !allowTripStart) {
-        const err = new Error("TRIP_STARTED is only set via Start Trip (admin)");
+        const err = new Error(
+            "Trip start step was removed — assign fleet then complete the trip from Assigned"
+        );
         err.status = 400;
         throw err;
     }
@@ -98,6 +109,7 @@ const changeLeadStatus = async (
         reason = "",
         notes = "",
         viaSend = false,
+        viaAccept = false,
         viaBooking = false,
         viaAssign = false,
         viaTripStart = false,
@@ -122,6 +134,7 @@ const changeLeadStatus = async (
         allowAssign: viaAssign,
         allowTripStart: viaTripStart,
         allowTripComplete: viaTripComplete,
+        allowAccept: viaAccept,
     });
 
     lead.status = next;
@@ -197,11 +210,21 @@ const calcQuotationTotals = ({
     gstPercent = 18,
     discount = 0,
     additionalCharges = 0,
+    tollCharges = 0,
+    parkingCharges = 0,
+    otherCharges = 0,
 }) => {
     const base = Math.max(0, Number(baseFare) || 0);
     const gstP = Math.min(100, Math.max(0, Number(gstPercent) || 0));
     const disc = Math.max(0, Number(discount) || 0);
-    const add = Math.max(0, Number(additionalCharges) || 0);
+    const toll = Math.max(0, Number(tollCharges) || 0);
+    const parking = Math.max(0, Number(parkingCharges) || 0);
+    const other = Math.max(0, Number(otherCharges) || 0);
+    const breakdownSum = Math.round((toll + parking + other) * 100) / 100;
+    const hasBreakdown = toll > 0 || parking > 0 || other > 0;
+    const add = hasBreakdown
+        ? breakdownSum
+        : Math.max(0, Number(additionalCharges) || 0);
     const taxable = Math.max(0, base);
     const gstAmount = Math.round(((taxable * gstP) / 100) * 100) / 100;
     const grandTotal = Math.round((taxable + gstAmount - disc + add) * 100) / 100;
@@ -210,6 +233,9 @@ const calcQuotationTotals = ({
         gstPercent: gstP,
         gstAmount,
         discount: disc,
+        tollCharges: toll,
+        parkingCharges: parking,
+        otherCharges: other,
         additionalCharges: add,
         grandTotal: Math.max(0, grandTotal),
     };

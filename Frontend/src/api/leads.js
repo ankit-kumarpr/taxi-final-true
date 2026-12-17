@@ -1,4 +1,5 @@
-import { apiRequest, API_URL, getAccessToken } from './client'
+import { apiRequest, API_URL, authFetch } from './client'
+import { downloadListExport } from './exportDownload'
 
 export const LEAD_SOURCES = [
   { value: 'CALL', label: 'Call' },
@@ -13,9 +14,10 @@ export const LEAD_STATUSES = [
   { value: 'NEW', label: 'New' },
   { value: 'FOLLOW_UP', label: 'Follow Up' },
   { value: 'QUOTATION_SENT', label: 'Quotation Sent' },
+  { value: 'QUOTATION_ACCEPTED', label: 'Quotation Accepted' },
   { value: 'UNASSIGNED', label: 'Unassigned' },
   { value: 'ASSIGNED', label: 'Assigned' },
-  { value: 'TRIP_STARTED', label: 'Trip Started' },
+  { value: 'TRIP_STARTED', label: 'Assigned' }, // legacy — trip-start step removed
   { value: 'COMPLETED', label: 'Completed' },
   { value: 'LOST', label: 'Lost' },
   { value: 'CANCELLED', label: 'Cancelled' },
@@ -27,11 +29,21 @@ export function calcQuotationTotals({
   gstPercent = 18,
   discount = 0,
   additionalCharges = 0,
+  tollCharges = 0,
+  parkingCharges = 0,
+  otherCharges = 0,
 } = {}) {
   const base = Math.max(0, Number(baseFare) || 0)
   const gstP = Math.min(100, Math.max(0, Number(gstPercent) || 0))
   const disc = Math.max(0, Number(discount) || 0)
-  const add = Math.max(0, Number(additionalCharges) || 0)
+  const toll = Math.max(0, Number(tollCharges) || 0)
+  const parking = Math.max(0, Number(parkingCharges) || 0)
+  const other = Math.max(0, Number(otherCharges) || 0)
+  const breakdownSum = Math.round((toll + parking + other) * 100) / 100
+  const add =
+    toll > 0 || parking > 0 || other > 0
+      ? breakdownSum
+      : Math.max(0, Number(additionalCharges) || 0)
   const gstAmount = Math.round(((base * gstP) / 100) * 100) / 100
   const grandTotal = Math.round((base + gstAmount - disc + add) * 100) / 100
   return {
@@ -39,6 +51,9 @@ export function calcQuotationTotals({
     gstPercent: gstP,
     gstAmount,
     discount: disc,
+    tollCharges: toll,
+    parkingCharges: parking,
+    otherCharges: other,
     additionalCharges: add,
     grandTotal: Math.max(0, grandTotal),
   }
@@ -59,6 +74,12 @@ function toQuery(params = {}) {
 
 export const listLeads = (params = {}) =>
   apiRequest(`/admin/leads/list${toQuery(params)}`)
+
+export const exportLeadsExcel = (params = {}) =>
+  downloadListExport('/admin/leads/export.xlsx', params, 'leads.xlsx')
+
+export const exportLeadsPdf = (params = {}) =>
+  downloadListExport('/admin/leads/export.pdf', params, 'leads.pdf')
 
 export const getLead = (code) =>
   apiRequest(`/admin/leads/details/${code}`)
@@ -140,18 +161,16 @@ export function downloadQuotationPdfUrl(code, quotationId) {
 }
 
 export async function downloadQuotationPdf(code, quotationId, filename = 'quotation.pdf') {
-  const token = getAccessToken()
   let res
   try {
-    res = await fetch(downloadQuotationPdfUrl(code, quotationId), {
+    res = await authFetch(downloadQuotationPdfUrl(code, quotationId), {
       method: 'GET',
-      credentials: 'include',
       headers: {
         Accept: 'application/pdf,application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
     })
-  } catch {
+  } catch (err) {
+    if (err?.code === 'SESSION_EXPIRED') throw err
     throw new Error('Could not reach server to download PDF. Is the backend running?')
   }
 
@@ -224,6 +243,10 @@ export function buildPaymentRecordFormData(payload = {}) {
     paymentDate,
     notes,
     proof,
+    driverId,
+    driverCode,
+    paymentType,
+    allowAnySide,
   } = payload
   if (amount != null) fd.append('amount', String(amount))
   if (paidTo != null) fd.append('paidTo', paidTo)
@@ -231,6 +254,10 @@ export function buildPaymentRecordFormData(payload = {}) {
   if (transactionReference != null) fd.append('transactionReference', transactionReference)
   if (paymentDate != null) fd.append('paymentDate', paymentDate)
   if (notes != null) fd.append('notes', notes)
+  if (driverId) fd.append('driverId', driverId)
+  if (driverCode) fd.append('driverCode', driverCode)
+  if (paymentType) fd.append('paymentType', paymentType)
+  if (allowAnySide) fd.append('allowAnySide', 'true')
   if (proof?.file) fd.append('proof', proof.file)
   return fd
 }
@@ -252,6 +279,9 @@ export const confirmBooking = (code, body = {}) =>
 
 export const assignFleet = (code, body = {}) =>
   apiRequest(`/admin/leads/${code}/assign-fleet`, { method: 'POST', body })
+
+export const updateFleetDriverFare = (code, body = {}) =>
+  apiRequest(`/admin/leads/${code}/fleet-fare`, { method: 'PATCH', body })
 
 export const startTrip = (code, body = {}) =>
   apiRequest(`/admin/leads/${code}/start-trip`, { method: 'POST', body })
@@ -286,18 +316,16 @@ export function invoicePdfUrl(code, invoiceId) {
 
 /** Open / download Trueway-style invoice PDF */
 export async function downloadInvoicePdf(code, invoiceId, filename = 'invoice.pdf', { open = true } = {}) {
-  const token = getAccessToken()
   let res
   try {
-    res = await fetch(invoicePdfUrl(code, invoiceId), {
+    res = await authFetch(invoicePdfUrl(code, invoiceId), {
       method: 'GET',
-      credentials: 'include',
       headers: {
         Accept: 'application/pdf,application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
     })
-  } catch {
+  } catch (err) {
+    if (err?.code === 'SESSION_EXPIRED') throw err
     throw new Error('Could not reach server to open invoice PDF. Is the backend running?')
   }
 
@@ -362,8 +390,16 @@ function loadRazorpayScript() {
 /**
  * Create order → open Razorpay Checkout → verify + record payment.
  */
-export async function payWithRazorpay(code, { amount, paidTo = 'COMPANY', paymentConfig } = {}) {
-  const orderJson = await createRazorpayOrder(code, { amount, paidTo, paymentConfig })
+export async function payWithRazorpay(
+  code,
+  { amount, paidTo = 'COMPANY', paymentConfig, paymentTotalAmount } = {}
+) {
+  const orderJson = await createRazorpayOrder(code, {
+    amount,
+    paidTo,
+    paymentConfig,
+    paymentTotalAmount,
+  })
   const order = orderJson.data
   if (!order?.orderId || !order?.keyId) {
     throw new Error(orderJson.message || 'Could not create Razorpay order')

@@ -60,6 +60,7 @@ const invoiceSchema = new mongoose.Schema(
 
         bookingNo: { type: String, default: "", trim: true },
         travelDate: { type: Date, default: null },
+        travelEndDate: { type: Date, default: null },
         pickupAddress: { type: String, default: "", trim: true },
         dropAddress: { type: String, default: "", trim: true },
         vehicleType: { type: String, default: "", trim: true },

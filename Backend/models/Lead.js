@@ -7,7 +7,8 @@ const LEAD_SOURCES = ["CALL", "WEBSITE", "META", "WHATSAPP", "DIRECT", "EMAIL"];
 
 /**
  * Lead pipeline statuses.
- * UNASSIGNED → ASSIGNED → TRIP_STARTED → COMPLETED
+ * UNASSIGNED → ASSIGNED → COMPLETED
+ * TRIP_STARTED = legacy only (trip-start step removed); treat like ASSIGNED for complete.
  * LOST = lead never converted / dropped; CANCELLED = mid-flow cancel
  * Legacy CONFIRMED → normalized to UNASSIGNED
  */
@@ -15,6 +16,7 @@ const LEAD_STATUSES = [
     "NEW",
     "FOLLOW_UP",
     "QUOTATION_SENT",
+    "QUOTATION_ACCEPTED",
     "UNASSIGNED",
     "ASSIGNED",
     "TRIP_STARTED",
@@ -29,12 +31,14 @@ const TERMINAL_STATUSES = ["LOST", "CANCELLED", "COMPLETED"];
 
 /** Workflow transitions (special statuses only via dedicated APIs) */
 const LEAD_STATUS_TRANSITIONS = {
-    NEW: ["FOLLOW_UP", "QUOTATION_SENT", "LOST", "CANCELLED"],
-    FOLLOW_UP: ["QUOTATION_SENT", "LOST", "CANCELLED"],
-    QUOTATION_SENT: ["UNASSIGNED", "LOST", "CANCELLED"],
+    NEW: ["FOLLOW_UP", "QUOTATION_SENT", "QUOTATION_ACCEPTED", "LOST", "CANCELLED"],
+    FOLLOW_UP: ["QUOTATION_SENT", "QUOTATION_ACCEPTED", "LOST", "CANCELLED"],
+    QUOTATION_SENT: ["QUOTATION_ACCEPTED", "UNASSIGNED", "LOST", "CANCELLED"],
+    QUOTATION_ACCEPTED: ["UNASSIGNED", "LOST", "CANCELLED"],
     UNASSIGNED: ["ASSIGNED", "LOST", "CANCELLED"],
-    ASSIGNED: ["UNASSIGNED", "TRIP_STARTED", "LOST", "CANCELLED"],
-    TRIP_STARTED: ["COMPLETED", "CANCELLED", "LOST"],
+    ASSIGNED: ["UNASSIGNED", "COMPLETED", "LOST", "CANCELLED"],
+    /** Legacy: remaining in-flight trips after start-step removal */
+    TRIP_STARTED: ["COMPLETED", "CANCELLED", "LOST", "ASSIGNED"],
     COMPLETED: [],
     CONFIRMED: ["ASSIGNED", "UNASSIGNED", "LOST", "CANCELLED"],
     LOST: [],
@@ -59,6 +63,7 @@ const leadSchema = new mongoose.Schema(
         },
         name: { type: String, required: true, trim: true },
         phone: { type: String, required: true, trim: true },
+        alternatePhone: { type: String, default: "", trim: true },
         email: {
             type: String,
             default: "",
@@ -78,8 +83,19 @@ const leadSchema = new mongoose.Schema(
         /** Optional enquiry estimate — prefilled into quotation when set */
         tripPrice: { type: Number, default: null, min: 0 },
         gstPercent: { type: Number, default: null, min: 0 },
+        tollCharges: { type: Number, default: null, min: 0 },
+        parkingCharges: { type: Number, default: null, min: 0 },
+        otherCharges: { type: Number, default: null, min: 0 },
         pickupLocation: { type: String, required: true, trim: true },
         dropLocation: { type: String, required: true, trim: true },
+        /** Auto-detected from pickupLocation via geocode + zone polygons */
+        zone: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "Zone",
+            default: null,
+        },
+        pickupLat: { type: Number, default: null },
+        pickupLng: { type: Number, default: null },
         travelDate: { type: Date, required: true },
         travelEndDate: { type: Date, default: null },
         travelTime: { type: String, required: true, trim: true },
@@ -201,6 +217,7 @@ leadSchema.index({ leadSource: 1 });
 leadSchema.index({ tripType: 1 });
 leadSchema.index({ travelDate: 1 });
 leadSchema.index({ assignedTo: 1 });
+leadSchema.index({ zone: 1 });
 leadSchema.index({ createdAt: -1 });
 
 leadSchema.pre("validate", function () {

@@ -3,17 +3,26 @@ const jwt = require("jsonwebtoken");
 /**
  * @param {string} id - User Mongo _id
  * @param {"ADMIN"} [role]
+ * @param {number} [tokenVersion]
  */
-const generateAccessToken = (id, role = "ADMIN") => {
-    return jwt.sign({ id, role }, process.env.JWT_ACCESS_SECRET, {
-        expiresIn: process.env.ACCESS_TOKEN_EXPIRY || "15m",
-    });
+const generateAccessToken = (id, role = "ADMIN", tokenVersion = 0) => {
+    return jwt.sign(
+        { id, role, tv: Number(tokenVersion) || 0 },
+        process.env.JWT_ACCESS_SECRET,
+        {
+            expiresIn: process.env.ACCESS_TOKEN_EXPIRY || "15m",
+        }
+    );
 };
 
-const generateRefreshToken = (id, role = "ADMIN") => {
-    return jwt.sign({ id, role }, process.env.JWT_REFRESH_SECRET, {
-        expiresIn: process.env.REFRESH_TOKEN_EXPIRY || "7d",
-    });
+const generateRefreshToken = (id, role = "ADMIN", tokenVersion = 0) => {
+    return jwt.sign(
+        { id, role, tv: Number(tokenVersion) || 0 },
+        process.env.JWT_REFRESH_SECRET,
+        {
+            expiresIn: process.env.REFRESH_TOKEN_EXPIRY || "7d",
+        }
+    );
 };
 
 const verifyAccessToken = (token) => {

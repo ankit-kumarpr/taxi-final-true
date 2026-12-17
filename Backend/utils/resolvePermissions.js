@@ -6,8 +6,7 @@ const {
 
 /**
  * Option C: designation template + per-user grant/deny.
- * Main / unrestricted ADMIN always gets full access (super).
- * Only staff with designation or explicit overrides are limited.
+ * Super-admin only when isSuperAdmin === true (explicit). Never auto-promote.
  */
 const resolvePermissionsForUser = async (user) => {
     if (!user) {
@@ -17,26 +16,11 @@ const resolvePermissionsForUser = async (user) => {
     const grant = sanitizePermissionList(user.permissionOverrides?.grant || []);
     const deny = sanitizePermissionList(user.permissionOverrides?.deny || []);
     const hasDesignation = Boolean(user.designation);
-    const hasOverrides = grant.length > 0 || deny.length > 0;
 
-    // Unrestricted admin = full power (existing owners + new registerAdmin)
-    const shouldBeSuper =
-        user.isSuperAdmin === true ||
-        user.isSuperAdmin == null ||
-        (!hasDesignation && !hasOverrides);
-
-    if (shouldBeSuper) {
-        if (user.isSuperAdmin !== true) {
-            user.isSuperAdmin = true;
-            try {
-                // Only persist when this is a real mongoose doc
-                if (typeof user.save === "function") {
-                    await user.save();
-                }
-            } catch {
-                // ignore
-            }
-        }
+    // Super only when explicitly true. Legacy null (old owner docs) kept as super
+    // so existing owners are not locked out — never promote from "no designation".
+    // Staff create always sets isSuperAdmin: false.
+    if (user.isSuperAdmin === true || user.isSuperAdmin == null) {
         let allKeys = [...ALL_PERMISSION_KEYS];
         try {
             const Permission = require("../models/Permission");
@@ -79,18 +63,18 @@ const resolvePermissionsForUser = async (user) => {
     };
 };
 
-const userHasPermission = (permissionList, required) => {
-    if (!required) return true;
-    const list = Array.isArray(permissionList) ? permissionList : [];
-    if (Array.isArray(required)) {
-        return required.some((k) => list.includes(k));
-    }
-    return list.includes(required);
+const userHasPermission = (permissions, required) => {
+    const have = new Set(permissions || []);
+    const need = (Array.isArray(required) ? required : [required]).filter(Boolean);
+    if (!need.length) return true;
+    return need.some((k) => have.has(k));
 };
 
-const userHasAllPermissions = (permissionList, requiredKeys) => {
-    const list = Array.isArray(permissionList) ? permissionList : [];
-    return (requiredKeys || []).every((k) => list.includes(k));
+const userHasAllPermissions = (permissions, required) => {
+    const have = new Set(permissions || []);
+    const need = (Array.isArray(required) ? required : [required]).filter(Boolean);
+    if (!need.length) return true;
+    return need.every((k) => have.has(k));
 };
 
 module.exports = {

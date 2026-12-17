@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Eye, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Download, Eye, FileText, Pencil, Plus, Trash2 } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import SearchInput from '../../components/ui/SearchInput'
 import FilterDropdown from '../../components/ui/FilterDropdown'
@@ -13,7 +13,13 @@ import ConfirmationDialog from '../../components/ui/ConfirmationDialog'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { useListQuery } from '../../hooks/useListQuery'
-import { listVehicles, deleteVehicle, changeVehicleStatus } from '../../api/vehicles'
+import {
+  listVehicles,
+  deleteVehicle,
+  changeVehicleStatus,
+  exportVehiclesExcel,
+  exportVehiclesPdf,
+} from '../../api/vehicles'
 import { listCarCategories } from '../../api/carCategories'
 
 const STATUS_OPTIONS = [
@@ -53,6 +59,33 @@ export default function VehiclesList() {
   const [pagination, setPagination] = useState({ total: 0, pages: 1, limit: 10 })
   const [loading, setLoading] = useState(true)
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [exportBusy, setExportBusy] = useState('')
+
+  const buildFilterParams = useCallback(() => {
+    const params = {}
+    if (search) params.search = search
+    if (filters.status) params.status = filters.status
+    if (filters.availability) params.availability = filters.availability
+    if (filters.category) params.category = filters.category
+    return params
+  }, [search, filters.status, filters.availability, filters.category])
+
+  const handleExport = async (kind) => {
+    if (!can('vehicles.view')) {
+      addToast('No export permission', 'error')
+      return
+    }
+    setExportBusy(kind)
+    try {
+      if (kind === 'excel') await exportVehiclesExcel(buildFilterParams())
+      else await exportVehiclesPdf(buildFilterParams())
+      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success')
+    } catch (err) {
+      addToast(err.message || 'Export failed', 'error')
+    } finally {
+      setExportBusy('')
+    }
+  }
 
   useEffect(() => {
     listCarCategories({ limit: 100, page: 1, status: 'ACTIVE' })
@@ -101,11 +134,33 @@ export default function VehiclesList() {
         title="Vehicles"
         subtitle="Fleet vehicles with RC autofill from RegCheck."
         actions={
-          can('vehicles.create') ? (
-            <button type="button" className="btn btn-primary" onClick={() => navigate('/vehicles/new')}>
-              <Plus size={15} /> Add Vehicle
-            </button>
-          ) : null
+          <div className="flex gap-2 flex-wrap">
+            {can('vehicles.view') ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={Boolean(exportBusy)}
+                  onClick={() => handleExport('excel')}
+                >
+                  <Download size={14} /> {exportBusy === 'excel' ? '…' : 'Excel'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={Boolean(exportBusy)}
+                  onClick={() => handleExport('pdf')}
+                >
+                  <FileText size={14} /> {exportBusy === 'pdf' ? '…' : 'PDF'}
+                </button>
+              </>
+            ) : null}
+            {can('vehicles.create') ? (
+              <button type="button" className="btn btn-primary" onClick={() => navigate('/vehicles/new')}>
+                <Plus size={15} /> Add Vehicle
+              </button>
+            ) : null}
+          </div>
         }
       />
 
@@ -157,7 +212,7 @@ export default function VehiclesList() {
           <div className="overflow-x-auto">
             <table className="w-full text-left">
               <thead>
-                <tr className="border-b border-border bg-[#FAFAFC] text-[11px] uppercase tracking-wide text-text-secondary">
+                <tr className="border-b border-border bg-surface-muted text-[11px] uppercase tracking-wide text-text-secondary">
                   <th className="px-4 py-3 font-medium">Sr. No.</th>
                   <th className="px-4 py-3 font-medium">ID</th>
                   <th className="px-4 py-3 font-medium">Vehicle</th>
@@ -173,7 +228,7 @@ export default function VehiclesList() {
               </thead>
               <tbody>
                 {rows.map((r, index) => (
-                  <tr key={r.code} className="border-b border-border last:border-0 hover:bg-[#FAFAFC]/50">
+                  <tr key={r.code} className="border-b border-border last:border-0 hover:bg-surface-muted/50">
                     <td className="px-4 py-3 text-[12px] text-text-secondary">
                       {(page - 1) * limit + index + 1}
                     </td>

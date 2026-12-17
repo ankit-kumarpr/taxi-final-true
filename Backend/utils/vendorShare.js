@@ -1,44 +1,32 @@
-const Company = require("../models/Company");
+/** Fixed system default when vendor has no custom sharePercent. */
+const DEFAULT_VENDOR_SHARE_PERCENT = 80;
 
-let cachedGlobalShare = { at: 0, value: 80 };
+const getGlobalVendorSharePercent = async () => DEFAULT_VENDOR_SHARE_PERCENT;
 
-const getGlobalVendorSharePercent = async () => {
-    const now = Date.now();
-    if (now - cachedGlobalShare.at < 15000) return cachedGlobalShare.value;
-    const company = await Company.findOne({ key: "default" })
-        .select("defaultVendorSharePercent")
-        .lean();
-    const value =
-        company?.defaultVendorSharePercent != null &&
-        Number.isFinite(Number(company.defaultVendorSharePercent))
-            ? Number(company.defaultVendorSharePercent)
-            : 80;
-    cachedGlobalShare = { at: now, value };
-    return value;
-};
+const invalidateVendorShareCache = () => {};
 
-const invalidateVendorShareCache = () => {
-    cachedGlobalShare = { at: 0, value: cachedGlobalShare.value };
-};
-
-const resolveShare = (vendorShare, globalShare) => {
+const resolveShare = (vendorShare, globalShare = DEFAULT_VENDOR_SHARE_PERCENT) => {
+    const global = Number.isFinite(Number(globalShare))
+        ? Number(globalShare)
+        : DEFAULT_VENDOR_SHARE_PERCENT;
     if (vendorShare != null && vendorShare !== "" && Number.isFinite(Number(vendorShare))) {
         return {
             sharePercent: Number(vendorShare),
             useGlobalShare: false,
             effectiveSharePercent: Number(vendorShare),
-            defaultVendorSharePercent: globalShare,
+            defaultVendorSharePercent: global,
         };
     }
     return {
         sharePercent: null,
         useGlobalShare: true,
-        effectiveSharePercent: globalShare,
-        defaultVendorSharePercent: globalShare,
+        effectiveSharePercent: global,
+        defaultVendorSharePercent: global,
     };
 };
 
 module.exports = {
+    DEFAULT_VENDOR_SHARE_PERCENT,
     getGlobalVendorSharePercent,
     invalidateVendorShareCache,
     resolveShare,

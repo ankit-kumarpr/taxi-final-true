@@ -49,7 +49,15 @@ const verifyPaymentSignature = async ({ orderId, paymentId, signature }) => {
         .createHmac("sha256", cfg.keySecret)
         .update(body)
         .digest("hex");
-    return expected === String(signature || "");
+    const got = String(signature || "");
+    try {
+        const a = Buffer.from(expected, "utf8");
+        const b = Buffer.from(got, "utf8");
+        if (a.length !== b.length) return false;
+        return crypto.timingSafeEqual(a, b);
+    } catch {
+        return false;
+    }
 };
 
 module.exports = {

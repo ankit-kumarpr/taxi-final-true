@@ -62,7 +62,7 @@ export default function DataTable({
       <div className="overflow-x-auto">
         <table className="w-full min-w-[700px]">
           <thead>
-            <tr className="border-b border-border bg-[#FAFAFC]">
+            <tr className="border-b border-border bg-surface-muted">
               {selectable && (
                 <th className="w-10 px-4 py-2.5">
                   <input
@@ -98,7 +98,7 @@ export default function DataTable({
           </thead>
           <tbody>
             {pageData.map((row) => (
-              <tr key={row[rowKey]} className="border-b border-border last:border-0 hover:bg-[#FAFAFC] transition-colors">
+              <tr key={row[rowKey]} className="border-b border-border last:border-0 hover:bg-surface-muted transition-colors">
                 {selectable && (
                   <td className="px-4 py-3">
                     <input

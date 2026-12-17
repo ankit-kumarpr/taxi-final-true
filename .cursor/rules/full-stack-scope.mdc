@@ -1,0 +1,15 @@
+---
+description: When user says hata do / kar do, apply the change everywhere that feature exists (FE+BE+UI)
+alwaysApply: true
+---
+
+# Full-stack “everywhere” scope
+
+When the user says **hata do** / remove / delete a field or feature:
+- Remove it from **all** places it appears: Frontend UI, API client payloads, Backend models, controllers, routes, utils, list/detail displays, and related copy — not only the screen they mentioned.
+- Do not leave dead state, form fields, API params, or company/settings UI for that concept unless they explicitly say “sirf UI” / “only frontend”.
+
+When the user says **kar do** / add / implement something:
+- Wire it **end-to-end** where that data belongs (model + API + forms + lists/details as needed), not a single surface only — unless they explicitly limit scope.
+
+If unsure whether a leftover is intentional, prefer full removal/addition and briefly say what was touched.

@@ -19,7 +19,10 @@ const emptyForm = {
   phone: '',
   email: '',
   altPhone: '',
+  locality: '',
   city: '',
+  state: '',
+  pincode: '',
   address: '',
   customerType: 'UNVERIFIED',
   status: 'ACTIVE',
@@ -88,7 +91,10 @@ export default function CustomerForm() {
           phone: c.phone || '',
           email: c.email || '',
           altPhone: c.altPhone || '',
+          locality: c.locality || '',
           city: c.city || '',
+          state: c.state || '',
+          pincode: c.pincode || '',
           address: c.address || '',
           customerType: c.customerType || 'UNVERIFIED',
           status: c.status || 'ACTIVE',
@@ -118,6 +124,9 @@ export default function CustomerForm() {
       e.altPhone = '10-digit phone required'
     }
     if (!form.customerType) e.customerType = 'Required'
+    if (form.pincode.trim() && onlyDigits(form.pincode, 6).length !== 6) {
+      e.pincode = '6-digit pincode required'
+    }
     for (const row of docRows) {
       if (row.file && !String(row.name || '').trim()) {
         e.documents = 'Enter a name for each document'
@@ -147,7 +156,10 @@ export default function CustomerForm() {
         phone: onlyDigits(form.phone, 10),
         email: form.email.trim(),
         altPhone: form.altPhone.trim() ? onlyDigits(form.altPhone, 10) : '',
+        locality: form.locality.trim(),
         city: form.city.trim(),
+        state: form.state.trim(),
+        pincode: form.pincode.trim() ? onlyDigits(form.pincode, 6) : '',
         address: form.address.trim(),
         customerType: form.customerType,
         status: form.status,
@@ -179,7 +191,7 @@ export default function CustomerForm() {
     <div>
       <PageHeader
         title={isEdit ? 'Edit Customer' : 'Add Customer'}
-        subtitle="Default type is Unverified. Add named PDF / image documents as needed."
+        subtitle="Default type is Normal. Add named PDF / image documents as needed."
         actions={
           <button type="button" className="btn btn-secondary" onClick={() => navigate(-1)}>
             <ArrowLeft size={14} /> Back
@@ -261,7 +273,28 @@ export default function CustomerForm() {
               ))}
             </select>
           </FormField>
-          <FormField label="City" helper="Optional">
+          <FormField label="Notes" helper="Optional" className="col-span-full">
+            <textarea
+              className="form-input min-h-[72px]"
+              value={form.notes}
+              onChange={(e) => set('notes', e.target.value)}
+              placeholder="Any note"
+              disabled={saving}
+            />
+          </FormField>
+        </FormSection>
+
+        <FormSection title="Address" columns={4}>
+          <FormField label="Locality" helper="Area / colony">
+            <input
+              className="form-input"
+              value={form.locality}
+              onChange={(e) => set('locality', e.target.value)}
+              placeholder="Locality"
+              disabled={saving}
+            />
+          </FormField>
+          <FormField label="City">
             <input
               className="form-input"
               value={form.city}
@@ -270,21 +303,32 @@ export default function CustomerForm() {
               disabled={saving}
             />
           </FormField>
-          <FormField label="Address" helper="Optional" className="sm:col-span-2 xl:col-span-1">
+          <FormField label="State">
+            <input
+              className="form-input"
+              value={form.state}
+              onChange={(e) => set('state', e.target.value)}
+              placeholder="State"
+              disabled={saving}
+            />
+          </FormField>
+          <FormField label="Pincode" error={errors.pincode}>
+            <input
+              className="form-input"
+              value={form.pincode}
+              onChange={(e) => set('pincode', onlyDigits(e.target.value, 6))}
+              placeholder="6-digit"
+              inputMode="numeric"
+              maxLength={6}
+              disabled={saving}
+            />
+          </FormField>
+          <FormField label="Street / landmark" helper="Optional" className="col-span-full">
             <input
               className="form-input"
               value={form.address}
               onChange={(e) => set('address', e.target.value)}
-              placeholder="Address"
-              disabled={saving}
-            />
-          </FormField>
-          <FormField label="Notes" helper="Optional" className="col-span-full">
-            <textarea
-              className="form-input min-h-[72px]"
-              value={form.notes}
-              onChange={(e) => set('notes', e.target.value)}
-              placeholder="Any note"
+              placeholder="Street, landmark (optional)"
               disabled={saving}
             />
           </FormField>

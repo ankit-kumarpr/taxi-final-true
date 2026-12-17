@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Eye, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Download, Eye, FileText, Pencil, Plus, Trash2 } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import SearchInput from '../../components/ui/SearchInput'
 import FilterDropdown from '../../components/ui/FilterDropdown'
@@ -18,23 +18,10 @@ import {
   deleteCustomer,
   CUSTOMER_TYPES,
   CUSTOMER_STATUSES,
+  exportCustomersExcel,
+  exportCustomersPdf,
 } from '../../api/customers'
-
-const TYPE_LABEL = Object.fromEntries(CUSTOMER_TYPES.map((t) => [t.value, t.label]))
-
-function TypeBadge({ type }) {
-  const styles = {
-    VERIFIED: 'bg-emerald-50 text-emerald-700 ring-emerald-600/15',
-    B2B: 'bg-sky-50 text-sky-700 ring-sky-600/15',
-    UNVERIFIED: 'bg-amber-50 text-amber-700 ring-amber-600/15',
-  }
-  const cls = styles[type] || styles.UNVERIFIED
-  return (
-    <span className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold ring-1 ring-inset ${cls}`}>
-      {TYPE_LABEL[type] || type || '—'}
-    </span>
-  )
-}
+import CustomerTypeBadge from '../../components/ui/CustomerTypeBadge'
 
 export default function CustomersList() {
   const { can } = useAuth()
@@ -60,6 +47,40 @@ export default function CustomersList() {
   const [pagination, setPagination] = useState({ total: 0, pages: 1, limit: 10 })
   const [loading, setLoading] = useState(true)
   const [deleteTarget, setDeleteTarget] = useState(null)
+  const [exportBusy, setExportBusy] = useState('')
+
+  const buildFilterParams = useCallback(() => {
+    const params = {}
+    if (search) params.search = search
+    if (filters.status) params.status = filters.status
+    if (filters.customerType) params.customerType = filters.customerType
+    if (filters.createdFrom) params.createdFrom = filters.createdFrom
+    if (filters.createdTo) params.createdTo = filters.createdTo
+    return params
+  }, [
+    search,
+    filters.status,
+    filters.customerType,
+    filters.createdFrom,
+    filters.createdTo,
+  ])
+
+  const handleExport = async (kind) => {
+    if (!can('customers.view')) {
+      addToast('No export permission', 'error')
+      return
+    }
+    setExportBusy(kind)
+    try {
+      if (kind === 'excel') await exportCustomersExcel(buildFilterParams())
+      else await exportCustomersPdf(buildFilterParams())
+      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success')
+    } catch (err) {
+      addToast(err.message || 'Export failed', 'error')
+    } finally {
+      setExportBusy('')
+    }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -117,11 +138,33 @@ export default function CustomersList() {
         title="Customers"
         subtitle="Verified, B2B and unverified customers — separate from leads."
         actions={
-          can('customers.create') ? (
-            <button type="button" className="btn btn-primary" onClick={() => navigate('/customers/new')}>
-              <Plus size={15} /> Add Customer
-            </button>
-          ) : null
+          <div className="flex gap-2 flex-wrap">
+            {can('customers.view') ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={Boolean(exportBusy)}
+                  onClick={() => handleExport('excel')}
+                >
+                  <Download size={14} /> {exportBusy === 'excel' ? '…' : 'Excel'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  disabled={Boolean(exportBusy)}
+                  onClick={() => handleExport('pdf')}
+                >
+                  <FileText size={14} /> {exportBusy === 'pdf' ? '…' : 'PDF'}
+                </button>
+              </>
+            ) : null}
+            {can('customers.create') ? (
+              <button type="button" className="btn btn-primary" onClick={() => navigate('/customers/new')}>
+                <Plus size={15} /> Add Customer
+              </button>
+            ) : null}
+          </div>
         }
       />
 
@@ -189,7 +232,7 @@ export default function CustomersList() {
           <div className="overflow-x-auto">
             <table className="w-full text-left min-w-[960px]">
               <thead>
-                <tr className="border-b border-border bg-[#FAFAFC] text-[11px] uppercase tracking-wide text-text-secondary">
+                <tr className="border-b border-border bg-surface-muted text-[11px] uppercase tracking-wide text-text-secondary">
                   <th className="px-4 py-3 font-medium">Sr. No.</th>
                   <th className="px-4 py-3 font-medium">Customer ID</th>
                   <th className="px-4 py-3 font-medium">Name</th>
@@ -202,7 +245,7 @@ export default function CustomersList() {
               </thead>
               <tbody>
                 {rows.map((r, index) => (
-                  <tr key={r.code} className="border-b border-border last:border-0 hover:bg-[#FAFAFC]/50">
+                  <tr key={r.code} className="border-b border-border last:border-0 hover:bg-surface-muted/50">
                     <td className="px-4 py-3 text-[12px] text-text-secondary">
                       {(page - 1) * limit + index + 1}
                     </td>
@@ -219,7 +262,7 @@ export default function CustomersList() {
                     </td>
                     <td className="px-4 py-3 text-[12px] font-medium">{r.phone}</td>
                     <td className="px-4 py-3">
-                      <TypeBadge type={r.customerType} />
+                      <CustomerTypeBadge type={r.customerType} />
                     </td>
                     <td className="px-4 py-3 text-[12px] text-text-secondary">{r.city || '—'}</td>
                     <td className="px-4 py-3">

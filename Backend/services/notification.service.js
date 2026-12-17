@@ -39,8 +39,10 @@ const isTypeEnabled = (prefs, type) => {
 
 /**
  * Fan-out to ACTIVE admin users whose preference for `type` is on.
+ * Actor is included (so solo / self-test also sees the bell badge).
  * @param {string} type - LEADS | PAYMENTS | …
- * @param {{ title, message?, link?, meta?, excludeUserId? }} payload
+ * @param {{ title, message?, link?, meta?, excludeUserId?, createdBy? }} payload
+ *   `excludeUserId` is kept for meta only (no longer skips delivery).
  */
 const notifyAdmins = async (type, payload = {}) => {
     try {
@@ -59,17 +61,11 @@ const notifyAdmins = async (type, payload = {}) => {
 
         if (!users.length) return { created: 0 };
 
-        const exclude = payload.excludeUserId
-            ? String(payload.excludeUserId)
-            : null;
-
         let created = 0;
         const docs = [];
+        const actorId = payload.createdBy || payload.excludeUserId || null;
 
         for (const u of users) {
-            const uid = String(u._id);
-            if (exclude && uid === exclude) continue;
-
             const pref = await getOrCreatePrefs(u._id);
             const publicPrefs = prefsToPublic(pref);
             if (!isTypeEnabled(publicPrefs, t)) continue;
@@ -81,7 +77,7 @@ const notifyAdmins = async (type, payload = {}) => {
                 message: String(payload.message || "").trim(),
                 link: String(payload.link || "").trim(),
                 meta: payload.meta || null,
-                createdBy: payload.excludeUserId || null,
+                createdBy: actorId,
                 read: false,
             });
         }

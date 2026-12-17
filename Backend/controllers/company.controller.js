@@ -1,8 +1,6 @@
 const Company = require("../models/Company");
 const { uploadFile, destroyByUrl, isCloudinaryConfigured } = require("../config/cloudinary");
 const { removeLocalFile } = require("../config/upload");
-const { invalidateVendorShareCache } = require("../utils/vendorShare");
-
 const parseJsonField = (value, fallback) => {
     if (value == null || value === "") return fallback;
     if (typeof value === "object") return value;
@@ -124,17 +122,6 @@ const upsertCompany = async (req, res, next) => {
         if (body.email != null) company.email = String(body.email).trim().toLowerCase();
         if (body.website != null) company.website = String(body.website).trim();
         if (body.gstNumber != null) company.gstNumber = String(body.gstNumber).trim().toUpperCase();
-        if (body.defaultVendorSharePercent != null && body.defaultVendorSharePercent !== "") {
-            const pct = Number(body.defaultVendorSharePercent);
-            if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
-                return res.status(400).json({
-                    success: false,
-                    message: "defaultVendorSharePercent must be between 0 and 100",
-                });
-            }
-            company.defaultVendorSharePercent = Math.round(pct * 100) / 100;
-            invalidateVendorShareCache();
-        }
         if (body.blockPastTravelTime != null && body.blockPastTravelTime !== "") {
             const v = body.blockPastTravelTime;
             company.blockPastTravelTime =

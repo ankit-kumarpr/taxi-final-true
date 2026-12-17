@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useAuth } from './AuthContext'
 import {
   listNotifications,
@@ -6,46 +6,72 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
   deleteNotification as apiDeleteNotification,
+  deleteAllNotifications as apiDeleteAllNotifications,
 } from '../api/notifications'
 
 const NotificationContext = createContext(null)
 
 export function NotificationProvider({ children }) {
-  const { isAuthenticated, bootstrapping } = useAuth()
+  const { user, bootstrapping } = useAuth()
+  const userId = user?._id || user?.id || null
   const [notifications, setNotifications] = useState([])
   const [unreadCount, setUnreadCount] = useState(0)
   const [loading, setLoading] = useState(false)
+  const fetchedOnce = useRef(false)
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async ({ silent = false } = {}) => {
     if (bootstrapping) return
-    if (!isAuthenticated) {
+    if (!userId) {
       setNotifications([])
       setUnreadCount(0)
+      fetchedOnce.current = false
       return
     }
-    setLoading(true)
+    if (!silent) setLoading(true)
     try {
       const [listJson, countJson] = await Promise.all([
-        listNotifications({ limit: 30, page: 1 }),
+        listNotifications({ limit: 50, page: 1 }),
         getUnreadCount(),
       ])
-      setNotifications(Array.isArray(listJson.data) ? listJson.data : [])
-      setUnreadCount(
-        countJson.data?.unreadCount ?? listJson.unreadCount ?? 0
-      )
+      const rows = Array.isArray(listJson.data) ? listJson.data : []
+      setNotifications(rows)
+      const count =
+        countJson?.data?.unreadCount ??
+        listJson?.unreadCount ??
+        rows.filter((n) => !n.read).length
+      setUnreadCount(Number(count) || 0)
+      fetchedOnce.current = true
     } catch {
       // keep last known
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
-  }, [isAuthenticated, bootstrapping])
+  }, [userId, bootstrapping])
 
+  // Load as soon as auth is ready — don't wait for interval
   useEffect(() => {
+    if (bootstrapping) return undefined
+    if (!userId) {
+      setNotifications([])
+      setUnreadCount(0)
+      return undefined
+    }
     refresh()
-    if (!isAuthenticated || bootstrapping) return undefined
-    const id = setInterval(refresh, 45000)
+    const id = setInterval(() => refresh({ silent: true }), 2000)
     return () => clearInterval(id)
-  }, [isAuthenticated, bootstrapping, refresh])
+  }, [userId, bootstrapping, refresh])
+
+  // Re-fetch when tab becomes visible (covers sleep / missed polls)
+  useEffect(() => {
+    const onFocus = () => {
+      if (!bootstrapping && userId) refresh({ silent: true })
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') onFocus()
+    })
+    return () => window.removeEventListener('focus', onFocus)
+  }, [bootstrapping, userId, refresh])
 
   const markRead = useCallback(async (id) => {
     setNotifications((prev) =>
@@ -55,7 +81,7 @@ export function NotificationProvider({ children }) {
     try {
       await markNotificationRead(id)
     } catch {
-      refresh()
+      refresh({ silent: true })
     }
   }, [refresh])
 
@@ -65,32 +91,57 @@ export function NotificationProvider({ children }) {
     try {
       await markAllNotificationsRead()
     } catch {
-      refresh()
+      refresh({ silent: true })
     }
   }, [refresh])
 
   const remove = useCallback(async (id) => {
-    const wasUnread = notifications.find((n) => n.id === id && !n.read)
-    setNotifications((prev) => prev.filter((n) => n.id !== id))
-    if (wasUnread) setUnreadCount((c) => Math.max(0, c - 1))
+    setNotifications((prev) => {
+      const target = prev.find((n) => n.id === id)
+      if (target && !target.read) setUnreadCount((c) => Math.max(0, c - 1))
+      return prev.filter((n) => n.id !== id)
+    })
     try {
       await apiDeleteNotification(id)
     } catch {
-      refresh()
+      refresh({ silent: true })
     }
-  }, [notifications, refresh])
+  }, [refresh])
+
+  const removeAll = useCallback(async () => {
+    setNotifications([])
+    setUnreadCount(0)
+    try {
+      await apiDeleteAllNotifications()
+    } catch {
+      refresh({ silent: true })
+    }
+  }, [refresh])
 
   const value = useMemo(
     () => ({
       notifications,
       unreadCount,
       loading,
+      ready: fetchedOnce.current || !userId || bootstrapping,
       refresh,
       markRead,
       markAllRead,
       remove,
+      removeAll,
     }),
-    [notifications, unreadCount, loading, refresh, markRead, markAllRead, remove]
+    [
+      notifications,
+      unreadCount,
+      loading,
+      userId,
+      bootstrapping,
+      refresh,
+      markRead,
+      markAllRead,
+      remove,
+      removeAll,
+    ]
   )
 
   return (
@@ -105,10 +156,12 @@ export function useNotifications() {
       notifications: [],
       unreadCount: 0,
       loading: false,
+      ready: true,
       refresh: async () => {},
       markRead: async () => {},
       markAllRead: async () => {},
       remove: async () => {},
+      removeAll: async () => {},
     }
   )
 }

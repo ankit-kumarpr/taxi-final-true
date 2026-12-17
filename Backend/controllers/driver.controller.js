@@ -6,6 +6,12 @@ const { removeLocalFile } = require("../config/upload");
 const { uploadFile, destroyByUrl, isCloudinaryConfigured } = require("../config/cloudinary");
 const { allocateUniqueId } = require("../utils/idSeries");
 const { notifyAdmins } = require("../services/notification.service");
+const {
+    MAX_EXPORT_ROWS,
+    sendExcel,
+    sendPdfTable,
+    stampFilename,
+} = require("../utils/listExport");
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const digitsOnly = (v, max) => String(v || "").replace(/\D/g, "").slice(0, max);
@@ -30,6 +36,7 @@ const parseJsonField = (value, fallback) => {
 const toPublic = (doc) => {
     if (!doc) return null;
     const obj = typeof doc.toObject === "function" ? doc.toObject() : { ...doc };
+    obj.id = String(obj._id || obj.id || "");
     delete obj.__v;
     delete obj._id;
     if (obj.vendor && typeof obj.vendor === "object") {
@@ -569,6 +576,92 @@ const deleteDriver = async (req, res, next) => {
     }
 };
 
+const loadDriversForExport = async (query) => {
+    const filter = await buildFilter(query);
+    return Driver.find(filter)
+        .populate("vendor", "code name uniqueId")
+        .populate("convertedVendor", "code name uniqueId")
+        .sort({ createdAt: -1 })
+        .limit(MAX_EXPORT_ROWS)
+        .lean();
+};
+
+const driverExportRows = (rows) =>
+    rows.map((d, idx) => ({
+        "Sr. No.": idx + 1,
+        "Unique ID": d.uniqueId || "",
+        Code: d.code || "",
+        Name: d.name || "",
+        Phone: d.phone || "",
+        Email: d.email || "",
+        "License No": d.licenseNumber || "",
+        Aadhaar: d.aadhaarNumber || "",
+        City: d.address?.city || "",
+        State: d.address?.state || "",
+        Status: d.status || "",
+        Availability: d.availability || "FREE",
+        Verification: d.verificationStatus || "",
+        Vendor: d.vendor?.name || d.vendor?.uniqueId || "",
+        "Became Vendor": d.convertedVendor ? "Yes" : "No",
+        "Created At": d.createdAt ? new Date(d.createdAt).toISOString() : "",
+    }));
+
+// GET /admin/drivers/export.xlsx
+const exportDriversExcel = async (req, res, next) => {
+    try {
+        const rows = await loadDriversForExport(req.query);
+        sendExcel(res, {
+            rows: driverExportRows(rows),
+            sheetName: "Drivers",
+            filename: stampFilename("drivers", "xlsx"),
+        });
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+// GET /admin/drivers/export.pdf
+const exportDriversPdf = async (req, res, next) => {
+    try {
+        const rows = await loadDriversForExport(req.query);
+        const mapped = driverExportRows(rows);
+        await sendPdfTable(res, {
+            title: "Drivers",
+            filename: stampFilename("drivers", "pdf"),
+            columns: [
+                { header: "#", width: 28 },
+                { header: "ID", width: 70 },
+                { header: "Name", width: 100 },
+                { header: "Phone", width: 70 },
+                { header: "Status", width: 55 },
+                { header: "Avail.", width: 45 },
+                { header: "Verify", width: 60 },
+                { header: "Vendor", width: 90 },
+                { header: "City", width: 70 },
+            ],
+            rows: mapped.map((r) => [
+                r["Sr. No."],
+                r["Unique ID"],
+                r.Name,
+                r.Phone,
+                r.Status,
+                r.Availability,
+                r.Verification,
+                r.Vendor,
+                r.City,
+            ]),
+        });
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
 module.exports = {
     createDriver,
     getDrivers,
@@ -577,4 +670,6 @@ module.exports = {
     changeDriverStatus,
     changeDriverVerification,
     deleteDriver,
+    exportDriversExcel,
+    exportDriversPdf,
 };

@@ -1,4 +1,5 @@
 import { apiRequest } from './client'
+import { downloadListExport } from './exportDownload'
 
 function toQuery(params = {}) {
   const q = new URLSearchParams()
@@ -79,3 +80,9 @@ export const setStaffPermissions = (id, { grant = [], deny = [] } = {}) =>
     method: 'PUT',
     body: { grant, deny },
   })
+
+export const exportStaffExcel = (params = {}) =>
+  downloadListExport('/admin/staff/export.xlsx', params, 'employees.xlsx')
+
+export const exportStaffPdf = (params = {}) =>
+  downloadListExport('/admin/staff/export.pdf', params, 'employees.pdf')

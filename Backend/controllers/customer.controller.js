@@ -4,6 +4,12 @@ const { CUSTOMER_TYPES, CUSTOMER_STATUSES } = require("../models/Customer");
 const { allocateUniqueId } = require("../utils/idSeries");
 const { removeLocalFile } = require("../config/upload");
 const { uploadFile, destroyByUrl, isCloudinaryConfigured } = require("../config/cloudinary");
+const {
+    MAX_EXPORT_ROWS,
+    sendExcel,
+    sendPdfTable,
+    stampFilename,
+} = require("../utils/listExport");
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const digitsOnly = (v, max = 15) => String(v || "").replace(/\D/g, "").slice(0, max);
@@ -218,8 +224,26 @@ const parseCustomerPayload = (body, { partial = false } = {}) => {
         out.altPhone = alt || "";
     }
 
+    if (!partial || body.locality != null) {
+        out.locality = String(body.locality || "").trim();
+    }
+
     if (!partial || body.city != null) {
         out.city = String(body.city || "").trim();
+    }
+
+    if (!partial || body.state != null) {
+        out.state = String(body.state || "").trim();
+    }
+
+    if (!partial || body.pincode != null) {
+        const pin = digitsOnly(body.pincode, 6);
+        if (body.pincode != null && String(body.pincode).trim() !== "" && pin.length !== 6) {
+            const err = new Error("Pincode must be exactly 6 digits");
+            err.status = 400;
+            throw err;
+        }
+        out.pincode = pin || "";
     }
 
     if (!partial || body.address != null) {
@@ -290,7 +314,8 @@ const createCustomer = async (req, res, next) => {
 /**
  * Convert a lead into a customer.
  * POST /admin/leads/:code/convert  OR  POST /admin/customers/convert-from-lead
- * Body: { customerType?: UNVERIFIED|VERIFIED|B2B, city?, address?, altPhone?, notes? }
+ * Body: { customerType?, locality?, city?, state?, pincode?, address?, altPhone?, notes? }
+ * Defaults to UNVERIFIED. Name/phone/email come from the lead.
  */
 const convertLeadToCustomer = async (req, res, next) => {
     try {
@@ -300,33 +325,108 @@ const convertLeadToCustomer = async (req, res, next) => {
             return res.status(404).json({ success: false, message: "Lead not found" });
         }
 
+        const body = req.body || {};
+        const customerType = normalizeCustomerType(body.customerType); // default UNVERIFIED
+
         if (lead.convertedCustomer) {
             const existing = await Customer.findById(lead.convertedCustomer);
             if (existing) {
+                const prevType = String(existing.customerType || "UNVERIFIED").toUpperCase();
+                const isPrevNormal = prevType === "UNVERIFIED";
+                // Allow upgrading Normal → Verified/B2B (Make customer on Normal leads)
+                if (isPrevNormal && customerType !== prevType) {
+                    existing.customerType = customerType;
+                    existing.updatedBy = req.user?._id || existing.updatedBy || null;
+                    await existing.save();
+                    await populateCustomer(existing);
+                    return res.status(200).json({
+                        success: true,
+                        data: toPublic(existing),
+                        message: `Customer upgraded to ${customerType}`,
+                        upgraded: true,
+                    });
+                }
                 await populateCustomer(existing);
-                return res.status(409).json({
-                    success: false,
-                    message: "Lead already became a customer",
+                return res.status(200).json({
+                    success: true,
                     data: toPublic(existing),
+                    message: "Lead already linked to customer",
+                    alreadyLinked: true,
+                });
+            }
+            // Stale link (customer deleted) — clear and continue create/link below
+            lead.convertedCustomer = undefined;
+            lead.convertedAt = undefined;
+        }
+        const notes =
+            body.notes != null ? String(body.notes).trim() : String(lead.remark || "").trim();
+        const locality = body.locality != null ? String(body.locality).trim() : "";
+        const city = body.city != null ? String(body.city).trim() : "";
+        const state = body.state != null ? String(body.state).trim() : "";
+        let pincode = "";
+        if (body.pincode != null && String(body.pincode).trim() !== "") {
+            pincode = digitsOnly(body.pincode, 6);
+            if (pincode.length !== 6) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Pincode must be exactly 6 digits",
                 });
             }
         }
-
-        const body = req.body || {};
-        const customerType = normalizeCustomerType(body.customerType);
-        const notes =
-            body.notes != null ? String(body.notes).trim() : String(lead.remark || "").trim();
-        const city = body.city != null ? String(body.city).trim() : "";
         const address = body.address != null ? String(body.address).trim() : "";
+
         let altPhone = "";
-        if (body.altPhone != null && String(body.altPhone).trim() !== "") {
-            altPhone = digitsOnly(body.altPhone, 10);
+        const altRaw =
+            body.altPhone != null && String(body.altPhone).trim() !== ""
+                ? body.altPhone
+                : lead.alternatePhone;
+        if (altRaw != null && String(altRaw).trim() !== "") {
+            altPhone = digitsOnly(altRaw, 10);
             if (altPhone.length !== 10) {
                 return res.status(400).json({
                     success: false,
                     message: "Alt phone must be exactly 10 digits",
                 });
             }
+        }
+
+        // Reuse existing customer by phone — update address / type for Normal (UNVERIFIED)
+        const existingByPhone = await Customer.findOne({ phone: String(lead.phone || "").trim() });
+        if (existingByPhone) {
+            const prevType = String(existingByPhone.customerType || "UNVERIFIED").toUpperCase();
+            const isNormal = prevType === "UNVERIFIED";
+            let upgraded = false;
+            if (isNormal) {
+                if (body.locality != null) existingByPhone.locality = locality;
+                if (body.city != null) existingByPhone.city = city;
+                if (body.state != null) existingByPhone.state = state;
+                if (body.pincode != null) existingByPhone.pincode = pincode;
+                if (body.address != null) existingByPhone.address = address;
+                if (altPhone) existingByPhone.altPhone = altPhone;
+                if (lead.email) existingByPhone.email = lead.email;
+                if (lead.name) existingByPhone.name = lead.name;
+                if (customerType !== prevType) {
+                    existingByPhone.customerType = customerType;
+                    upgraded = true;
+                }
+                existingByPhone.updatedBy = req.user?._id || existingByPhone.updatedBy || null;
+                await existingByPhone.save();
+            }
+            lead.convertedCustomer = existingByPhone._id;
+            if (!lead.convertedAt) lead.convertedAt = new Date();
+            await lead.save();
+            await populateCustomer(existingByPhone);
+            return res.status(200).json({
+                success: true,
+                data: toPublic(existingByPhone),
+                message: upgraded
+                    ? `Existing Normal customer linked and upgraded to ${customerType}`
+                    : isNormal
+                      ? "Existing Normal customer linked and address updated"
+                      : "Existing customer linked to lead",
+                alreadyExists: true,
+                upgraded: upgraded || undefined,
+            });
         }
 
         const uniqueId = await allocateUniqueId("customer");
@@ -336,7 +436,10 @@ const convertLeadToCustomer = async (req, res, next) => {
             phone: lead.phone,
             email: lead.email || "",
             altPhone,
+            locality,
             city,
+            state,
+            pincode,
             address,
             customerType,
             status: "ACTIVE",
@@ -369,70 +472,76 @@ const convertLeadToCustomer = async (req, res, next) => {
 };
 
 // GET /admin/customers/list
+const buildCustomerFilter = (query) => {
+    const { search, status, customerType, createdFrom, createdTo } = query;
+    const filter = {};
+
+    if (status) {
+        const st = String(status).toUpperCase();
+        if (!CUSTOMER_STATUSES.includes(st)) {
+            const err = new Error("Invalid status");
+            err.status = 400;
+            throw err;
+        }
+        filter.status = st;
+    }
+
+    if (customerType) {
+        const t = String(customerType).toUpperCase();
+        if (!CUSTOMER_TYPES.includes(t)) {
+            const err = new Error("Invalid customer type");
+            err.status = 400;
+            throw err;
+        }
+        filter.customerType = t;
+    }
+
+    if (createdFrom || createdTo) {
+        filter.createdAt = {};
+        if (createdFrom) {
+            const d = new Date(String(createdFrom));
+            if (Number.isNaN(d.getTime())) {
+                const err = new Error("Invalid createdFrom");
+                err.status = 400;
+                throw err;
+            }
+            filter.createdAt.$gte = d;
+        }
+        if (createdTo) {
+            const d = new Date(String(createdTo));
+            if (Number.isNaN(d.getTime())) {
+                const err = new Error("Invalid createdTo");
+                err.status = 400;
+                throw err;
+            }
+            d.setHours(23, 59, 59, 999);
+            filter.createdAt.$lte = d;
+        }
+    }
+
+    if (search) {
+        const rx = { $regex: escapeRegex(String(search)), $options: "i" };
+        const digits = digitsOnly(search, 15);
+        filter.$or = [
+            { name: rx },
+            { email: rx },
+            { phone: digits ? { $regex: escapeRegex(digits) } : rx },
+            { altPhone: digits ? { $regex: escapeRegex(digits) } : rx },
+            { city: rx },
+            { address: rx },
+            { notes: rx },
+            { code: rx },
+            { uniqueId: rx },
+        ];
+    }
+    return filter;
+};
+
 const getCustomers = async (req, res, next) => {
     try {
-        const {
-            search,
-            status,
-            customerType,
-            createdFrom,
-            createdTo,
-            page = 1,
-            limit = 10,
-        } = req.query;
+        const { page = 1, limit = 10 } = req.query;
         const { pageNum, limitNum, skip } = parsePagination(page, limit);
-        const filter = {};
-
-        if (status) {
-            const st = String(status).toUpperCase();
-            if (!CUSTOMER_STATUSES.includes(st)) {
-                return res.status(400).json({ success: false, message: "Invalid status" });
-            }
-            filter.status = st;
-        }
-
-        if (customerType) {
-            const t = String(customerType).toUpperCase();
-            if (!CUSTOMER_TYPES.includes(t)) {
-                return res.status(400).json({ success: false, message: "Invalid customer type" });
-            }
-            filter.customerType = t;
-        }
-
-        if (createdFrom || createdTo) {
-            filter.createdAt = {};
-            if (createdFrom) {
-                const d = new Date(String(createdFrom));
-                if (Number.isNaN(d.getTime())) {
-                    return res.status(400).json({ success: false, message: "Invalid createdFrom" });
-                }
-                filter.createdAt.$gte = d;
-            }
-            if (createdTo) {
-                const d = new Date(String(createdTo));
-                if (Number.isNaN(d.getTime())) {
-                    return res.status(400).json({ success: false, message: "Invalid createdTo" });
-                }
-                d.setHours(23, 59, 59, 999);
-                filter.createdAt.$lte = d;
-            }
-        }
-
-        if (search) {
-            const rx = { $regex: escapeRegex(String(search)), $options: "i" };
-            const digits = digitsOnly(search, 15);
-            filter.$or = [
-                { name: rx },
-                { email: rx },
-                { phone: digits ? { $regex: escapeRegex(digits) } : rx },
-                { altPhone: digits ? { $regex: escapeRegex(digits) } : rx },
-                { city: rx },
-                { address: rx },
-                { notes: rx },
-                { code: rx },
-                { uniqueId: rx },
-            ];
-        }
+        const filter = buildCustomerFilter(req.query);
 
         const [total, rows] = await Promise.all([
             Customer.countDocuments(filter),
@@ -454,6 +563,9 @@ const getCustomers = async (req, res, next) => {
             },
         });
     } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
         next(error);
     }
 };
@@ -548,6 +660,88 @@ const deleteCustomer = async (req, res, next) => {
     }
 };
 
+const loadCustomersForExport = async (query) => {
+    const filter = buildCustomerFilter(query);
+    return Customer.find(filter)
+        .populate("convertedFromLead", "code uniqueId name phone")
+        .sort({ createdAt: -1 })
+        .limit(MAX_EXPORT_ROWS)
+        .lean();
+};
+
+const customerExportRows = (rows) =>
+    rows.map((c, idx) => ({
+        "Sr. No.": idx + 1,
+        "Unique ID": c.uniqueId || "",
+        Code: c.code || "",
+        Name: c.name || "",
+        Phone: c.phone || "",
+        "Alt Phone": c.altPhone || "",
+        Email: c.email || "",
+        Type: c.customerType || "",
+        Status: c.status || "",
+        City: c.city || "",
+        State: c.state || "",
+        Locality: c.locality || "",
+        Pincode: c.pincode || "",
+        "From Lead": c.convertedFromLead?.uniqueId || c.convertedFromLead?.code || "",
+        "Created At": c.createdAt ? new Date(c.createdAt).toISOString() : "",
+    }));
+
+// GET /admin/customers/export.xlsx
+const exportCustomersExcel = async (req, res, next) => {
+    try {
+        const rows = await loadCustomersForExport(req.query);
+        sendExcel(res, {
+            rows: customerExportRows(rows),
+            sheetName: "Customers",
+            filename: stampFilename("customers", "xlsx"),
+        });
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
+// GET /admin/customers/export.pdf
+const exportCustomersPdf = async (req, res, next) => {
+    try {
+        const rows = await loadCustomersForExport(req.query);
+        const mapped = customerExportRows(rows);
+        await sendPdfTable(res, {
+            title: "Customers",
+            filename: stampFilename("customers", "pdf"),
+            columns: [
+                { header: "#", width: 28 },
+                { header: "ID", width: 70 },
+                { header: "Name", width: 110 },
+                { header: "Phone", width: 75 },
+                { header: "Type", width: 70 },
+                { header: "Status", width: 55 },
+                { header: "City", width: 70 },
+                { header: "Email", width: 120 },
+            ],
+            rows: mapped.map((r) => [
+                r["Sr. No."],
+                r["Unique ID"],
+                r.Name,
+                r.Phone,
+                r.Type,
+                r.Status,
+                r.City,
+                r.Email,
+            ]),
+        });
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({ success: false, message: error.message });
+        }
+        next(error);
+    }
+};
+
 module.exports = {
     createCustomer,
     getCustomers,
@@ -556,6 +750,8 @@ module.exports = {
     changeCustomerStatus,
     deleteCustomer,
     convertLeadToCustomer,
+    exportCustomersExcel,
+    exportCustomersPdf,
     CUSTOMER_TYPES,
     CUSTOMER_STATUSES,
 };
