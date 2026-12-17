@@ -27,10 +27,7 @@ import {
   updateLead,
   LEAD_SOURCES,
 } from '../../api/leads'
-
-/** true = skip gateway, confirm → Unassigned. Set VITE_SKIP_RAZORPAY=false to turn Razorpay back on. */
-const SKIP_RAZORPAY =
-  String(import.meta.env.VITE_SKIP_RAZORPAY ?? 'true').toLowerCase() !== 'false'
+import { SKIP_RAZORPAY } from '../../utils/paymentFlags'
 import CustomerTypeBadge, { customerTypeLabel } from '../../components/ui/CustomerTypeBadge'
 import { listCustomers } from '../../api/customers'
 import {

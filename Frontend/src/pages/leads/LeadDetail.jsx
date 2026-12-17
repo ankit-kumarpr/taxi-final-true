@@ -92,6 +92,7 @@ import { listDrivers } from '../../api/drivers'
 import { listVehicles } from '../../api/vehicles'
 import { getCompany } from '../../api/company'
 import { calcTotalDays, formatCurrency, formatDate, formatDateTime, formatTravelRange } from '../../utils/format'
+import { SKIP_RAZORPAY } from '../../utils/paymentFlags'
 import { defaultSendChannels } from '../../utils/sendChannels'
 import { buildQuotationMessages } from '../../utils/quotationMessages'
 
@@ -2788,58 +2789,62 @@ export default function LeadDetail() {
                       {!advancePaid && payForm.paymentMethod === 'RAZORPAY' ? (
                         <div className="rounded-lg border border-border bg-surface-muted p-3 space-y-2">
                           <p className="text-[12px] text-text-secondary">
-                            {razorpayReady
-                              ? payConfig.paymentMode === 'BOTH'
-                                ? `Razorpay — company share ₹${Number(payForm.amount) || 0} now; driver share later.`
-                                : 'Razorpay ready — pay online, then confirm booking.'
-                              : 'Razorpay keys missing. Add Key ID/Secret in API Keys settings (or .env).'}
+                            {SKIP_RAZORPAY
+                              ? 'Razorpay skipped — use Confirm booking; checkout will not open.'
+                              : razorpayReady
+                                ? payConfig.paymentMode === 'BOTH'
+                                  ? `Razorpay — company share ₹${Number(payForm.amount) || 0} now; driver share later.`
+                                  : 'Razorpay ready — pay online, then confirm booking.'
+                                : 'Razorpay keys missing. Add Key ID/Secret in API Keys settings (or .env).'}
                           </p>
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            disabled={
-                              payBusy || !razorpayReady || !(Number(payForm.amount) > 0)
-                            }
-                            onClick={async () => {
-                              setPayBusy(true)
-                              try {
-                                if (!lead.customerApproved) {
-                                  await approveCustomer(
-                                    code,
-                                    acceptedQuote?.id
-                                      ? { quotationId: acceptedQuote.id }
-                                      : {}
-                                  )
-                                }
-                                await saveFinalTrip(code, tripForm)
-                                await configurePayment(code, payConfig)
-                                const json = await payWithRazorpay(code, {
-                                  amount: Number(payForm.amount),
-                                  paidTo:
-                                    payConfig.paymentMode === 'DRIVER'
-                                      ? 'DRIVER'
-                                      : 'COMPANY',
-                                  paymentConfig: payConfig,
-                                })
-                                setPaymentSummary(json.data?.summary || null)
-                                addToast('Razorpay payment successful', 'success')
-                                await refreshLead()
-                                loadPayment()
-                              } catch (err) {
-                                if (err.message !== 'Razorpay checkout closed') {
-                                  addToast(err.message || 'Razorpay failed', 'error')
-                                }
-                              } finally {
-                                setPayBusy(false)
+                          {!SKIP_RAZORPAY ? (
+                            <button
+                              type="button"
+                              className="btn btn-primary"
+                              disabled={
+                                payBusy || !razorpayReady || !(Number(payForm.amount) > 0)
                               }
-                            }}
-                          >
-                            {payBusy
-                              ? 'Opening Razorpay…'
-                              : payConfig.paymentMode === 'BOTH'
-                                ? `Pay company ₹${Number(payForm.amount) || 0} with Razorpay`
-                                : `Pay ₹${Number(payForm.amount) || 0} with Razorpay`}
-                          </button>
+                              onClick={async () => {
+                                setPayBusy(true)
+                                try {
+                                  if (!lead.customerApproved) {
+                                    await approveCustomer(
+                                      code,
+                                      acceptedQuote?.id
+                                        ? { quotationId: acceptedQuote.id }
+                                        : {}
+                                    )
+                                  }
+                                  await saveFinalTrip(code, tripForm)
+                                  await configurePayment(code, payConfig)
+                                  const json = await payWithRazorpay(code, {
+                                    amount: Number(payForm.amount),
+                                    paidTo:
+                                      payConfig.paymentMode === 'DRIVER'
+                                        ? 'DRIVER'
+                                        : 'COMPANY',
+                                    paymentConfig: payConfig,
+                                  })
+                                  setPaymentSummary(json.data?.summary || null)
+                                  addToast('Razorpay payment successful', 'success')
+                                  await refreshLead()
+                                  loadPayment()
+                                } catch (err) {
+                                  if (err.message !== 'Razorpay checkout closed') {
+                                    addToast(err.message || 'Razorpay failed', 'error')
+                                  }
+                                } finally {
+                                  setPayBusy(false)
+                                }
+                              }}
+                            >
+                              {payBusy
+                                ? 'Opening Razorpay…'
+                                : payConfig.paymentMode === 'BOTH'
+                                  ? `Pay company ₹${Number(payForm.amount) || 0} with Razorpay`
+                                  : `Pay ₹${Number(payForm.amount) || 0} with Razorpay`}
+                            </button>
+                          ) : null}
                         </div>
                       ) : null}
                     </>

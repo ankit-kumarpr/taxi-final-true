@@ -27,6 +27,7 @@ import {
 } from '../../api/leads'
 import CustomerTypeBadge, { customerTypeLabel } from '../../components/ui/CustomerTypeBadge'
 import { calcTotalDays, formatCurrency, formatDate, formatTravelRange } from '../../utils/format'
+import { SKIP_RAZORPAY } from '../../utils/paymentFlags'
 
 const PAYMENT_METHODS = ['RAZORPAY', 'UPI', 'BANK_TRANSFER', 'CASH', 'CARD', 'OTHER']
 
@@ -257,7 +258,7 @@ export default function QuotationSentList() {
         )
       }
 
-      if (payForm.paymentMethod === 'RAZORPAY' && amt > 0) {
+      if (!SKIP_RAZORPAY && payForm.paymentMethod === 'RAZORPAY' && amt > 0) {
         if (!razorpayReady) throw new Error('Razorpay is not configured')
         await payWithRazorpay(code, {
           amount: amt,
@@ -735,9 +736,11 @@ export default function QuotationSentList() {
             {payForm.paymentMethod === 'RAZORPAY' ? (
               <div className="rounded-lg border border-border bg-surface-muted p-3">
                 <p className="text-[12px] text-text-secondary">
-                  {razorpayReady
-                    ? 'Razorpay ready — Confirm will open checkout, then move lead to Unassigned.'
-                    : 'Razorpay keys missing. Use Cash/UPI or add keys in API Keys settings.'}
+                  {SKIP_RAZORPAY
+                    ? 'Razorpay skipped — Confirm moves lead to Unassigned without opening checkout.'
+                    : razorpayReady
+                      ? 'Razorpay ready — Confirm will open checkout, then move lead to Unassigned.'
+                      : 'Razorpay keys missing. Use Cash/UPI or add keys in API Keys settings.'}
                 </p>
               </div>
             ) : null}
