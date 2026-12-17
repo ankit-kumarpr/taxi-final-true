@@ -145,3 +145,30 @@ export function isTravelDateTimeTooSoon({
     })
   )
 }
+
+/**
+ * Earliest selectable travel clock (now + buffer) as 12h form parts in `timeZone`.
+ * Used to auto-bump when user picks today's date with a time that is already past.
+ */
+export function minAllowedTravelTimeParts(timeZone = 'Asia/Kolkata', leadTimeBufferMinutes = 5) {
+  const mins = Math.max(0, Number(leadTimeBufferMinutes) || 0)
+  const target = new Date(Date.now() + (mins + 1) * 60_000)
+  const dtf = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  })
+  const parts = {}
+  for (const p of dtf.formatToParts(target)) {
+    if (p.type !== 'literal') parts[p.type] = p.value
+  }
+  let hour12 = parseInt(parts.hour, 10)
+  if (Number.isNaN(hour12) || hour12 === 0) hour12 = 12
+  const period = String(parts.dayPeriod || 'AM').toUpperCase().startsWith('P') ? 'PM' : 'AM'
+  return {
+    timeHour: String(hour12).padStart(2, '0'),
+    timeMinute: String(parseInt(parts.minute, 10) || 0).padStart(2, '0'),
+    timePeriod: period,
+  }
+}

@@ -665,10 +665,10 @@ const ensurePdf = async (quotation, { force = false } = {}) => {
         return quotation;
     }
 
+    // Cloudinary optional for send: getQuotationPdfBuffer rebuilds PDF in memory for email attach.
+    // Without Cloudinary we skip remote store so EMAIL/WA send still works.
     if (!isCloudinaryConfigured()) {
-        const err = new Error("Cloudinary is not configured — cannot store quotation PDF");
-        err.status = 503;
-        throw err;
+        return quotation;
     }
 
     const company = await getCompany();

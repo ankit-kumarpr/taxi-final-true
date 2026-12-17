@@ -27,6 +27,7 @@ import CustomerTypeBadge, { customerTypeLabel } from '../../components/ui/Custom
 import { listCustomers } from '../../api/customers'
 import {
   isTravelDateTimeTooSoon,
+  minAllowedTravelTimeParts,
   nowPartsInTimeZone,
   todayInTimeZone,
   validateTravelNotTooSoon,
@@ -37,27 +38,41 @@ const PAYMENT_METHODS = ['RAZORPAY', 'UPI', 'BANK_TRANSFER', 'CASH', 'CARD', 'OT
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
 const MINUTES = Array.from({ length: 60 }, (_, i) => String(i).padStart(2, '0'))
 
-const emptyForm = {
-  name: '',
-  phone: '',
-  alternatePhone: '',
-  email: '',
-  tripType: '',
-  vehicleCategory: '',
-  tripPrice: '',
-  gstPercent: '',
-  tollCharges: '',
-  parkingCharges: '',
-  otherCharges: '',
-  pickupLocation: '',
-  dropLocation: '',
-  travelDate: '',
-  travelEndDate: '',
-  timeHour: '10',
-  timeMinute: '00',
-  timePeriod: 'AM',
-  leadSource: 'CALL',
-  remark: '',
+/** Local clock as 12h parts — used as create-lead default (not fixed 10:00 AM). */
+function nowTravelTimeParts() {
+  const d = new Date()
+  let h = d.getHours()
+  const period = h >= 12 ? 'PM' : 'AM'
+  h = h % 12
+  if (h === 0) h = 12
+  return {
+    timeHour: String(h).padStart(2, '0'),
+    timeMinute: String(d.getMinutes()).padStart(2, '0'),
+    timePeriod: period,
+  }
+}
+
+function blankForm() {
+  return {
+    name: '',
+    phone: '',
+    alternatePhone: '',
+    email: '',
+    tripType: '',
+    vehicleCategory: '',
+    tripPrice: '',
+    gstPercent: '',
+    tollCharges: '',
+    parkingCharges: '',
+    otherCharges: '',
+    pickupLocation: '',
+    dropLocation: '',
+    travelDate: '',
+    travelEndDate: '',
+    ...nowTravelTimeParts(),
+    leadSource: 'CALL',
+    remark: '',
+  }
 }
 
 function moneyStr(v) {
@@ -72,7 +87,7 @@ function parseTravelTime(raw) {
   const m = String(raw || '')
     .trim()
     .match(/^(0?[1-9]|1[0-2]):([0-5]\d)\s?(AM|PM)$/i)
-  if (!m) return { timeHour: '10', timeMinute: '00', timePeriod: 'AM' }
+  if (!m) return nowTravelTimeParts()
   return {
     timeHour: String(parseInt(m[1], 10)).padStart(2, '0'),
     timeMinute: m[2],
@@ -115,7 +130,7 @@ export default function LeadForm() {
   const { can } = useAuth()
   const { addToast } = useToast()
 
-  const [form, setForm] = useState(emptyForm)
+  const [form, setForm] = useState(blankForm)
   const [tripTypes, setTripTypes] = useState([])
   const [carCategories, setCarCategories] = useState([])
   const [travelPolicy, setTravelPolicy] = useState({
@@ -250,7 +265,33 @@ export default function LeadForm() {
 
   const setTravel = (key, value) => {
     setForm((f) => {
-      const next = { ...f, [key]: value }
+      let next = { ...f, [key]: value }
+      // Date/time order: if combo is already past (e.g. time picked first, then today's date),
+      // bump clock to earliest allowed — don't leave user stuck on AM needing manual PM.
+      if (
+        travelPolicy.blockPastTravelTime &&
+        next.travelDate &&
+        isTravelDateTimeTooSoon({
+          travelDate: next.travelDate,
+          timeHour: next.timeHour,
+          timeMinute: next.timeMinute,
+          timePeriod: next.timePeriod,
+          blockPastTravelTime: travelPolicy.blockPastTravelTime,
+          leadTimeBufferMinutes: travelPolicy.leadTimeBufferMinutes,
+          timezone: travelPolicy.timezone,
+        })
+      ) {
+        next = {
+          ...next,
+          ...minAllowedTravelTimeParts(
+            travelPolicy.timezone,
+            travelPolicy.leadTimeBufferMinutes
+          ),
+        }
+        queueMicrotask(() =>
+          addToast('Travel time updated to the next available slot', 'info')
+        )
+      }
       queueMicrotask(() => applyTravelLiveCheck(next))
       return next
     })
@@ -920,18 +961,29 @@ export default function LeadForm() {
       const quotationId = quoteJson.data?.id || quoteJson.data?._id
       if (!quotationId) throw new Error('Quotation created but id missing')
 
-      await sendQuotation(leadCode, quotationId, {
+      const sendJson = await sendQuotation(leadCode, quotationId, {
         channels: ['EMAIL'],
         emailTo: email,
       })
+
+      if (!sendJson?.data?.anySuccess) {
+        const failed = (sendJson?.data?.communications || [])
+          .filter((c) => c.status !== 'SENT')
+          .map((c) => c.failureReason || c.channel)
+          .filter(Boolean)
+          .join('; ')
+        throw new Error(
+          failed ||
+            sendJson?.message ||
+            'Quotation email failed — check SMTP / API Keys email settings'
+        )
+      }
 
       addToast(
         `Lead created and quotation emailed${zoneNote}${paidNote}${customerNote}`,
         'success'
       )
-      navigate(
-        estimatedFare > 0 ? `/leads/${leadCode}?tab=booking` : `/leads/${leadCode}?tab=quotations`
-      )
+      navigate('/bookings/quotation-sent')
       return
     }
 
@@ -946,7 +998,7 @@ export default function LeadForm() {
         'success'
       )
     }
-    navigate(estimatedFare > 0 ? `/leads/${leadCode}?tab=booking` : `/leads/${leadCode}`)
+    navigate('/leads')
   }
 
   /**
@@ -974,7 +1026,7 @@ export default function LeadForm() {
             : 'Lead saved, but quotation/email failed — open lead to retry',
           'warning'
         )
-        navigate(`/leads/${leadCode}`)
+        navigate('/leads')
       } else {
         addToast(err.message || 'Create lead failed', 'error')
       }
@@ -999,6 +1051,7 @@ export default function LeadForm() {
       leadCode = leadJson.data?.code || ''
       if (!leadCode) throw new Error('Lead created but code missing')
 
+      let quoteSent = false
       if (hasTripPrice && form.email.trim()) {
         try {
           const extras = extraChargesTotal()
@@ -1012,16 +1065,32 @@ export default function LeadForm() {
             vehicleCategory: form.vehicleCategory || undefined,
             customerEmail: form.email.trim(),
             specialNotes: form.remark.trim(),
+            travelDate: form.travelDate || undefined,
+            travelEndDate: form.travelEndDate || null,
+            totalDays: Number(form.totalDays) || undefined,
           })
           const quotationId = quoteJson.data?.id || quoteJson.data?._id
           if (quotationId) {
-            await sendQuotation(leadCode, quotationId, {
+            const sendJson = await sendQuotation(leadCode, quotationId, {
               channels: ['EMAIL'],
               emailTo: form.email.trim(),
             })
+            quoteSent = Boolean(sendJson?.data?.anySuccess)
+            if (!quoteSent) {
+              addToast(
+                sendJson?.message ||
+                  'Lead created — quotation email failed (check SMTP). Continue payment.',
+                'warning'
+              )
+            }
           }
-        } catch {
-          /* quotation optional around Razorpay */
+        } catch (qerr) {
+          addToast(
+            qerr.message
+              ? `Lead created — quotation failed: ${qerr.message}`
+              : 'Lead created — quotation failed; continue payment',
+            'warning'
+          )
         }
       }
 
@@ -1052,17 +1121,20 @@ export default function LeadForm() {
           'warning'
         )
       }
-      addToast(`Lead created · Razorpay payment successful${customerNote}`, 'success')
-      navigate(`/leads/${leadCode}?tab=booking`)
+      addToast(
+        `Lead created · Razorpay payment successful${quoteSent ? ' · quotation emailed' : ''}${customerNote}`,
+        'success'
+      )
+      navigate(quoteSent ? '/bookings/quotation-sent' : '/leads')
     } catch (err) {
       if (err.message === 'Razorpay checkout closed') {
         if (leadCode) {
           addToast('Lead created — Razorpay closed without payment', 'warning')
-          navigate(`/leads/${leadCode}?tab=booking`)
+          navigate('/leads')
         }
       } else if (leadCode) {
         addToast(err.message || 'Lead created, payment failed', 'warning')
-        navigate(`/leads/${leadCode}?tab=booking`)
+        navigate('/leads')
       } else {
         addToast(err.message || 'Create / Razorpay failed', 'error')
       }
