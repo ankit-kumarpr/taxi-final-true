@@ -1,61 +1,115 @@
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4500/api/v1'
 
+const ACCESS_KEY = 'trueway_access_token'
+const REFRESH_KEY = 'trueway_refresh_token'
+
 let refreshPromise = null
-/** Session marker for UI only — real auth is httpOnly cookies */
-let sessionLive = false
+let memoryAccess = null
+let memoryRefresh = null
 
-const LEGACY_TOKEN_KEY = 'trueway_access_token'
-const LEGACY_USER_KEY = 'trueway_auth_user'
-
-export function scrubLegacyAuthStorage() {
+function readStorage(key) {
   try {
-    localStorage.removeItem(LEGACY_TOKEN_KEY)
-    localStorage.removeItem(LEGACY_USER_KEY)
-    sessionStorage.removeItem(LEGACY_TOKEN_KEY)
-    sessionStorage.removeItem(LEGACY_USER_KEY)
+    return sessionStorage.getItem(key) || null
+  } catch {
+    return null
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    if (value) sessionStorage.setItem(key, value)
+    else sessionStorage.removeItem(key)
   } catch {
     /* private mode */
   }
 }
 
 export function getAccessToken() {
-  return null
+  return memoryAccess || readStorage(ACCESS_KEY)
 }
 
-export function setAccessToken() {
-  /* no-op — access token is httpOnly cookie */
+export function getRefreshToken() {
+  return memoryRefresh || readStorage(REFRESH_KEY)
+}
+
+export function setAccessToken(token) {
+  memoryAccess = token || null
+  writeStorage(ACCESS_KEY, memoryAccess)
+}
+
+export function setRefreshToken(token) {
+  memoryRefresh = token || null
+  writeStorage(REFRESH_KEY, memoryRefresh)
+}
+
+export function setTokens({ accessToken, refreshToken } = {}) {
+  if (accessToken !== undefined) setAccessToken(accessToken)
+  if (refreshToken !== undefined) setRefreshToken(refreshToken)
 }
 
 export function clearAccessToken() {
-  sessionLive = false
+  memoryAccess = null
+  memoryRefresh = null
+  writeStorage(ACCESS_KEY, null)
+  writeStorage(REFRESH_KEY, null)
 }
 
-export function markSessionLive(live = true) {
-  sessionLive = Boolean(live)
-}
+/** @deprecated kept for AuthContext call sites */
+export function markSessionLive() {}
 
 export function hasSessionMarker() {
-  return sessionLive
+  return Boolean(getAccessToken() || getRefreshToken())
+}
+
+export function scrubLegacyAuthStorage() {
+  try {
+    localStorage.removeItem(ACCESS_KEY)
+    localStorage.removeItem('trueway_auth_user')
+  } catch {
+    /* ignore */
+  }
 }
 
 async function refreshAccessToken() {
   if (refreshPromise) return refreshPromise
 
   refreshPromise = (async () => {
+    const refreshToken = getRefreshToken()
+    if (!refreshToken) {
+      clearAccessToken()
+      const err = new Error('Session expired')
+      err.status = 401
+      err.code = 'SESSION_EXPIRED'
+      throw err
+    }
+
     const res = await fetch(`${API_URL}/auth/refresh-token`, {
       method: 'POST',
-      credentials: 'include',
-      headers: { Accept: 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ refreshToken }),
     })
     const json = await res.json().catch(() => ({}))
     if (!res.ok || !json.success) {
-      sessionLive = false
+      clearAccessToken()
       const err = new Error(json.message || 'Session expired')
       err.status = res.status
       err.code = json.code || 'SESSION_EXPIRED'
       throw err
     }
-    sessionLive = true
+
+    const nextAccess = json.data?.accessToken
+    const nextRefresh = json.data?.refreshToken
+    if (!nextAccess) {
+      clearAccessToken()
+      throw Object.assign(new Error('Session expired'), {
+        status: 401,
+        code: 'SESSION_EXPIRED',
+      })
+    }
+    setTokens({ accessToken: nextAccess, refreshToken: nextRefresh || refreshToken })
     return true
   })()
 
@@ -66,20 +120,31 @@ async function refreshAccessToken() {
   }
 }
 
-/** Page reload: refresh cookie → new access cookie */
+/** Page reload: restore tokens from sessionStorage, refresh if needed */
 export async function bootstrapAccessToken() {
   scrubLegacyAuthStorage()
+  memoryAccess = readStorage(ACCESS_KEY)
+  memoryRefresh = readStorage(REFRESH_KEY)
+  if (!memoryAccess && !memoryRefresh) return null
+  if (memoryAccess) return true
   try {
     await refreshAccessToken()
     return true
   } catch {
-    sessionLive = false
+    clearAccessToken()
     return null
   }
 }
 
+function authHeaders(extra = {}) {
+  const headers = { Accept: 'application/json', ...extra }
+  const token = getAccessToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+  return headers
+}
+
 /**
- * Authenticated fetch with cookie session + one refresh retry.
+ * Authenticated fetch with Bearer token + one refresh retry.
  */
 export async function apiRequest(path, options = {}) {
   const {
@@ -91,10 +156,7 @@ export async function apiRequest(path, options = {}) {
     signal,
   } = options
 
-  const headers = {
-    Accept: 'application/json',
-    ...customHeaders,
-  }
+  const headers = authHeaders(customHeaders)
 
   let payload = body
   if (body != null && !(body instanceof FormData)) {
@@ -106,7 +168,6 @@ export async function apiRequest(path, options = {}) {
     method,
     headers,
     body: payload,
-    credentials: 'include',
     signal,
   })
 
@@ -123,7 +184,6 @@ export async function apiRequest(path, options = {}) {
         await refreshAccessToken()
         return apiRequest(path, { ...options, retry: false })
       } catch {
-        sessionLive = false
         try {
           window.dispatchEvent(new CustomEvent('auth:session-expired'))
         } catch {
@@ -148,19 +208,15 @@ export async function apiRequest(path, options = {}) {
     })
   }
 
-  if (auth) sessionLive = true
   return json
 }
 
-/** Binary download (PDF/XLSX) with same cookie + refresh behaviour */
+/** Binary download (PDF/XLSX) with Bearer + refresh */
 export async function authFetch(url, options = {}) {
   const { retry = true, headers: customHeaders = {}, ...rest } = options
   const res = await fetch(url, {
     ...rest,
-    credentials: 'include',
-    headers: {
-      ...customHeaders,
-    },
+    headers: authHeaders(customHeaders),
   })
 
   if (res.status === 401 && retry) {
@@ -168,7 +224,6 @@ export async function authFetch(url, options = {}) {
       await refreshAccessToken()
       return authFetch(url, { ...options, retry: false })
     } catch {
-      sessionLive = false
       try {
         window.dispatchEvent(new CustomEvent('auth:session-expired'))
       } catch {

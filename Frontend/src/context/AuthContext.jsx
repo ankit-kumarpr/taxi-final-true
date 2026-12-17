@@ -3,7 +3,6 @@ import { loginApi, logoutApi, getMeApi } from '../api/auth'
 import {
   bootstrapAccessToken,
   clearAccessToken,
-  markSessionLive,
   scrubLegacyAuthStorage,
 } from '../api/client'
 import { hasPermission, hasAllPermissions } from '../auth/permissions'
@@ -17,12 +16,10 @@ export function AuthProvider({ children }) {
 
   const applySession = useCallback((nextUser) => {
     setUser(nextUser || null)
-    markSessionLive(Boolean(nextUser))
   }, [])
 
   const clearSession = useCallback(() => {
     clearAccessToken()
-    markSessionLive(false)
     scrubLegacyAuthStorage()
     setUser(null)
   }, [])
@@ -33,7 +30,7 @@ export function AuthProvider({ children }) {
     return () => window.removeEventListener('auth:session-expired', onExpired)
   }, [clearSession])
 
-  // Rehydrate: refresh cookie → access cookie → /me
+  // Rehydrate: sessionStorage tokens → /me
   useEffect(() => {
     let cancelled = false
     scrubLegacyAuthStorage()
