@@ -10,8 +10,11 @@ import { listTripTypes } from '../../api/tripTypes'
 import { listCarCategories } from '../../api/carCategories'
 import { getCompanyOps } from '../../api/company'
 import {
+  acceptQuotation,
   calcQuotationTotals,
   checkLeadDuplicates,
+  confirmBooking,
+  configurePayment,
   convertLead,
   createLead,
   createQuotation,
@@ -19,10 +22,15 @@ import {
   getRazorpayStatus,
   listLeads,
   payWithRazorpay,
+  saveFinalTrip,
   sendQuotation,
   updateLead,
   LEAD_SOURCES,
 } from '../../api/leads'
+
+/** true = skip gateway, confirm → Unassigned. Set VITE_SKIP_RAZORPAY=false to turn Razorpay back on. */
+const SKIP_RAZORPAY =
+  String(import.meta.env.VITE_SKIP_RAZORPAY ?? 'true').toLowerCase() !== 'false'
 import CustomerTypeBadge, { customerTypeLabel } from '../../components/ui/CustomerTypeBadge'
 import { listCustomers } from '../../api/customers'
 import {
@@ -399,7 +407,7 @@ export default function LeadForm() {
   }, [isEdit, requiredAdvancePreview, payConfig.paymentMode])
 
   useEffect(() => {
-    if (isEdit) return
+    if (isEdit || SKIP_RAZORPAY) return
     getRazorpayStatus('led_new')
       .then((j) => setRazorpayReady(Boolean(j.data?.configured)))
       .catch(() => setRazorpayReady(false))
@@ -913,7 +921,8 @@ export default function LeadForm() {
 
   const afterLeadCreated = async (leadCode, leadJson) => {
     const email = form.email.trim()
-    const shouldQuote = hasTripPrice && Boolean(email)
+    // Trip price → create quotation + mark SENT (no real email/WA/SMS)
+    const shouldQuote = hasTripPrice
     const paidNote = leadJson?.initialPayment?.amount
       ? ` · payment ${formatCurrency(leadJson.initialPayment.amount)} recorded`
       : estimatedFare > 0
@@ -952,7 +961,7 @@ export default function LeadForm() {
         otherCharges: Number(form.otherCharges) || 0,
         additionalCharges: extras,
         vehicleCategory: form.vehicleCategory || undefined,
-        customerEmail: email,
+        customerEmail: email || undefined,
         specialNotes: form.remark.trim(),
         travelDate: form.travelDate || undefined,
         travelEndDate: form.travelEndDate || null,
@@ -962,48 +971,32 @@ export default function LeadForm() {
       if (!quotationId) throw new Error('Quotation created but id missing')
 
       const sendJson = await sendQuotation(leadCode, quotationId, {
-        channels: ['EMAIL'],
-        emailTo: email,
+        markAsSent: true,
+        skipDelivery: true,
       })
 
       if (!sendJson?.data?.anySuccess) {
-        const failed = (sendJson?.data?.communications || [])
-          .filter((c) => c.status !== 'SENT')
-          .map((c) => c.failureReason || c.channel)
-          .filter(Boolean)
-          .join('; ')
-        throw new Error(
-          failed ||
-            sendJson?.message ||
-            'Quotation email failed — check SMTP / API Keys email settings'
-        )
+        throw new Error(sendJson?.message || 'Could not mark quotation as sent')
       }
 
       addToast(
-        `Lead created and quotation emailed${zoneNote}${paidNote}${customerNote}`,
+        `Lead created · quotation marked as sent${zoneNote}${paidNote}${customerNote}`,
         'success'
       )
       navigate('/bookings/quotation-sent')
       return
     }
 
-    if (hasTripPrice && !email) {
-      addToast(
-        `Lead created — add email later to send quotation${zoneNote}${paidNote}${customerNote}`,
-        'warning'
-      )
-    } else {
-      addToast(
-        `${repeatSourceLabel ? 'Repeat trip lead created' : 'Lead created'}${zoneNote}${paidNote}${customerNote}`,
-        'success'
-      )
-    }
+    addToast(
+      `${repeatSourceLabel ? 'Repeat trip lead created' : 'Lead created'}${zoneNote}${paidNote}${customerNote}`,
+      'success'
+    )
     navigate('/leads')
   }
 
   /**
    * Create lead always.
-   * If trip price + email present → also create quotation and email (send only, no accept).
+   * If trip price present → create quotation and mark SENT (no real email/WA/SMS).
    * Payment block matches booking UI; paying is optional.
    */
   const handleCreateLead = async () => {
@@ -1036,7 +1029,114 @@ export default function LeadForm() {
     }
   }
 
+  /** Skip gateway: create → quote → accept → final trip → payment config → confirm → Unassigned. */
+  const handleConfirmSkipPayment = async () => {
+    if (isEdit || !canCreateLead) return
+    if (!validate()) return
+    if (!(estimatedFare > 0) || !hasTripPrice) {
+      addToast('Set trip price to confirm booking', 'warning')
+      return
+    }
+    setPayBusy(true)
+    let leadCode = ''
+    try {
+      const body = { ...buildLeadBody(), ...paymentPayload() }
+      const leadJson = await createLead(body)
+      leadCode = leadJson.data?.code || ''
+      if (!leadCode) throw new Error('Lead created but code missing')
+
+      const extras = extraChargesTotal()
+      const quoteJson = await createQuotation(leadCode, {
+        baseFare: Number(form.tripPrice),
+        gstPercent: form.gstPercent === '' ? 18 : Number(form.gstPercent),
+        tollCharges: Number(form.tollCharges) || 0,
+        parkingCharges: Number(form.parkingCharges) || 0,
+        otherCharges: Number(form.otherCharges) || 0,
+        additionalCharges: extras,
+        vehicleCategory: form.vehicleCategory || undefined,
+        customerEmail: form.email.trim() || undefined,
+        specialNotes: form.remark.trim(),
+        travelDate: form.travelDate || undefined,
+        travelEndDate: form.travelEndDate || null,
+        totalDays: Number(form.totalDays) || undefined,
+      })
+      const quotationId = quoteJson.data?.id || quoteJson.data?._id
+      if (!quotationId) throw new Error('Quotation created but id missing')
+
+      const sendJson = await sendQuotation(leadCode, quotationId, {
+        markAsSent: true,
+        skipDelivery: true,
+      })
+      if (!sendJson?.data?.anySuccess) {
+        throw new Error(sendJson?.message || 'Could not mark quotation as sent')
+      }
+
+      await acceptQuotation(leadCode, quotationId)
+      await saveFinalTrip(leadCode, {
+        locationsSameAsLead: true,
+        travelDate: form.travelDate,
+        travelEndDate: needsEndDate ? form.travelEndDate : null,
+        pickupTime: `${form.timeHour}:${form.timeMinute} ${form.timePeriod}`,
+        travelType: selectedTripType?.name || '',
+        vehicleType: form.vehicleCategory || '',
+        totalDays: calcTotalDays(
+          form.travelDate,
+          needsEndDate ? form.travelEndDate : null,
+          1
+        ),
+        specialNotes: form.remark.trim(),
+      })
+      await configurePayment(leadCode, {
+        paymentMode: payConfig.paymentMode,
+        collectionType: payConfig.collectionType,
+        advancePercent: payConfig.advancePercent,
+        companyPercent: payConfig.companyPercent,
+        driverPercent: payConfig.driverPercent,
+        paymentTotalAmount: estimatedFare,
+      })
+      await confirmBooking(leadCode)
+
+      let customerNote = ''
+      try {
+        const customer = await maybeCreateCustomer(leadCode)
+        if (customer) {
+          customerNote =
+            ` · customer ${customer.uniqueId || ''} (${customerTypeLabel(customer.customerType || 'UNVERIFIED')})`.replace(
+              '  ',
+              ' '
+            )
+        }
+      } catch (cerr) {
+        addToast(
+          cerr.message
+            ? `Booking confirmed, but customer create failed: ${cerr.message}`
+            : 'Booking confirmed, but customer create failed',
+          'warning'
+        )
+      }
+
+      addToast(`Lead confirmed · moved to Unassigned${customerNote}`, 'success')
+      navigate('/bookings/unassigned')
+    } catch (err) {
+      if (leadCode) {
+        addToast(
+          err.message || 'Lead created — confirm failed; open lead to finish',
+          'warning'
+        )
+        navigate(`/leads/${leadCode}`)
+      } else {
+        addToast(err.message || 'Create / confirm failed', 'error')
+      }
+    } finally {
+      setPayBusy(false)
+    }
+  }
+
   const handlePayWithRazorpay = async () => {
+    if (SKIP_RAZORPAY) {
+      await handleConfirmSkipPayment()
+      return
+    }
     if (isEdit || !canCreateLead) return
     if (!validate()) return
     if (!(estimatedFare > 0) || !(Number(payForm.amount) > 0)) {
@@ -1052,7 +1152,7 @@ export default function LeadForm() {
       if (!leadCode) throw new Error('Lead created but code missing')
 
       let quoteSent = false
-      if (hasTripPrice && form.email.trim()) {
+      if (hasTripPrice) {
         try {
           const extras = extraChargesTotal()
           const quoteJson = await createQuotation(leadCode, {
@@ -1063,7 +1163,7 @@ export default function LeadForm() {
             otherCharges: Number(form.otherCharges) || 0,
             additionalCharges: extras,
             vehicleCategory: form.vehicleCategory || undefined,
-            customerEmail: form.email.trim(),
+            customerEmail: form.email.trim() || undefined,
             specialNotes: form.remark.trim(),
             travelDate: form.travelDate || undefined,
             travelEndDate: form.travelEndDate || null,
@@ -1072,14 +1172,14 @@ export default function LeadForm() {
           const quotationId = quoteJson.data?.id || quoteJson.data?._id
           if (quotationId) {
             const sendJson = await sendQuotation(leadCode, quotationId, {
-              channels: ['EMAIL'],
-              emailTo: form.email.trim(),
+              markAsSent: true,
+              skipDelivery: true,
             })
             quoteSent = Boolean(sendJson?.data?.anySuccess)
             if (!quoteSent) {
               addToast(
                 sendJson?.message ||
-                  'Lead created — quotation email failed (check SMTP). Continue payment.',
+                  'Lead created — could not mark quotation sent. Continue payment.',
                 'warning'
               )
             }
@@ -1122,7 +1222,7 @@ export default function LeadForm() {
         )
       }
       addToast(
-        `Lead created · Razorpay payment successful${quoteSent ? ' · quotation emailed' : ''}${customerNote}`,
+        `Lead created · Razorpay payment successful${quoteSent ? ' · quotation marked sent' : ''}${customerNote}`,
         'success'
       )
       navigate(quoteSent ? '/bookings/quotation-sent' : '/leads')
@@ -1173,7 +1273,7 @@ export default function LeadForm() {
             ? 'Update enquiry details.'
             : repeatSourceLabel
               ? `New trip from ${repeatSourceLabel} — fare optional; payment same as booking.`
-              : 'Fare optional. Payment matches booking (optional). Trip price + email emails quotation.'
+              : 'Fare optional. Payment optional. Trip price → quotation marked sent (no email/WA/SMS).'
         }
         actions={
           <button type="button" className="btn btn-secondary" onClick={() => navigate(-1)}>
@@ -1814,11 +1914,13 @@ export default function LeadForm() {
             {payForm.paymentMethod === 'RAZORPAY' ? (
               <div className="rounded-lg border border-border bg-surface-muted p-3 space-y-2">
                 <p className="text-[12px] text-text-secondary">
-                  {razorpayReady
-                    ? payConfig.paymentMode === 'BOTH'
-                      ? `Razorpay — company share ₹${Number(payForm.amount) || 0} now; driver share later.`
-                      : 'Razorpay ready — pay online, then create lead.'
-                    : 'Razorpay keys missing. Add Key ID/Secret in API Keys settings (or .env).'}
+                  {SKIP_RAZORPAY
+                    ? 'Payment gateway skipped — confirm booking straight to Unassigned. (Set VITE_SKIP_RAZORPAY=false to enable Razorpay.)'
+                    : razorpayReady
+                      ? payConfig.paymentMode === 'BOTH'
+                        ? `Razorpay — company share ₹${Number(payForm.amount) || 0} now; driver share later.`
+                        : 'Razorpay ready — pay online, then create lead.'
+                      : 'Razorpay keys missing. Add Key ID/Secret in API Keys settings (or .env).'}
                 </p>
                 <button
                   type="button"
@@ -1826,17 +1928,22 @@ export default function LeadForm() {
                   disabled={
                     payBusy ||
                     saving ||
-                    !razorpayReady ||
-                    !(Number(payForm.amount) > 0) ||
-                    !canCreateLead
+                    !canCreateLead ||
+                    (SKIP_RAZORPAY
+                      ? !(estimatedFare > 0) || !hasTripPrice
+                      : !razorpayReady || !(Number(payForm.amount) > 0))
                   }
                   onClick={handlePayWithRazorpay}
                 >
                   {payBusy
-                    ? 'Opening Razorpay…'
-                    : payConfig.paymentMode === 'BOTH'
-                      ? `Pay company ₹${Number(payForm.amount) || 0} with Razorpay`
-                      : `Pay ₹${Number(payForm.amount) || 0} with Razorpay`}
+                    ? SKIP_RAZORPAY
+                      ? 'Confirming booking…'
+                      : 'Opening Razorpay…'
+                    : SKIP_RAZORPAY
+                      ? 'Confirm booking (skip payment)'
+                      : payConfig.paymentMode === 'BOTH'
+                        ? `Pay company ₹${Number(payForm.amount) || 0} with Razorpay`
+                        : `Pay ₹${Number(payForm.amount) || 0} with Razorpay`}
                 </button>
               </div>
             ) : null}

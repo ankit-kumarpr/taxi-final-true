@@ -891,6 +891,86 @@ const sendQuotation = async (req, res, next) => {
         });
         if (!doc) return res.status(404).json({ success: false, message: "Quotation not found" });
 
+        const markAsSent =
+            req.body?.markAsSent === true ||
+            req.body?.skipDelivery === true ||
+            String(req.body?.markAsSent || "").toLowerCase() === "true" ||
+            String(req.body?.skipDelivery || "").toLowerCase() === "true";
+
+        // Lead-create shortcut: no EMAIL / WhatsApp / SMS — still QUOTATION_SENT + list
+        if (markAsSent) {
+            try {
+                doc = await ensurePdf(doc);
+            } catch {
+                /* PDF optional when only marking sent */
+            }
+            if (doc.status === "DRAFT" || doc.status === "EXPIRED") {
+                doc.status = "SENT";
+            }
+            doc.sentAt = doc.sentAt || new Date();
+            await doc.save();
+
+            if (lead.status === "FOLLOW_UP" || lead.status === "NEW") {
+                try {
+                    await changeLeadStatus(lead, "QUOTATION_SENT", {
+                        userId: req.user?._id,
+                        viaSend: true,
+                        reason: "Quotation marked as sent (delivery skipped)",
+                        meta: { quotationId: doc._id, skipDelivery: true },
+                    });
+                } catch (statusErr) {
+                    console.warn("[sendQuotation] markAsSent status skipped:", statusErr.message);
+                }
+            }
+
+            const marked = await QuotationCommunication.create({
+                quotation: doc._id,
+                lead: lead._id,
+                channel: "EMAIL",
+                recipient: String(doc.customerEmail || lead.email || "").trim(),
+                subject: "Marked as sent",
+                message: "Delivery skipped — quotation marked SENT without email/WhatsApp/SMS",
+                status: "SENT",
+                providerMessageId: "skip_delivery",
+                failureReason: "",
+                shareUrl: quotationCloudUrl(doc) || "",
+                initiatedBy: req.user?._id || null,
+                sentAt: new Date(),
+            });
+
+            await logLeadActivity({
+                leadId: lead._id,
+                type: "COMMUNICATION",
+                title: "Quotation marked as sent",
+                message: "Email / WhatsApp / SMS delivery skipped",
+                meta: { quotationId: doc._id, skipDelivery: true },
+                userId: req.user?._id,
+            });
+
+            return res.status(200).json({
+                success: true,
+                data: {
+                    quotation: toPublic(doc),
+                    communications: [
+                        {
+                            id: String(marked._id),
+                            channel: marked.channel,
+                            recipient: marked.recipient,
+                            status: marked.status,
+                            failureReason: marked.failureReason,
+                            shareUrl: marked.shareUrl,
+                            providerMessageId: marked.providerMessageId,
+                            sentAt: marked.sentAt,
+                        },
+                    ],
+                    leadStatus: lead.status,
+                    anySuccess: true,
+                    skippedDelivery: true,
+                },
+                message: "Quotation marked as sent (delivery skipped)",
+            });
+        }
+
         const channels = Array.isArray(req.body?.channels)
             ? req.body.channels.map((c) => String(c).toUpperCase())
             : [];
