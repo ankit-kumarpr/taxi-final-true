@@ -105,6 +105,7 @@ export default function LeadsList() {
     hasActiveFilters,
   } = useListQuery({
     defaultLimit: 10,
+    debounceMs: 200,
     filterKeys: [
       'view',
       'status',
@@ -123,6 +124,9 @@ export default function LeadsList() {
   const [stats, setStats] = useState(null)
   const [pagination, setPagination] = useState({ total: 0, pages: 1, limit: 10 })
   const [loading, setLoading] = useState(true)
+  const [listBusy, setListBusy] = useState(false)
+  const loadAbortRef = useRef(null)
+  const hasLoadedRef = useRef(false)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [convertTarget, setConvertTarget] = useState(null)
   const [customerType, setCustomerType] = useState('UNVERIFIED')
@@ -225,7 +229,11 @@ export default function LeadsList() {
   }, [])
 
   const load = useCallback(async () => {
-    setLoading(true)
+    if (loadAbortRef.current) loadAbortRef.current.abort()
+    const ac = new AbortController()
+    loadAbortRef.current = ac
+    if (!hasLoadedRef.current) setLoading(true)
+    else setListBusy(true)
     try {
       const params = { page, limit }
       if (search) params.search = search
@@ -247,20 +255,26 @@ export default function LeadsList() {
       if (filters.leadId) params.leadId = filters.leadId
       if (filters.paymentStatus) params.paymentStatus = filters.paymentStatus
 
-      const json = await listLeads(params)
+      const json = await listLeads(params, { signal: ac.signal })
+      if (ac.signal.aborted) return
       setRows(Array.isArray(json.data) ? json.data : [])
       setPagination({
         total: json.pagination?.total ?? 0,
         pages: Math.max(1, json.pagination?.pages ?? 1),
         limit: json.pagination?.limit ?? limit,
       })
+      hasLoadedRef.current = true
       const pages = Math.max(1, json.pagination?.pages ?? 1)
       if (page > pages) setPage(pages)
     } catch (err) {
+      if (err?.name === 'AbortError' || ac.signal.aborted) return
       addToast(err.message || 'Failed to load leads', 'error')
       setRows([])
     } finally {
-      setLoading(false)
+      if (loadAbortRef.current === ac) {
+        setLoading(false)
+        setListBusy(false)
+      }
     }
   }, [
     page,
@@ -281,8 +295,14 @@ export default function LeadsList() {
 
   useEffect(() => {
     load()
+    return () => {
+      if (loadAbortRef.current) loadAbortRef.current.abort()
+    }
+  }, [load])
+
+  useEffect(() => {
     loadStats()
-  }, [load, loadStats])
+  }, [loadStats])
 
   const statusOptions = useMemo(() => {
     if (listView === 'assigned') {
@@ -646,7 +666,7 @@ export default function LeadsList() {
           <SearchInput
             value={searchInput}
             onChange={setSearchInput}
-            placeholder="Search ID, name, phone, email, locations…"
+            placeholder={listBusy ? 'Searching…' : 'Search ID, name, phone, email, locations…'}
             className="flex-1 max-w-sm"
           />
           <FilterDropdown
@@ -786,7 +806,7 @@ export default function LeadsList() {
             }
           />
         ) : (
-          <div className="overflow-hidden">
+          <div className={`overflow-hidden ${listBusy ? 'opacity-60 pointer-events-none' : ''}`}>
             <table className="w-full text-left table-fixed">
               <thead>
                 <tr className="border-b border-border bg-surface-muted text-[10px] uppercase tracking-wide text-text-secondary">

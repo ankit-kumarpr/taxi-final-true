@@ -72,8 +72,8 @@ function toQuery(params = {}) {
   return s ? `?${s}` : ''
 }
 
-export const listLeads = (params = {}) =>
-  apiRequest(`/admin/leads/list${toQuery(params)}`)
+export const listLeads = (params = {}, options = {}) =>
+  apiRequest(`/admin/leads/list${toQuery(params)}`, options)
 
 export const exportLeadsExcel = (params = {}) =>
   downloadListExport('/admin/leads/export.xlsx', params, 'leads.xlsx')

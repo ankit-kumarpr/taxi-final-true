@@ -1034,8 +1034,9 @@ const getLeads = async (req, res, next) => {
         await applyZoneVisibilityFilter(req, filter);
 
         if (search) {
-            const rx = { $regex: escapeRegex(String(search)), $options: "i" };
-            const digits = digitsOnly(search, 15);
+            const q = String(search).trim();
+            const rx = { $regex: escapeRegex(q), $options: "i" };
+            const digits = digitsOnly(q, 15);
             const searchOr = [
                 { name: rx },
                 { email: rx },
@@ -1047,27 +1048,30 @@ const getLeads = async (req, res, next) => {
                 { uniqueId: rx },
             ];
 
-            // Also match leads linked to customers (Verified / B2B / etc.) by customer name/phone
-            const customerOr = [{ name: rx }, { email: rx }, { uniqueId: rx }];
-            if (digits) {
-                customerOr.push({ phone: { $regex: escapeRegex(digits) } });
-                customerOr.push({ altPhone: { $regex: escapeRegex(digits) } });
-            } else {
-                customerOr.push({ phone: rx });
-                customerOr.push({ altPhone: rx });
-            }
-            const matchedCustomers = await Customer.find({ $or: customerOr })
-                .select("_id convertedFromLead")
-                .limit(80)
-                .lean();
-            if (matchedCustomers.length) {
-                const customerIds = matchedCustomers.map((c) => c._id);
-                const leadIdsFromCustomers = matchedCustomers
-                    .map((c) => c.convertedFromLead)
-                    .filter(Boolean);
-                searchOr.push({ convertedCustomer: { $in: customerIds } });
-                if (leadIdsFromCustomers.length) {
-                    searchOr.push({ _id: { $in: leadIdsFromCustomers } });
+            // Customer join is expensive — only when query is meaningful (2+ chars / 3+ digits)
+            const runCustomerLookup = digits.length >= 3 || q.length >= 2;
+            if (runCustomerLookup) {
+                const customerOr = [{ name: rx }, { email: rx }, { uniqueId: rx }];
+                if (digits) {
+                    customerOr.push({ phone: { $regex: escapeRegex(digits) } });
+                    customerOr.push({ altPhone: { $regex: escapeRegex(digits) } });
+                } else {
+                    customerOr.push({ phone: rx });
+                    customerOr.push({ altPhone: rx });
+                }
+                const matchedCustomers = await Customer.find({ $or: customerOr })
+                    .select("_id convertedFromLead")
+                    .limit(40)
+                    .lean();
+                if (matchedCustomers.length) {
+                    const customerIds = matchedCustomers.map((c) => c._id);
+                    const leadIdsFromCustomers = matchedCustomers
+                        .map((c) => c.convertedFromLead)
+                        .filter(Boolean);
+                    searchOr.push({ convertedCustomer: { $in: customerIds } });
+                    if (leadIdsFromCustomers.length) {
+                        searchOr.push({ _id: { $in: leadIdsFromCustomers } });
+                    }
                 }
             }
 
