@@ -105,7 +105,7 @@ export default function LeadsList() {
     hasActiveFilters,
   } = useListQuery({
     defaultLimit: 10,
-    debounceMs: 200,
+    debounceMs: 50,
     filterKeys: [
       'view',
       'status',
