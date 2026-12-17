@@ -323,6 +323,9 @@ export default function LeadDetail() {
     changeReason: '',
     driverFare: '',
     driverAdvancePaid: '',
+    tollCharges: '',
+    parkingCharges: '',
+    otherCharges: '',
     notifyEmail: true,
     notifyWhatsApp: true,
     notifySms: true,
@@ -394,8 +397,17 @@ export default function LeadDetail() {
 
   const refreshLead = useCallback(async () => {
     const json = await getLead(code)
-    setLead(json.data || null)
-    return json.data
+    const data = json.data || null
+    setLead(data)
+    if (data) {
+      setAssignForm((f) => ({
+        ...f,
+        tollCharges: moneyToInput(data.tollCharges),
+        parkingCharges: moneyToInput(data.parkingCharges),
+        otherCharges: moneyToInput(data.otherCharges),
+      }))
+    }
+    return data
   }, [code])
 
   const loadFollowUps = useCallback(async () => {
@@ -572,6 +584,15 @@ export default function LeadDetail() {
                 vehicle: b.vehicle?.code || b.vehicle?.id || f.vehicle,
                 driverFare: moneyToInput(b.driverFare),
                 driverAdvancePaid: moneyToInput(b.driverAdvancePaid),
+                tollCharges: moneyToInput(
+                  j.data?.tollCharges ?? lead?.tollCharges ?? f.tollCharges
+                ),
+                parkingCharges: moneyToInput(
+                  j.data?.parkingCharges ?? lead?.parkingCharges ?? f.parkingCharges
+                ),
+                otherCharges: moneyToInput(
+                  j.data?.otherCharges ?? lead?.otherCharges ?? f.otherCharges
+                ),
               }))
             }
           })
@@ -1964,10 +1985,13 @@ export default function LeadDetail() {
                     }
                     driverFare={assignForm.driverFare}
                     driverAdvancePaid={assignForm.driverAdvancePaid}
+                    tollCharges={assignForm.tollCharges}
+                    parkingCharges={assignForm.parkingCharges}
+                    otherCharges={assignForm.otherCharges}
                     disabled={assignBusy || fareBusy}
                     onChange={(patch) => setAssignForm((f) => ({ ...f, ...patch }))}
                   />
-                  {bookingInfo?.booking?.driver ? (
+                  {bookingInfo?.booking ? (
                     <div className="flex justify-end">
                       <button
                         type="button"
@@ -1999,9 +2023,19 @@ export default function LeadDetail() {
                                 ...f,
                                 driverFare: moneyToInput(b?.driverFare),
                                 driverAdvancePaid: moneyToInput(b?.driverAdvancePaid),
+                                tollCharges: moneyToInput(
+                                  json.data?.tollCharges ?? f.tollCharges
+                                ),
+                                parkingCharges: moneyToInput(
+                                  json.data?.parkingCharges ?? f.parkingCharges
+                                ),
+                                otherCharges: moneyToInput(
+                                  json.data?.otherCharges ?? f.otherCharges
+                                ),
                               }))
-                              addToast('Driver fare saved', 'success')
+                              addToast('Driver settlement saved', 'success')
                               loadActivity()
+                              refreshLead()
                             } catch (err) {
                               addToast(err.message || 'Fare update failed', 'error')
                             } finally {
@@ -2022,7 +2056,7 @@ export default function LeadDetail() {
                           run()
                         }}
                       >
-                        {fareBusy ? 'Saving…' : 'Save driver fare'}
+                        {fareBusy ? 'Saving…' : 'Save settlement'}
                       </button>
                     </div>
                   ) : null}

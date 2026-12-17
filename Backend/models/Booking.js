@@ -183,6 +183,13 @@ const bookingSchema = new mongoose.Schema(
             {
                 amount: { type: Number, required: true, min: 0.01 },
                 method: { type: String, default: "", trim: true },
+                /** FULL | HALF | PARTIAL — same idea as customer payment type */
+                payoutType: {
+                    type: String,
+                    enum: ["FULL", "HALF", "PARTIAL", ""],
+                    default: "",
+                    trim: true,
+                },
                 reference: { type: String, default: "", trim: true },
                 notes: { type: String, default: "", trim: true },
                 paymentDate: { type: Date, default: Date.now },

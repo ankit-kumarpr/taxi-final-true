@@ -20,7 +20,6 @@ import {
   createQuotation,
   getLead,
   getRazorpayStatus,
-  listLeads,
   payWithRazorpay,
   saveFinalTrip,
   sendQuotation,
@@ -558,7 +557,12 @@ export default function LeadForm() {
     if (customerLookupTimer.current) clearTimeout(customerLookupTimer.current)
     customerLookupTimer.current = setTimeout(async () => {
       try {
-        const json = await listCustomers({ search: phone, limit: 10, page: 1 })
+        const json = await listCustomers({
+          search: phone,
+          limit: 10,
+          page: 1,
+          contactOnly: true,
+        })
         const rows = Array.isArray(json.data) ? json.data : []
         const match =
           rows.find((c) => onlyDigits(c.phone, 10) === phone) ||
@@ -610,34 +614,42 @@ export default function LeadForm() {
     }
   }, [form.phone, isEdit])
 
-  const applyRepeatLead = async (leadCode, label) => {
-    if (!leadCode) return
-    setRepeatBusy(true)
-    try {
-      const json = await getLead(leadCode)
-      const l = json.data
-      setFallbackNeedsEndDate(Boolean(l.tripType?.requiresEndDate))
-      setForm(leadToForm(l))
-      setRepeatSourceLabel(label || l.uniqueId || l.code)
-      if (l.convertedCustomer?.customerType || l.convertedCustomer?.code) {
-        setLinkedCustomer({
-          customerType: l.convertedCustomer.customerType || 'UNVERIFIED',
-          code: l.convertedCustomer.code || '',
-          uniqueId: l.convertedCustomer.uniqueId || '',
-          name: l.convertedCustomer.name || l.name || '',
-        })
-      } else {
-        setLinkedCustomer(null)
-      }
-      setRepeatResults([])
-      setRepeatSearch('')
-      navigate(`/leads/new?repeatFrom=${encodeURIComponent(l.code)}`, { replace: true })
-      addToast('Details filled — edit pickup, date, time if needed', 'success')
-    } catch (err) {
-      addToast(err.message || 'Failed to load lead', 'error')
-    } finally {
-      setRepeatBusy(false)
+  /** Customer search pick: Contact only — no trip fields. */
+  const applyContactFromCustomer = (c) => {
+    if (!c) return
+    const phone = onlyDigits(c.phone || '', 10)
+    const alt = onlyDigits(c.altPhone || '', 10)
+    autofilledPhoneRef.current = phone || autofilledPhoneRef.current
+    setForm((f) => ({
+      ...f,
+      name: c.name || f.name,
+      phone: phone || f.phone,
+      alternatePhone: alt || f.alternatePhone,
+      email: c.email || f.email,
+    }))
+    setLinkedCustomer({
+      customerType: c.customerType || 'UNVERIFIED',
+      code: c.code || '',
+      uniqueId: c.uniqueId || '',
+      name: c.name || '',
+    })
+    setCustAddr({
+      locality: c.locality || '',
+      city: c.city || '',
+      state: c.state || '',
+      pincode: c.pincode || '',
+    })
+    setCustomerLookupDone(true)
+    setRepeatResults([])
+    setRepeatSearch('')
+    setRepeatSourceLabel(c.uniqueId || c.code || '')
+    if (String(window.location.pathname).includes('/leads/new')) {
+      navigate('/leads/new', { replace: true })
     }
+    addToast(
+      `${customerTypeLabel(c.customerType || 'UNVERIFIED')} contact filled — enter trip details`,
+      'success'
+    )
   }
 
   /** Enter on search: fill Contact phone (new lead stays open); existing customer autofills via phone lookup */
@@ -646,11 +658,11 @@ export default function LeadForm() {
     const digits = onlyDigits(q, 10)
     if (digits.length !== 10) {
       if (repeatResults.length === 1) {
-        await applyRepeatLead(repeatResults[0].code, repeatResults[0].uniqueId)
+        applyContactFromCustomer(repeatResults[0])
         return
       }
       if (repeatResults.length > 1) {
-        addToast('Pick a lead from the list, or enter a 10-digit phone', 'warning')
+        addToast('Pick a customer from the list, or enter a 10-digit phone', 'warning')
         return
       }
       addToast('Enter a 10-digit phone to fill Contact', 'warning')
@@ -660,49 +672,27 @@ export default function LeadForm() {
     setRepeatBusy(true)
     try {
       // Prefer customer match for name/type; always stay on new lead (no full trip prefill)
-      const json = await listCustomers({ search: digits, limit: 10, page: 1 })
+      const json = await listCustomers({
+        search: digits,
+        limit: 10,
+        page: 1,
+        contactOnly: true,
+      })
       const rows = Array.isArray(json.data) ? json.data : []
       const match =
         rows.find((c) => onlyDigits(c.phone, 10) === digits) ||
         rows.find((c) => onlyDigits(c.altPhone, 10) === digits) ||
         null
 
-      autofilledPhoneRef.current = digits
-      setForm((f) => ({
-        ...f,
-        phone: digits,
-        ...(match
-          ? {
-              name: match.name || f.name,
-              email: match.email || f.email,
-              alternatePhone: match.altPhone
-                ? onlyDigits(match.altPhone, 10)
-                : f.alternatePhone,
-            }
-          : {}),
-      }))
       if (match) {
-        setLinkedCustomer({
-          customerType: match.customerType || 'UNVERIFIED',
-          code: match.code || '',
-          uniqueId: match.uniqueId || '',
-          name: match.name || '',
-        })
-        setCustAddr({
-          locality: match.locality || '',
-          city: match.city || '',
-          state: match.state || '',
-          pincode: match.pincode || '',
-        })
-        addToast(
-          `Existing ${customerTypeLabel(match.customerType || 'UNVERIFIED')} — Contact filled`,
-          'success'
-        )
-      } else {
-        setLinkedCustomer(null)
-        setCustAddr({ locality: '', city: '', state: '', pincode: '' })
-        addToast('New number — phone filled; continue new lead', 'success')
+        applyContactFromCustomer(match)
+        return
       }
+
+      autofilledPhoneRef.current = digits
+      setForm((f) => ({ ...f, phone: digits }))
+      setLinkedCustomer(null)
+      setCustAddr({ locality: '', city: '', state: '', pincode: '' })
       setCustomerLookupDone(true)
       setRepeatResults([])
       setRepeatSearch('')
@@ -710,6 +700,7 @@ export default function LeadForm() {
       if (String(window.location.pathname).includes('/leads/new')) {
         navigate('/leads/new', { replace: true })
       }
+      addToast('New number — phone filled; continue new lead', 'success')
     } catch (err) {
       // Still fill phone so Contact lookup / typing flow works
       setForm((f) => ({ ...f, phone: digits }))
@@ -732,22 +723,25 @@ export default function LeadForm() {
       setRepeatBusy(false)
       return
     }
-    // Debounce lead search — ignore stale responses
+    // Debounce customer search — contact only
     searchTimer.current = setTimeout(async () => {
       const reqId = ++searchReqId.current
       setRepeatBusy(true)
       try {
-        const json = await listLeads({ search: q, limit: 20, page: 1 })
+        const json = await listCustomers({
+          search: q,
+          limit: 20,
+          page: 1,
+          contactOnly: true,
+        })
         if (reqId !== searchReqId.current) return
         const rows = Array.isArray(json.data) ? json.data : []
-        // Prefer converted customers (Verified / B2B) near the top for repeat trip
         rows.sort((a, b) => {
           const rank = (r) => {
-            const t = String(r.convertedCustomer?.customerType || '').toUpperCase()
+            const t = String(r.customerType || '').toUpperCase()
             if (t === 'VERIFIED') return 0
             if (t === 'B2B') return 1
-            if (r.convertedCustomer?.code || r.becameCustomer) return 2
-            return 3
+            return 2
           }
           return rank(a) - rank(b)
         })
@@ -1264,13 +1258,11 @@ export default function LeadForm() {
   return (
     <div>
       <PageHeader
-        title={isEdit ? 'Edit Lead' : repeatSourceLabel ? 'Repeat trip' : 'Add Lead'}
+        title={isEdit ? 'Edit Lead' : 'Add Lead'}
         subtitle={
           isEdit
             ? 'Update enquiry details.'
-            : repeatSourceLabel
-              ? `New trip from ${repeatSourceLabel} — fare optional; payment same as booking.`
-              : 'Fare optional. Payment optional. Trip price → quotation marked sent (no email/WA/SMS).'
+            : 'Search customer for Contact. Fare optional. Trip price → quotation marked sent (no email/WA/SMS).'
         }
         actions={
           <button type="button" className="btn btn-secondary" onClick={() => navigate(-1)}>
@@ -1284,11 +1276,10 @@ export default function LeadForm() {
           <div className="card p-4 space-y-2 relative">
             <div className="flex items-center gap-2 text-[13px] font-semibold">
               <RotateCcw size={14} className="text-primary" />
-              Repeat trip from existing lead
+              Find existing contact
             </div>
             <p className="text-[12px] text-text-secondary">
-              Type a 10-digit phone and press Enter — Contact phone fills (new lead stays open). Or
-              search name / lead ID and pick a row to repeat a trip.
+              Search customers by phone / name / ID — only Contact fills (trip stays empty).
             </p>
             <div className="relative">
               <div className="relative">
@@ -1301,7 +1292,6 @@ export default function LeadForm() {
                   value={repeatSearch}
                   onChange={(e) => {
                     const raw = e.target.value
-                    // Phone-like typing → hard cap 10 digits; name / lead ID stays free text
                     const noSpace = raw.replace(/[\s+-]/g, '')
                     if (noSpace === '' || /^\d+$/.test(noSpace)) {
                       setRepeatSearch(onlyDigits(raw, 10))
@@ -1315,7 +1305,7 @@ export default function LeadForm() {
                     e.stopPropagation()
                     if (!saving) applySearchAsNewLeadPhone()
                   }}
-                  placeholder="Phone + Enter, or search lead to repeat…"
+                  placeholder="Phone + Enter, or search customer…"
                   inputMode="search"
                   maxLength={80}
                   disabled={saving}
@@ -1324,16 +1314,13 @@ export default function LeadForm() {
               {repeatResults.length > 0 ? (
                 <ul className="absolute z-20 mt-1 w-full rounded-lg border border-border bg-white shadow-md max-h-56 overflow-auto">
                   {repeatResults.map((r) => {
-                    const ctype = String(r.convertedCustomer?.customerType || '').toUpperCase()
-                    const typeLabel = ctype
-                      ? customerTypeLabel(ctype)
-                      : 'Normal'
+                    const ctype = String(r.customerType || 'UNVERIFIED').toUpperCase()
                     return (
-                      <li key={r.code}>
+                      <li key={r.code || r.uniqueId || r.phone}>
                         <button
                           type="button"
                           className="w-full text-left px-3 py-2 text-[12px] hover:bg-surface-muted"
-                          onClick={() => applyRepeatLead(r.code, r.uniqueId)}
+                          onClick={() => applyContactFromCustomer(r)}
                         >
                           <span className="flex flex-wrap items-center gap-1.5">
                             <span className="font-medium text-primary">{r.uniqueId || '—'}</span>
@@ -1342,14 +1329,14 @@ export default function LeadForm() {
                             <span className="text-text-secondary">·</span>
                             <span>{r.phone}</span>
                             <CustomerTypeBadge
-                              type={ctype || 'UNVERIFIED'}
-                              label={typeLabel}
+                              type={ctype}
+                              label={customerTypeLabel(ctype)}
                               size="xs"
                             />
                           </span>
-                          {r.pickupLocation ? (
+                          {r.email ? (
                             <span className="block text-[11px] text-text-secondary truncate mt-0.5">
-                              {r.pickupLocation} → {r.dropLocation || '—'}
+                              {r.email}
                             </span>
                           ) : null}
                         </button>
@@ -1361,8 +1348,7 @@ export default function LeadForm() {
             </div>
             {repeatSourceLabel ? (
               <p className="text-[12px] text-emerald-700">
-                Prefilling from <strong>{repeatSourceLabel}</strong> — change pickup / date / time
-                for the new trip.
+                Contact from <strong>{repeatSourceLabel}</strong> — enter trip details below.
               </p>
             ) : null}
           </div>

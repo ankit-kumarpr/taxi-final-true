@@ -3,7 +3,6 @@ const express = require("express");
 const cookieParser = require("cookie-parser");
 const cors = require("cors");
 const helmet = require("helmet");
-const rateLimit = require("express-rate-limit");
 const compression = require("compression");
 const { connectDB } = require("./config/db");
 const setupSwagger = require("./config/swagger");
@@ -80,18 +79,8 @@ app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use(cookieParser());
 // Files go to Cloudinary — do not expose a public /uploads static tree
 
-const globalLimiter = rateLimit({
-    windowMs: 10 * 60 * 1000,
-    max: 500,
-    standardHeaders: true,
-    legacyHeaders: false,
-    message: {
-        success: false,
-        message: "Too many requests from this IP, please try again after 10 minutes",
-    },
-    skip: (req) => req.path === "/api/v1/health",
-});
-app.use(globalLimiter);
+// No global IP rate limit — login/register already limited in auth.routes.
+// Office NAT + polling + bulk lead create would false-block staff otherwise.
 
 // Auth + Admin (departments, designations, staff/employees, permissions)
 app.use("/api/v1/auth", require("./routes/auth.routes"));

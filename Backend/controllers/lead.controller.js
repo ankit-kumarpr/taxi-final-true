@@ -168,6 +168,9 @@ const toPublic = (doc) => {
             status: obj.acceptedQuotation.status || "",
             grandTotal: obj.acceptedQuotation.grandTotal,
             revisionNumber: obj.acceptedQuotation.revisionNumber,
+            tollCharges: obj.acceptedQuotation.tollCharges ?? null,
+            parkingCharges: obj.acceptedQuotation.parkingCharges ?? null,
+            otherCharges: obj.acceptedQuotation.otherCharges ?? null,
         };
     }
     if (obj.booking && typeof obj.booking === "object") {
@@ -190,6 +193,7 @@ const toPublic = (doc) => {
                       id: String(obj.booking.vendor._id || obj.booking.vendor),
                       name: obj.booking.vendor.name || "",
                       code: obj.booking.vendor.code || "",
+                      phone: obj.booking.vendor.phone || "",
                   }
                 : null,
             driver: obj.booking.driver
@@ -200,11 +204,24 @@ const toPublic = (doc) => {
                       code: obj.booking.driver.code || "",
                   }
                 : null,
+            vehicleType: obj.booking.vehicleType || "",
             vehicle: obj.booking.vehicle
                 ? {
                       id: String(obj.booking.vehicle._id || obj.booking.vehicle),
                       vehicleNumber: obj.booking.vehicle.vehicleNumber || "",
                       code: obj.booking.vehicle.code || "",
+                      category:
+                          obj.booking.vehicle.category &&
+                          typeof obj.booking.vehicle.category === "object"
+                              ? {
+                                    id: String(
+                                        obj.booking.vehicle.category._id ||
+                                            obj.booking.vehicle.category.id ||
+                                            ""
+                                    ),
+                                    name: obj.booking.vehicle.category.name || "",
+                                }
+                              : null,
                   }
                 : null,
         };
@@ -578,14 +595,22 @@ const populateLead = async (doc) => {
         { path: "vehicleCategory", select: "name" },
         { path: "assignedTo", select: "name email" },
         { path: "zone", select: "name color status" },
-        { path: "acceptedQuotation", select: "uniqueId code status grandTotal revisionNumber" },
+        {
+            path: "acceptedQuotation",
+            select:
+                "uniqueId code status grandTotal revisionNumber tollCharges parkingCharges otherCharges",
+        },
         {
             path: "booking",
-            select: "uniqueId code status totalAmount totalReceived paymentStatus paymentMode assignmentStatus vendor driver vehicle tripStatus driverFare driverAdvancePaid driverPending",
+            select: "uniqueId code status totalAmount totalReceived paymentStatus paymentMode assignmentStatus vendor driver vehicle vehicleType tripStatus driverFare driverAdvancePaid driverPending",
             populate: [
                 { path: "vendor", select: "code uniqueId name phone" },
                 { path: "driver", select: "code uniqueId name phone" },
-                { path: "vehicle", select: "code uniqueId vehicleNumber" },
+                {
+                    path: "vehicle",
+                    select: "code uniqueId vehicleNumber category",
+                    populate: { path: "category", select: "name" },
+                },
             ],
         },
         { path: "convertedCustomer", select: "code uniqueId name customerType status" },
@@ -1083,6 +1108,72 @@ const getLeads = async (req, res, next) => {
             : "createdAt";
         const sortDir = String(order).toLowerCase() === "asc" ? 1 : -1;
 
+        // New-lead search: contact fields only (no trip/booking/quote — faster)
+        const contactOnly =
+            req.query.contactOnly === "1" ||
+            req.query.contactOnly === "true" ||
+            String(req.query.fields || "").toLowerCase() === "contact";
+
+        if (contactOnly) {
+            const [total, rows] = await Promise.all([
+                Lead.countDocuments(filter),
+                Lead.find(filter)
+                    .select(
+                        "code uniqueId name phone alternatePhone email convertedCustomer status createdAt"
+                    )
+                    .populate(
+                        "convertedCustomer",
+                        "code uniqueId name customerType phone email altPhone locality city state pincode status"
+                    )
+                    .lean()
+                    .skip(skip)
+                    .limit(limitNum)
+                    .sort({ [sortField]: sortDir }),
+            ]);
+
+            const data = rows.map((doc) => {
+                const cust =
+                    doc.convertedCustomer && typeof doc.convertedCustomer === "object"
+                        ? {
+                              code: doc.convertedCustomer.code || "",
+                              uniqueId: doc.convertedCustomer.uniqueId || "",
+                              name: doc.convertedCustomer.name || "",
+                              customerType: doc.convertedCustomer.customerType || "",
+                              phone: doc.convertedCustomer.phone || "",
+                              email: doc.convertedCustomer.email || "",
+                              altPhone: doc.convertedCustomer.altPhone || "",
+                              locality: doc.convertedCustomer.locality || "",
+                              city: doc.convertedCustomer.city || "",
+                              state: doc.convertedCustomer.state || "",
+                              pincode: doc.convertedCustomer.pincode || "",
+                          }
+                        : null;
+                return {
+                    code: doc.code || "",
+                    uniqueId: doc.uniqueId || "",
+                    name: doc.name || "",
+                    phone: doc.phone || "",
+                    alternatePhone: doc.alternatePhone || "",
+                    email: doc.email || "",
+                    status: doc.status === "CONVERTED" ? "NEW" : doc.status,
+                    convertedCustomer: cust,
+                    becameCustomer: Boolean(cust?.code),
+                    createdAt: doc.createdAt || null,
+                };
+            });
+
+            return res.status(200).json({
+                success: true,
+                data,
+                pagination: {
+                    total,
+                    page: pageNum,
+                    pages: Math.ceil(total / limitNum) || 1,
+                    limit: limitNum,
+                },
+            });
+        }
+
         const [total, rows] = await Promise.all([
             Lead.countDocuments(filter),
             Lead.find(filter)
@@ -1094,14 +1185,21 @@ const getLeads = async (req, res, next) => {
                 .populate({
                     path: "booking",
                     select:
-                        "uniqueId code status paymentStatus paymentMode totalAmount totalReceived assignmentStatus vendor driver vehicle tripStatus driverFare driverAdvancePaid driverPending",
+                        "uniqueId code status paymentStatus paymentMode totalAmount totalReceived assignmentStatus vendor driver vehicle vehicleType tripStatus driverFare driverAdvancePaid driverPending",
                     populate: [
                         { path: "vendor", select: "code uniqueId name phone" },
                         { path: "driver", select: "code uniqueId name phone" },
-                        { path: "vehicle", select: "code uniqueId vehicleNumber" },
+                        {
+                            path: "vehicle",
+                            select: "code uniqueId vehicleNumber category",
+                            populate: { path: "category", select: "name" },
+                        },
                     ],
                 })
-                .populate("acceptedQuotation", "uniqueId grandTotal status")
+                .populate(
+                    "acceptedQuotation",
+                    "uniqueId grandTotal status tollCharges parkingCharges otherCharges"
+                )
                 .skip(skip)
                 .limit(limitNum)
                 .sort({ [sortField]: sortDir }),
@@ -1140,15 +1238,26 @@ const getLeads = async (req, res, next) => {
                     grandTotal: { $first: "$grandTotal" },
                     status: { $first: "$status" },
                     uniqueId: { $first: "$uniqueId" },
+                    tollCharges: { $first: "$tollCharges" },
+                    parkingCharges: { $first: "$parkingCharges" },
+                    otherCharges: { $first: "$otherCharges" },
                 },
             },
         ]);
         const quoteMap = Object.fromEntries(latestQuotes.map((q) => [String(q._id), q]));
 
+        const pickCharge = (...vals) => {
+            for (const v of vals) {
+                if (v != null && v !== "" && Number.isFinite(Number(v))) return Number(v);
+            }
+            return null;
+        };
+
         const data = rows.map((doc) => {
             const pub = toPublic(doc);
             const nf = nextMap[String(doc._id)];
             const q = quoteMap[String(doc._id)];
+            const aq = doc.acceptedQuotation;
             pub.nextFollowUp = nf
                 ? {
                       date: nf.nextFollowUpDate,
@@ -1159,6 +1268,13 @@ const getLeads = async (req, res, next) => {
             pub.latestQuotationUniqueId = q?.uniqueId || null;
             pub.quotationAmount = q?.grandTotal ?? doc.acceptedQuotation?.grandTotal ?? null;
             pub.quotationStatus = q?.status || null;
+            pub.tollCharges = pickCharge(doc.tollCharges, aq?.tollCharges, q?.tollCharges);
+            pub.parkingCharges = pickCharge(
+                doc.parkingCharges,
+                aq?.parkingCharges,
+                q?.parkingCharges
+            );
+            pub.otherCharges = pickCharge(doc.otherCharges, aq?.otherCharges, q?.otherCharges);
             pub.paymentStatus =
                 doc.booking?.paymentStatus ||
                 (doc.paymentConfig ? "UNPAID" : null);

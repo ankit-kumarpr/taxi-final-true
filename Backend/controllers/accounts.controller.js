@@ -11,12 +11,64 @@ const { removeLocalFile } = require("../config/upload");
 
 const ONLINE_METHODS = ["RAZORPAY", "UPI", "CARD", "BANK_TRANSFER"];
 const PAYOUT_METHODS = ["UPI", "BANK_TRANSFER", "CASH", "CARD", "RAZORPAY", "OTHER"];
+const PAYOUT_TYPES = ["FULL", "HALF", "PARTIAL"];
+const PAYOUT_EDIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour — same as customer payment entries
 
-const owedToDriver = (booking) => {
-    if (booking?.driverFare != null && Number(booking.driverFare) >= 0) {
-        return round2(booking.driverFare);
+const isAccountsAdmin = (user) =>
+    Boolean(
+        user?.isSuperAdmin || String(user?.role || "").toUpperCase() === "ADMIN"
+    );
+
+const canEditPayoutEntry = (user, entry) => {
+    if (!user || !entry) return false;
+    if (isAccountsAdmin(user)) return true;
+    const createdAt = entry.createdAt ? new Date(entry.createdAt).getTime() : 0;
+    if (!createdAt) return false;
+    if (Date.now() - createdAt > PAYOUT_EDIT_WINDOW_MS) return false;
+    const recorderId = String(
+        entry.recordedBy?._id || entry.recordedBy?.id || entry.recordedBy || ""
+    );
+    const userId = String(user._id || user.id || "");
+    return Boolean(recorderId && userId && recorderId === userId);
+};
+
+const normalizePayoutType = (raw) => {
+    const t = String(raw || "").trim().toUpperCase();
+    return PAYOUT_TYPES.includes(t) ? t : "";
+};
+
+const sumLeadExtras = (lead) =>
+    round2(
+        (Number(lead?.tollCharges) || 0) +
+            (Number(lead?.parkingCharges) || 0) +
+            (Number(lead?.otherCharges) || 0)
+    );
+
+/**
+ * Company → Driver owed (same as assign / fleet-fare pending):
+ * driver base fare + lead toll/parking/other − advance already given to driver.
+ * Prefer booking.driverPending when set (written at assign).
+ */
+const owedToDriver = (booking, lead = null) => {
+    const base =
+        booking?.driverFare != null && Number(booking.driverFare) >= 0
+            ? round2(booking.driverFare)
+            : round2(booking?.driverShare || 0);
+    const extras = sumLeadExtras(lead);
+    const advance = round2(Math.max(0, Number(booking?.driverAdvancePaid) || 0));
+    const computed = round2(Math.max(0, base + extras - advance));
+
+    // Assign/fleet-fare already persisted this exact settle amount
+    if (
+        booking?.driverPending != null &&
+        Number.isFinite(Number(booking.driverPending)) &&
+        Number(booking.driverPending) >= 0
+    ) {
+        const stored = round2(booking.driverPending);
+        // If lead extras are missing in this request, don't under-report vs assign
+        return Math.max(stored, computed);
     }
-    return round2(booking?.driverShare || 0);
+    return computed;
 };
 
 const computePayoutStatus = (owed, paid) => {
@@ -28,8 +80,8 @@ const computePayoutStatus = (owed, paid) => {
     return "PARTIAL";
 };
 
-const syncDriverPayoutTotals = (booking) => {
-    const owed = owedToDriver(booking);
+const syncDriverPayoutTotals = (booking, lead = null) => {
+    const owed = owedToDriver(booking, lead);
     const history = Array.isArray(booking.driverPayoutHistory)
         ? booking.driverPayoutHistory
         : [];
@@ -81,15 +133,33 @@ const uploadPayoutProofFromReq = async (req) => {
     }
 };
 
-const mapPayoutSnapshot = (booking) => {
-    const owed = owedToDriver(booking);
+const mapPayoutSnapshot = (booking, lead = null) => {
+    const owed = owedToDriver(booking, lead);
     const paid = round2(booking?.driverPayoutPaid || 0);
+    const advance = round2(Math.max(0, Number(booking?.driverAdvancePaid) || 0));
+    const baseFare =
+        booking?.driverFare != null && Number(booking.driverFare) >= 0
+            ? round2(booking.driverFare)
+            : round2(booking?.driverShare || 0);
+    let extras = sumLeadExtras(lead);
+    // If lead extras missing but assign pending implies extras, backfill for display
+    if (extras <= 0 && booking?.driverPending != null) {
+        const implied = round2(
+            Math.max(0, round2(booking.driverPending) + advance - baseFare)
+        );
+        if (implied > 0) extras = implied;
+    }
+    const driverTotal = round2(baseFare + extras);
     const status =
         booking?.driverPayoutStatus || computePayoutStatus(owed, paid);
     return {
         owed,
         paid,
         pending: Math.max(0, round2(owed - paid)),
+        baseFare,
+        extras,
+        advance,
+        driverTotal,
         status,
         locked: Boolean(booking?.driverPayoutLocked),
         lockedAt: booking?.driverPayoutLockedAt
@@ -102,21 +172,55 @@ const mapPayoutSnapshot = (booking) => {
             ? new Date(booking.driverPayoutLastAt).toISOString()
             : null,
         history: Array.isArray(booking?.driverPayoutHistory)
-            ? booking.driverPayoutHistory.map((h) => ({
-                  id: String(h._id || ""),
-                  amount: round2(h.amount),
-                  method: h.method || "",
-                  reference: h.reference || "",
-                  notes: h.notes || "",
-                  paymentDate: h.paymentDate
-                      ? new Date(h.paymentDate).toISOString().slice(0, 10)
-                      : "",
-                  proofUrl: h.proof?.url || "",
-                  proofName: h.proof?.originalName || "",
-                  createdAt: h.createdAt
+            ? booking.driverPayoutHistory.map((h) => {
+                  const recordedBy =
+                      h.recordedBy && typeof h.recordedBy === "object"
+                          ? {
+                                id: String(
+                                    h.recordedBy._id || h.recordedBy.id || ""
+                                ),
+                                name: h.recordedBy.name || "",
+                                email: h.recordedBy.email || "",
+                            }
+                          : h.recordedBy
+                            ? {
+                                  id: String(h.recordedBy),
+                                  name: "",
+                                  email: "",
+                              }
+                            : null;
+                  const createdAt = h.createdAt
                       ? new Date(h.createdAt).toISOString()
-                      : null,
-              }))
+                      : null;
+                  const createdMs = createdAt
+                      ? new Date(createdAt).getTime()
+                      : 0;
+                  const editWindowOpen =
+                      createdMs > 0 &&
+                      Date.now() - createdMs <= PAYOUT_EDIT_WINDOW_MS;
+                  return {
+                      id: String(h._id || ""),
+                      amount: round2(h.amount),
+                      method: h.method || "",
+                      payoutType: normalizePayoutType(h.payoutType),
+                      reference: h.reference || "",
+                      notes: h.notes || "",
+                      paymentDate: h.paymentDate
+                          ? new Date(h.paymentDate).toISOString().slice(0, 10)
+                          : "",
+                      proofUrl: h.proof?.url || "",
+                      proofName: h.proof?.originalName || "",
+                      recordedBy,
+                      createdAt,
+                      editWindowOpen,
+                      editExpiresAt:
+                          createdMs > 0
+                              ? new Date(
+                                    createdMs + PAYOUT_EDIT_WINDOW_MS
+                                ).toISOString()
+                              : null,
+                  };
+              })
             : [],
     };
 };
@@ -304,7 +408,7 @@ const mapPaymentDetailRow = (doc) => {
             0,
             round2(driverShare - (Number(booking?.driverReceived) || 0))
         ),
-        driverPayout: booking ? mapPayoutSnapshot(booking) : null,
+        driverPayout: booking ? mapPayoutSnapshot(booking, lead) : null,
         driver: driver
             ? {
                   id: String(driver._id || ""),
@@ -345,12 +449,28 @@ const applyPostFilters = (rows, { collectionType, customerType } = {}) => {
  */
 const computeDriverPayoutTotals = async () => {
     const bookings = await Booking.find({
-        $or: [{ driverFare: { $gt: 0 } }, { driverShare: { $gt: 0 } }],
+        $or: [
+            { driverFare: { $gt: 0 } },
+            { driverShare: { $gt: 0 } },
+            { driverAdvancePaid: { $gt: 0 } },
+        ],
     })
         .select(
-            "driverFare driverShare driverPayoutPaid driverPayoutStatus driverPayoutLocked"
+            "lead driverFare driverShare driverAdvancePaid driverPending driverPayoutPaid driverPayoutStatus driverPayoutLocked"
         )
         .lean();
+
+    const leadIds = [
+        ...new Set(
+            bookings.map((b) => String(b.lead || "")).filter((id) => id && id !== "null")
+        ),
+    ];
+    const leads = leadIds.length
+        ? await Lead.find({ _id: { $in: leadIds } })
+              .select("tollCharges parkingCharges otherCharges")
+              .lean()
+        : [];
+    const leadMap = Object.fromEntries(leads.map((l) => [String(l._id), l]));
 
     let driverPayable = 0;
     let driverPaid = 0;
@@ -360,7 +480,7 @@ const computeDriverPayoutTotals = async () => {
     let partialTripCount = 0;
 
     for (const b of bookings) {
-        const owed = owedToDriver(b);
+        const owed = owedToDriver(b, leadMap[String(b.lead)]);
         if (!(owed > 0)) continue;
         const paid = round2(b.driverPayoutPaid || 0);
         const pending = Math.max(0, round2(owed - paid));
@@ -451,13 +571,14 @@ const fetchDetailRows = async (query = {}) => {
     const docs = await PaymentRecord.find(filter)
         .populate({
             path: "lead",
-            select: "code uniqueId name phone status convertedCustomer",
+            select:
+                "code uniqueId name phone status convertedCustomer tollCharges parkingCharges otherCharges",
             populate: { path: "convertedCustomer", select: "customerType uniqueId code" },
         })
         .populate({
             path: "booking",
             select:
-                "code uniqueId totalAmount totalReceived companyShare driverShare companyReceived driverReceived paymentMode collectionType companyCollectionType advancePercent requiredAdvance paymentStatus travelDate travelEndDate customerName customerPhone quotation driver driverFare driverPayoutPaid driverPayoutStatus driverPayoutLocked driverPayoutLockedAt driverPayoutLastMethod driverPayoutLastReference driverPayoutLastNotes driverPayoutLastAt driverPayoutHistory",
+                "code uniqueId totalAmount totalReceived companyShare driverShare companyReceived driverReceived paymentMode collectionType companyCollectionType advancePercent requiredAdvance paymentStatus travelDate travelEndDate customerName customerPhone quotation driver driverFare driverAdvancePaid driverPending driverPayoutPaid driverPayoutStatus driverPayoutLocked driverPayoutLockedAt driverPayoutLastMethod driverPayoutLastReference driverPayoutLastNotes driverPayoutLastAt driverPayoutHistory",
             populate: [
                 { path: "driver", select: "name phone code" },
                 {
@@ -772,6 +893,10 @@ const searchPayableTrips = async (req, res, next) => {
                             path: "quotation",
                             select: "baseFare gstPercent gstAmount grandTotal",
                         },
+                        {
+                            path: "driverPayoutHistory.recordedBy",
+                            select: "name email",
+                        },
                     ],
                 })
                 .populate("convertedCustomer", "customerType uniqueId")
@@ -817,6 +942,8 @@ const searchPayableTrips = async (req, res, next) => {
                           companyShare: round2(b.companyShare || 0),
                           driverShare: round2(b.driverShare || 0),
                           driverFare: b.driverFare ?? null,
+                          driverAdvancePaid: b.driverAdvancePaid ?? null,
+                          driverPending: b.driverPending ?? null,
                           driver: b.driver
                               ? {
                                     id: String(b.driver._id || ""),
@@ -835,7 +962,7 @@ const searchPayableTrips = async (req, res, next) => {
                           ),
                           gstAmount: round2(b.quotation?.gstAmount || 0),
                           fareWithGst: round2(b.quotation?.grandTotal || totalAmount),
-                          driverPayout: mapPayoutSnapshot(b),
+                          driverPayout: mapPayoutSnapshot(b, l),
                       }
                     : null,
             };
@@ -858,8 +985,9 @@ const searchPayableTrips = async (req, res, next) => {
 
 /**
  * POST /admin/accounts/driver-payout
- * Record amount paid to driver for a trip → auto-lock.
- * Body (JSON or multipart): { leadCode, amount, method, reference, notes, paymentDate }
+ * Record amount paid to driver (FULL / HALF / PARTIAL).
+ * Entry editable 1h by creator; admin anytime (same as customer payments).
+ * Body (JSON or multipart): { leadCode, amount, method, payoutType, reference, notes, paymentDate }
  * Optional file field: proof
  */
 const recordDriverPayout = async (req, res, next) => {
@@ -873,41 +1001,26 @@ const recordDriverPayout = async (req, res, next) => {
             return res.status(400).json({ success: false, message: "No booking on this lead" });
         }
 
-        const booking = await Booking.findById(lead.booking).populate(
-            "driver",
-            "name phone"
-        );
+        const booking = await Booking.findById(lead.booking)
+            .populate("driver", "name phone")
+            .populate("driverPayoutHistory.recordedBy", "name email");
         if (!booking) {
             return res.status(404).json({ success: false, message: "Booking not found" });
         }
-        const owed = owedToDriver(booking);
+        const owed = owedToDriver(booking, lead);
         const prevPaid = round2(booking.driverPayoutPaid || 0);
         const currentStatus =
             booking.driverPayoutStatus || computePayoutStatus(owed, prevPaid);
 
-        // Fully paid trip — no further payout entries (even after unlock)
+        // Fully paid trip — no further payout entries
         if (currentStatus === "PAID" || (owed > 0 && prevPaid + 0.001 >= owed)) {
             booking.driverPayoutStatus = "PAID";
-            if (!booking.driverPayoutLocked) {
-                booking.driverPayoutLocked = true;
-                booking.driverPayoutLockedAt = booking.driverPayoutLockedAt || new Date();
-                booking.driverPayoutLockedBy =
-                    booking.driverPayoutLockedBy || req.user?._id || null;
-                await booking.save();
-            }
+            await booking.save();
             return res.status(400).json({
                 success: false,
                 message:
                     "Driver amount already fully paid for this trip — no further entries allowed",
                 code: "PAYOUT_ALREADY_PAID",
-            });
-        }
-
-        if (booking.driverPayoutLocked) {
-            return res.status(423).json({
-                success: false,
-                message: "Driver payout is locked. Only admin can unlock.",
-                code: "PAYOUT_LOCKED",
             });
         }
 
@@ -932,11 +1045,27 @@ const recordDriverPayout = async (req, res, next) => {
         }
 
         const nextPaid = round2(prevPaid + amount);
+        const remainingBefore = Math.max(0, round2(owed - prevPaid));
         if (nextPaid > owed + 0.05) {
             return res.status(400).json({
                 success: false,
-                message: `Amount exceeds pending. Owed ₹${owed}, already paid ₹${prevPaid}, pending ₹${round2(owed - prevPaid)}`,
+                message: `Amount exceeds pending. Owed ₹${owed}, already paid ₹${prevPaid}, pending ₹${remainingBefore}`,
             });
+        }
+
+        let payoutType =
+            normalizePayoutType(req.body?.payoutType || req.body?.paymentType) ||
+            "";
+        // Auto label: clears remaining → FULL; ~half of remaining → HALF; else PARTIAL
+        if (!payoutType) {
+            if (amount + 0.05 >= remainingBefore) payoutType = "FULL";
+            else if (Math.abs(amount - remainingBefore / 2) <= 0.05) payoutType = "HALF";
+            else payoutType = "PARTIAL";
+        } else if (
+            payoutType === "PARTIAL" &&
+            amount + 0.05 >= remainingBefore
+        ) {
+            payoutType = "FULL";
         }
 
         const reference = String(req.body?.reference || "").trim();
@@ -960,6 +1089,7 @@ const recordDriverPayout = async (req, res, next) => {
         booking.driverPayoutHistory.push({
             amount,
             method,
+            payoutType,
             reference,
             notes,
             paymentDate,
@@ -967,22 +1097,24 @@ const recordDriverPayout = async (req, res, next) => {
             recordedBy: req.user?._id || null,
             createdAt: new Date(),
         });
-        syncDriverPayoutTotals(booking);
-        // Auto-lock after any successful payout entry
-        booking.driverPayoutLocked = true;
-        booking.driverPayoutLockedAt = new Date();
-        booking.driverPayoutLockedBy = req.user?._id || null;
+        syncDriverPayoutTotals(booking, lead);
+        // Per-entry 1h edit window (no trip auto-lock)
+        booking.driverPayoutLocked = false;
+        booking.driverPayoutLockedAt = null;
+        booking.driverPayoutLockedBy = null;
         await booking.save();
+        await booking.populate("driverPayoutHistory.recordedBy", "name email");
 
         await logLeadActivity({
             leadId: lead._id,
             type: "PAYMENT",
             title: "Driver payout recorded",
-            message: `₹${amount} → driver · status ${booking.driverPayoutStatus} · locked`,
+            message: `₹${amount} → driver · ${payoutType} · status ${booking.driverPayoutStatus}`,
             meta: {
                 bookingId: booking._id,
                 amount,
                 method,
+                payoutType,
                 driverPayoutPaid: booking.driverPayoutPaid,
                 driverPayoutStatus: booking.driverPayoutStatus,
                 owed,
@@ -1004,9 +1136,9 @@ const recordDriverPayout = async (req, res, next) => {
                           phone: booking.driver.phone || "",
                       }
                     : null,
-                driverPayout: mapPayoutSnapshot(booking),
+                driverPayout: mapPayoutSnapshot(booking, lead),
             },
-            message: "Driver payout saved and locked",
+            message: "Driver payout saved",
         });
     } catch (error) {
         next(error);
@@ -1015,7 +1147,7 @@ const recordDriverPayout = async (req, res, next) => {
 
 /**
  * PUT /admin/accounts/driver-payout/:bookingId/entries/:entryId
- * Edit an existing payout history entry (requires unlock first). Re-locks after save.
+ * Edit payout entry — creator within 1h; admin anytime.
  */
 const updateDriverPayoutEntry = async (req, res, next) => {
     try {
@@ -1027,21 +1159,35 @@ const updateDriverPayoutEntry = async (req, res, next) => {
             return res.status(400).json({ success: false, message: "Invalid entry id" });
         }
 
-        const booking = await Booking.findById(bookingId).populate("driver", "name phone");
+        const booking = await Booking.findById(bookingId)
+            .populate("driver", "name phone")
+            .populate("driverPayoutHistory.recordedBy", "name email");
         if (!booking) {
             return res.status(404).json({ success: false, message: "Booking not found" });
         }
-        if (booking.driverPayoutLocked) {
-            return res.status(423).json({
-                success: false,
-                message: "Driver payout is locked. Admin must unlock before editing.",
-                code: "PAYOUT_LOCKED",
-            });
-        }
+
+        const lead = booking.lead
+            ? await Lead.findById(booking.lead)
+                  .select("code tollCharges parkingCharges otherCharges")
+                  .lean()
+            : null;
 
         const entry = (booking.driverPayoutHistory || []).id(entryId);
         if (!entry) {
             return res.status(404).json({ success: false, message: "Payout entry not found" });
+        }
+
+        if (!canEditPayoutEntry(req.user, entry)) {
+            const createdAt = entry.createdAt ? new Date(entry.createdAt).getTime() : 0;
+            const withinHour =
+                createdAt && Date.now() - createdAt <= PAYOUT_EDIT_WINDOW_MS;
+            return res.status(403).json({
+                success: false,
+                message: withinHour
+                    ? "Only the person who created this entry can edit it within 1 hour"
+                    : "Edit window (1 hour) expired — only admin can edit now",
+                code: "PAYOUT_EDIT_LOCKED",
+            });
         }
 
         const amount = round2(
@@ -1061,7 +1207,13 @@ const updateDriverPayoutEntry = async (req, res, next) => {
             });
         }
 
-        const owed = owedToDriver(booking);
+        const payoutTypeRaw = req.body?.payoutType ?? req.body?.paymentType;
+        const payoutType =
+            payoutTypeRaw != null && payoutTypeRaw !== ""
+                ? normalizePayoutType(payoutTypeRaw) || entry.payoutType || "PARTIAL"
+                : entry.payoutType || "";
+
+        const owed = owedToDriver(booking, lead);
         const othersPaid = round2(
             (booking.driverPayoutHistory || [])
                 .filter((h) => String(h._id) !== String(entryId))
@@ -1096,15 +1248,17 @@ const updateDriverPayoutEntry = async (req, res, next) => {
 
         entry.amount = amount;
         entry.method = method;
+        if (payoutType) entry.payoutType = payoutType;
         entry.reference = reference;
         entry.notes = notes;
         entry.paymentDate = paymentDate;
 
-        syncDriverPayoutTotals(booking);
-        booking.driverPayoutLocked = true;
-        booking.driverPayoutLockedAt = new Date();
-        booking.driverPayoutLockedBy = req.user?._id || null;
+        syncDriverPayoutTotals(booking, lead);
+        booking.driverPayoutLocked = false;
+        booking.driverPayoutLockedAt = null;
+        booking.driverPayoutLockedBy = null;
         await booking.save();
+        await booking.populate("driverPayoutHistory.recordedBy", "name email");
 
         const leadId = booking.lead || null;
         if (leadId) {
@@ -1112,12 +1266,13 @@ const updateDriverPayoutEntry = async (req, res, next) => {
                 leadId,
                 type: "PAYMENT",
                 title: "Driver payout entry updated",
-                message: `Entry edited · ₹${amount} · status ${booking.driverPayoutStatus} · locked`,
+                message: `Entry edited · ₹${amount} · ${payoutType || entry.payoutType || ""} · status ${booking.driverPayoutStatus}`,
                 meta: {
                     bookingId: booking._id,
                     entryId,
                     amount,
                     method,
+                    payoutType: payoutType || entry.payoutType || "",
                     driverPayoutPaid: booking.driverPayoutPaid,
                     driverPayoutStatus: booking.driverPayoutStatus,
                 },
@@ -1137,9 +1292,9 @@ const updateDriverPayoutEntry = async (req, res, next) => {
                           phone: booking.driver.phone || "",
                       }
                     : null,
-                driverPayout: mapPayoutSnapshot(booking),
+                driverPayout: mapPayoutSnapshot(booking, lead),
             },
-            message: "Payout entry updated and locked",
+            message: "Payout entry updated",
         });
     } catch (error) {
         next(error);
@@ -1181,6 +1336,12 @@ const unlockDriverPayout = async (req, res, next) => {
         booking.driverPayoutLockedBy = null;
         await booking.save();
 
+        const lead = booking.lead
+            ? await Lead.findById(booking.lead)
+                  .select("tollCharges parkingCharges otherCharges")
+                  .lean()
+            : null;
+
         if (booking.lead) {
             await logLeadActivity({
                 leadId: booking.lead,
@@ -1196,7 +1357,7 @@ const unlockDriverPayout = async (req, res, next) => {
             success: true,
             data: {
                 bookingId: String(booking._id),
-                driverPayout: mapPayoutSnapshot(booking),
+                driverPayout: mapPayoutSnapshot(booking, lead),
             },
             message: "Unlocked — you can edit a payout entry",
         });
@@ -1206,10 +1367,7 @@ const unlockDriverPayout = async (req, res, next) => {
 };
 
 const mapTripPayoutRow = (booking, lead, driver) => {
-    const owed = owedToDriver(booking);
-    const paidTotal = round2(booking.driverPayoutPaid || 0);
-    const pending = Math.max(0, round2(owed - paidTotal));
-    const payoutStatus = computePayoutStatus(owed, paidTotal);
+    const snap = mapPayoutSnapshot(booking, lead);
     return {
         id: String(booking._id),
         bookingId: String(booking._id),
@@ -1226,11 +1384,14 @@ const mapTripPayoutRow = (booking, lead, driver) => {
         travelEndDate: booking.travelEndDate
             ? new Date(booking.travelEndDate).toISOString().slice(0, 10)
             : "",
-        owed,
-        paidTotal,
-        pending,
-        payoutStatus,
-        locked: Boolean(booking.driverPayoutLocked),
+        owed: snap.owed,
+        paidTotal: snap.paid,
+        pending: snap.pending,
+        baseFare: snap.baseFare,
+        extras: snap.extras,
+        advance: snap.advance,
+        payoutStatus: snap.status,
+        locked: snap.locked,
         entryCount: Array.isArray(booking.driverPayoutHistory)
             ? booking.driverPayoutHistory.length
             : 0,
@@ -1268,7 +1429,12 @@ const listDriverPayouts = async (req, res, next) => {
 
         if (view === "trips") {
             const bookingFilter = {
-                $or: [{ driverFare: { $gt: 0 } }, { driverShare: { $gt: 0 } }],
+                $or: [
+                    { driverFare: { $gt: 0 } },
+                    { driverShare: { $gt: 0 } },
+                    { driverPending: { $gt: 0 } },
+                    { driverAdvancePaid: { $gt: 0 } },
+                ],
             };
             if (lockedQ === "true" || lockedQ === "1") {
                 bookingFilter.driverPayoutLocked = true;
@@ -1277,7 +1443,10 @@ const listDriverPayouts = async (req, res, next) => {
             }
 
             let bookings = await Booking.find(bookingFilter)
-                .populate("lead", "code uniqueId name phone")
+                .populate(
+                    "lead",
+                    "code uniqueId name phone tollCharges parkingCharges otherCharges"
+                )
                 .populate("driver", "name phone")
                 .sort({ travelDate: -1, updatedAt: -1 })
                 .limit(5000)
@@ -1604,11 +1773,16 @@ const mapCompleteReportRow = (booking, paymentAgg = null) => {
             ? Number(quotation.baseFare)
             : Math.max(0, fareWithGst - gstAmount)
     );
-    const driverFare = owedToDriver(booking);
+    const driverFare = owedToDriver(booking, lead);
     const driverPayoutPaid = round2(booking.driverPayoutPaid || 0);
     const driverPayoutPending = Math.max(0, round2(driverFare - driverPayoutPaid));
     const driverPayoutStatus = computePayoutStatus(driverFare, driverPayoutPaid);
-    const commission = round2(Math.max(0, fareWithoutGst - driverFare));
+    const driverBaseFare =
+        booking.driverFare != null && Number(booking.driverFare) >= 0
+            ? round2(booking.driverFare)
+            : round2(booking.driverShare || 0);
+    const driverExtras = sumLeadExtras(lead);
+    const commission = round2(Math.max(0, fareWithoutGst - driverBaseFare));
     const customerPaid = round2(booking.totalReceived || 0);
     const customerPending = Math.max(0, round2(fareWithGst - customerPaid));
     const collectionType = String(
@@ -1687,6 +1861,8 @@ const mapCompleteReportRow = (booking, paymentAgg = null) => {
         lastCustomerPaymentMethod: lastPayMethod,
 
         driverFare,
+        driverBaseFare,
+        driverExtras,
         driverAdvancePaid:
             booking.driverAdvancePaid != null
                 ? round2(booking.driverAdvancePaid)
@@ -1742,7 +1918,8 @@ const fetchCompleteReportRows = async (query = {}) => {
     let bookings = await Booking.find(filter)
         .populate({
             path: "lead",
-            select: "code uniqueId name phone email status convertedCustomer",
+            select:
+                "code uniqueId name phone email status convertedCustomer tollCharges parkingCharges otherCharges",
             populate: {
                 path: "convertedCustomer",
                 select: "customerType uniqueId code",

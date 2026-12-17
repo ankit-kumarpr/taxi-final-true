@@ -117,6 +117,7 @@ const {
     uploadLeadDocument,
     configurePayment,
     recordPayment,
+    updatePaymentRecord,
     getPaymentSummary,
     confirmBooking,
     assignFleet,
@@ -649,6 +650,11 @@ router.post(
     requirePermission("leads.payments"),
     receiveLeadDocument,
     recordPayment
+);
+router.patch(
+    "/leads/:code/payments/:paymentId",
+    requirePermission("leads.payments"),
+    updatePaymentRecord
 );
 router.get(
     "/leads/:code/payments/summary",

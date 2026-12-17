@@ -271,6 +271,9 @@ export const configurePayment = (code, body) =>
 export const recordPayment = (code, bodyOrFormData) =>
   apiRequest(`/admin/leads/${code}/payments`, { method: 'POST', body: bodyOrFormData })
 
+export const updatePayment = (code, paymentId, body = {}) =>
+  apiRequest(`/admin/leads/${code}/payments/${paymentId}`, { method: 'PATCH', body })
+
 export const getPaymentSummary = (code) =>
   apiRequest(`/admin/leads/${code}/payments/summary`)
 

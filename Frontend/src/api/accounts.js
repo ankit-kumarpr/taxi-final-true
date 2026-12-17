@@ -24,10 +24,20 @@ export const listCompleteReport = (params = {}) =>
 
 export function buildDriverPayoutFormData(payload = {}) {
   const fd = new FormData()
-  const { leadCode, amount, method, reference, notes, paymentDate, proofFile } = payload
+  const {
+    leadCode,
+    amount,
+    method,
+    payoutType,
+    reference,
+    notes,
+    paymentDate,
+    proofFile,
+  } = payload
   if (leadCode != null) fd.append('leadCode', String(leadCode))
   if (amount != null) fd.append('amount', String(amount))
   if (method != null) fd.append('method', method)
+  if (payoutType != null) fd.append('payoutType', payoutType)
   if (reference != null) fd.append('reference', reference)
   if (notes != null) fd.append('notes', notes)
   if (paymentDate != null) fd.append('paymentDate', paymentDate)

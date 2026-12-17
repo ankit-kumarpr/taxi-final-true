@@ -543,6 +543,50 @@ const getCustomers = async (req, res, next) => {
         const { pageNum, limitNum, skip } = parsePagination(page, limit);
         const filter = buildCustomerFilter(req.query);
 
+        // New-lead search: contact fields only (faster, no docs / lead populate)
+        const contactOnly =
+            req.query.contactOnly === "1" ||
+            req.query.contactOnly === "true" ||
+            String(req.query.fields || "").toLowerCase() === "contact";
+
+        if (contactOnly) {
+            const [total, rows] = await Promise.all([
+                Customer.countDocuments(filter),
+                Customer.find(filter)
+                    .select(
+                        "code uniqueId name phone altPhone email customerType status locality city state pincode"
+                    )
+                    .lean()
+                    .skip(skip)
+                    .limit(limitNum)
+                    .sort({ createdAt: -1 }),
+            ]);
+            const data = rows.map((c) => ({
+                code: c.code || "",
+                uniqueId: c.uniqueId || "",
+                name: c.name || "",
+                phone: c.phone || "",
+                altPhone: c.altPhone || "",
+                email: c.email || "",
+                customerType: c.customerType || "UNVERIFIED",
+                status: c.status || "ACTIVE",
+                locality: c.locality || "",
+                city: c.city || "",
+                state: c.state || "",
+                pincode: c.pincode || "",
+            }));
+            return res.status(200).json({
+                success: true,
+                data,
+                pagination: {
+                    total,
+                    page: pageNum,
+                    pages: Math.ceil(total / limitNum) || 1,
+                    limit: limitNum,
+                },
+            });
+        }
+
         const [total, rows] = await Promise.all([
             Customer.countDocuments(filter),
             Customer.find(filter)

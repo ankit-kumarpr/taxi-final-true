@@ -3,7 +3,13 @@ import { Link } from 'react-router-dom'
 import Modal from './Modal'
 import StatusBadge from './StatusBadge'
 import CustomerTypeBadge, { customerTypeLabel } from './CustomerTypeBadge'
-import { getPaymentSummary } from '../../api/leads'
+import DriverFareFields, {
+  driverFareBodyFromForm,
+  moneyToInput,
+  resolveBookingTotalFare,
+} from './DriverFareFields'
+import { getPaymentSummary, updateFleetDriverFare } from '../../api/leads'
+import { useToast } from '../../context/ToastContext'
 import { formatCurrency, formatDate, formatTravelRange } from '../../utils/format'
 
 function DetailItem({ label, children }) {
@@ -18,18 +24,29 @@ function DetailItem({ label, children }) {
 }
 
 /**
- * Compact read-only details for Assigned / Unassigned list rows.
- * Loads customer payment summary (paid / pending / modes) when opened.
+ * Details for Unassigned / Assigned / Completed list rows.
+ * Driver settlement (fare + toll/parking/other) editable even after complete.
  */
 export default function BookingRowDetailsModal({
   open,
   row,
   onClose,
   onAssign,
+  onSaved,
   canAssign = false,
 }) {
+  const { addToast } = useToast()
   const [paySummary, setPaySummary] = useState(null)
   const [payLoading, setPayLoading] = useState(false)
+  const [settleBusy, setSettleBusy] = useState(false)
+  const [settle, setSettle] = useState({
+    driverFare: '',
+    driverAdvancePaid: '',
+    tollCharges: '',
+    parkingCharges: '',
+    otherCharges: '',
+  })
+  const [liveBooking, setLiveBooking] = useState(null)
 
   useEffect(() => {
     if (!open || !row?.code) {
@@ -53,14 +70,27 @@ export default function BookingRowDetailsModal({
     }
   }, [open, row?.code])
 
+  useEffect(() => {
+    if (!open || !row) return
+    const b = row.booking || {}
+    setLiveBooking(b)
+    setSettle({
+      driverFare: moneyToInput(b.driverFare),
+      driverAdvancePaid: moneyToInput(b.driverAdvancePaid),
+      tollCharges: moneyToInput(row.tollCharges ?? row.acceptedQuotation?.tollCharges),
+      parkingCharges: moneyToInput(
+        row.parkingCharges ?? row.acceptedQuotation?.parkingCharges
+      ),
+      otherCharges: moneyToInput(row.otherCharges ?? row.acceptedQuotation?.otherCharges),
+    })
+  }, [open, row])
+
   if (!row) return null
 
   const becameCustomer = Boolean(row.convertedCustomer?.code || row.becameCustomer)
   const customerTypeValue = String(row.convertedCustomer?.customerType || '').toUpperCase()
-  const typeLabel = customerTypeValue
-    ? customerTypeLabel(customerTypeValue)
-    : 'Normal'
-  const booking = row.booking || {}
+  const typeLabel = customerTypeValue ? customerTypeLabel(customerTypeValue) : 'Normal'
+  const booking = liveBooking || row.booking || {}
   const totalFare =
     paySummary?.totalAmount ?? booking.totalAmount ?? row.quotationAmount
   const paid =
@@ -81,6 +111,55 @@ export default function BookingRowDetailsModal({
     canAssign &&
     typeof onAssign === 'function' &&
     ['UNASSIGNED', 'ASSIGNED', 'TRIP_STARTED'].includes(row.status)
+  const isUnassigned = row.status === 'UNASSIGNED'
+  const requestedVehicleType =
+    row.vehicleCategory?.name ||
+    booking.vehicleType ||
+    row.finalTrip?.vehicleType ||
+    ''
+  const assignedVehicleType = booking.vehicle?.category?.name || ''
+
+  const canEditSettlement = Boolean(row.code && row.booking)
+
+  const saveSettlement = async () => {
+    if (!canEditSettlement) return
+    setSettleBusy(true)
+    try {
+      const body = isUnassigned
+        ? {
+            tollCharges:
+              settle.tollCharges === '' ? null : Number(settle.tollCharges),
+            parkingCharges:
+              settle.parkingCharges === '' ? null : Number(settle.parkingCharges),
+            otherCharges:
+              settle.otherCharges === '' ? null : Number(settle.otherCharges),
+          }
+        : driverFareBodyFromForm(settle)
+      const json = await updateFleetDriverFare(row.code, body)
+      const b = json.data?.booking || {}
+      setLiveBooking((prev) => ({
+        ...(prev || {}),
+        ...b,
+        driverFare: b.driverFare ?? null,
+        driverAdvancePaid: b.driverAdvancePaid ?? null,
+        driverPending: b.driverPending ?? null,
+      }))
+      setSettle((f) => ({
+        ...f,
+        driverFare: moneyToInput(b.driverFare ?? f.driverFare),
+        driverAdvancePaid: moneyToInput(b.driverAdvancePaid ?? f.driverAdvancePaid),
+        tollCharges: moneyToInput(json.data?.tollCharges ?? f.tollCharges),
+        parkingCharges: moneyToInput(json.data?.parkingCharges ?? f.parkingCharges),
+        otherCharges: moneyToInput(json.data?.otherCharges ?? f.otherCharges),
+      }))
+      addToast(isUnassigned ? 'Extra charges saved' : 'Settlement saved', 'success')
+      if (typeof onSaved === 'function') onSaved()
+    } catch (err) {
+      addToast(err.message || 'Save failed', 'error')
+    } finally {
+      setSettleBusy(false)
+    }
+  }
 
   return (
     <Modal
@@ -117,7 +196,7 @@ export default function BookingRowDetailsModal({
           ) : null}
         </div>
 
-        <div className="grid grid-cols-2 gap-x-3 gap-y-2.5 rounded-md border border-border bg-surface-muted px-3 py-2.5">
+        <div className="grid grid-cols-3 gap-x-3 gap-y-2.5 rounded-md border border-border bg-surface-muted px-3 py-2.5">
           <DetailItem label="Customer">
             <span className="block truncate" title={row.name}>
               {row.name || '—'}
@@ -152,6 +231,19 @@ export default function BookingRowDetailsModal({
           </DetailItem>
           <DetailItem label="Pickup">{row.pickupLocation || '—'}</DetailItem>
           <DetailItem label="Drop">{row.dropLocation || '—'}</DetailItem>
+          <DetailItem label="Requested vehicle">
+            {requestedVehicleType || '—'}
+          </DetailItem>
+          <DetailItem label="Trip type">
+            {row.tripType?.name || booking.travelType || row.finalTrip?.travelType || '—'}
+          </DetailItem>
+          {String(row.remark || '').trim() ? (
+            <div className="col-span-3 min-w-0">
+              <DetailItem label="Remark">
+                <span className="whitespace-pre-wrap font-normal">{row.remark}</span>
+              </DetailItem>
+            </div>
+          ) : null}
         </div>
 
         <div className="rounded-md border border-border px-3 py-2.5">
@@ -211,43 +303,74 @@ export default function BookingRowDetailsModal({
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2.5 rounded-md border border-border px-3 py-2.5">
-          <DetailItem label="Vendor">
-            {booking.vendor?.name ||
-              (booking.assignmentStatus === 'ASSIGNED' || booking.driver ? 'Other' : '—')}
-          </DetailItem>
-          <DetailItem label="Driver">
-            {booking.driver?.name || '—'}
-            {booking.driver?.phone ? (
-              <span className="block text-[11px] font-normal text-text-secondary">
-                {booking.driver.phone}
-              </span>
-            ) : null}
-          </DetailItem>
-          <DetailItem label="Vehicle">{booking.vehicle?.vehicleNumber || '—'}</DetailItem>
-        </div>
-
-        <div className="rounded-md border border-dashed border-border px-3 py-2.5">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-text-secondary mb-2">
-            Driver settlement (optional)
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            <DetailItem label="Driver fare">
-              {booking.driverFare != null ? formatCurrency(booking.driverFare) : '—'}
+        {!isUnassigned ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2.5 rounded-md border border-border px-3 py-2.5">
+            <DetailItem label="Vendor">
+              {booking.vendor?.name ||
+                (booking.assignmentStatus === 'ASSIGNED' || booking.driver
+                  ? 'Other'
+                  : '—')}
+              {booking.vendor?.phone ? (
+                <span className="block text-[11px] font-normal text-text-secondary">
+                  {booking.vendor.phone}
+                </span>
+              ) : null}
             </DetailItem>
-            <DetailItem label="Advanced">
-              {booking.driverAdvancePaid != null
-                ? formatCurrency(booking.driverAdvancePaid)
-                : '—'}
+            <DetailItem label="Driver">
+              {booking.driver?.name || '—'}
+              {booking.driver?.phone ? (
+                <span className="block text-[11px] font-normal text-text-secondary">
+                  {booking.driver.phone}
+                </span>
+              ) : null}
             </DetailItem>
-            <DetailItem label="Pending">
-              {booking.driverPending != null ? formatCurrency(booking.driverPending) : '—'}
+            <DetailItem label="Vehicle">
+              {booking.vehicle?.vehicleNumber || '—'}
+              {assignedVehicleType ? (
+                <span className="text-text-secondary font-normal">
+                  {' '}
+                  · {assignedVehicleType}
+                </span>
+              ) : null}
             </DetailItem>
           </div>
-          <p className="mt-2 text-[11px] text-text-secondary">
-            Edit these in Assign / Change fleet.
-          </p>
-        </div>
+        ) : null}
+
+        {canEditSettlement ? (
+          <div className="rounded-md border border-dashed border-border px-3 py-2.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-text-secondary">
+                Driver settlement
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                disabled={settleBusy}
+                onClick={saveSettlement}
+              >
+                {settleBusy ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+            <DriverFareFields
+              compact
+              totalFare={resolveBookingTotalFare(booking) ?? resolveBookingTotalFare(row)}
+              driverFare={settle.driverFare}
+              driverAdvancePaid={settle.driverAdvancePaid}
+              tollCharges={settle.tollCharges}
+              parkingCharges={settle.parkingCharges}
+              otherCharges={settle.otherCharges}
+              disabled={settleBusy}
+              fareDisabled={isUnassigned}
+              showExtras
+              onChange={(patch) => setSettle((f) => ({ ...f, ...patch }))}
+            />
+            {isUnassigned ? (
+              <p className="text-[11px] text-text-secondary">
+                Extras save anytime · fare after assign
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="flex flex-wrap gap-2 text-[12px]">
           <Link to={`/leads/${row.code}?tab=booking`} className="text-primary hover:underline">

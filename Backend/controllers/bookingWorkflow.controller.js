@@ -1,3 +1,4 @@
+const mongoose = require("mongoose");
 const Lead = require("../models/Lead");
 const Quotation = require("../models/Quotation");
 const Booking = require("../models/Booking");
@@ -82,7 +83,19 @@ const resolveFareBaseExGst = async (booking) => {
     return base;
 };
 
-const applyDriverFareFields = (booking, body = {}, fareBaseExGst = null) => {
+/** Sum toll + parking + other (driver settlement add-ons from lead extras). */
+const sumExtraCharges = (src = {}) =>
+    round2(
+        (Number(src.tollCharges) || 0) +
+            (Number(src.parkingCharges) || 0) +
+            (Number(src.otherCharges) || 0)
+    );
+
+/**
+ * Apply optional driver fare / advance; pending = fare + extras − advance.
+ * `extrasSum` is toll+parking+other (from lead or request body).
+ */
+const applyDriverFareFields = (booking, body = {}, fareBaseExGst = null, extrasSum = 0) => {
     const fareP = parseOptionalMoneyField(body.driverFare, "Driver fare");
     const advP = parseOptionalMoneyField(
         body.driverAdvancePaid ?? body.driverAdvance,
@@ -93,18 +106,34 @@ const applyDriverFareFields = (booking, body = {}, fareBaseExGst = null) => {
 
     const fare = booking.driverFare;
     const adv = booking.driverAdvancePaid;
-    if (fare == null) {
+    const extras = round2(Math.max(0, Number(extrasSum) || 0));
+    if (fare == null && extras <= 0) {
         booking.driverPending = null;
     } else {
-        booking.driverPending = round2(Math.max(0, fare - (adv == null ? 0 : adv)));
+        const due = round2((fare == null ? 0 : fare) + extras);
+        booking.driverPending = round2(Math.max(0, due - (adv == null ? 0 : adv)));
         // Real split: not a fixed 70/30 — whatever remains after driver fare is company commission
         const base =
             fareBaseExGst != null
                 ? round2(fareBaseExGst)
                 : round2(booking.totalAmount || 0);
-        booking.driverShare = round2(fare);
-        booking.companyShare = round2(Math.max(0, base - fare));
+        booking.driverShare = round2(fare == null ? 0 : fare);
+        booking.companyShare = round2(Math.max(0, base - (fare == null ? 0 : fare)));
     }
+};
+
+/** Patch lead toll/parking/other when provided on assign / fleet-fare body. */
+const applyLeadExtraCharges = (lead, body = {}) => {
+    if (!lead || !body || typeof body !== "object") return false;
+    let changed = false;
+    for (const key of ["tollCharges", "parkingCharges", "otherCharges"]) {
+        if (body[key] === undefined) continue;
+        const p = parseOptionalMoneyField(body[key], key);
+        if (p.skip) continue;
+        lead[key] = p.value;
+        changed = true;
+    }
+    return changed;
 };
 
 /** Attach assigned driver/vendor onto payment for accounts visibility */
@@ -134,8 +163,107 @@ const resolvePaymentFleet = async (lead) => {
     return out;
 };
 
+const PAYMENT_EDIT_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+
+const toPublicPaymentRecord = (r) => {
+    if (!r) return null;
+    const obj = typeof r.toObject === "function" ? r.toObject() : { ...r };
+    const recordedBy =
+        obj.recordedBy && typeof obj.recordedBy === "object"
+            ? {
+                  id: String(obj.recordedBy._id || obj.recordedBy.id || ""),
+                  name: obj.recordedBy.name || "",
+                  email: obj.recordedBy.email || "",
+              }
+            : obj.recordedBy
+              ? { id: String(obj.recordedBy), name: "", email: "" }
+              : null;
+    const note = String(obj.notes || "");
+    const typeMatch = note.match(/^\[(FULL|HALF|PARTIAL|ADVANCE)\]\s*/i);
+    const paymentType = typeMatch ? String(typeMatch[1]).toUpperCase() : "";
+    const notesClean = typeMatch ? note.slice(typeMatch[0].length).trim() : note;
+    return {
+        id: String(obj._id || obj.id || ""),
+        amount: obj.amount,
+        paidTo: obj.paidTo || "",
+        paymentMethod: obj.paymentMethod || "",
+        paymentType,
+        transactionReference: obj.transactionReference || "",
+        paymentDate: obj.paymentDate || null,
+        notes: notesClean,
+        notesRaw: note,
+        recordedBy,
+        createdAt: obj.createdAt || null,
+        updatedAt: obj.updatedAt || null,
+        isVoid: Boolean(obj.isVoid),
+        driverName: obj.driverName || "",
+        proof: obj.proof || null,
+    };
+};
+
+const canEditPaymentRecord = (user, record) => {
+    if (!user || !record || record.isVoid) return false;
+    if (user.isSuperAdmin || String(user.role || "").toUpperCase() === "ADMIN") {
+        return true;
+    }
+    const createdAt = record.createdAt ? new Date(record.createdAt).getTime() : 0;
+    if (!createdAt) return false;
+    const withinHour = Date.now() - createdAt <= PAYMENT_EDIT_WINDOW_MS;
+    if (!withinHour) return false;
+    const recorderId = String(
+        record.recordedBy?._id || record.recordedBy?.id || record.recordedBy || ""
+    );
+    const userId = String(user._id || user.id || "");
+    return Boolean(recorderId && userId && recorderId === userId);
+};
+
+/** Fare cap for payments — booking total, else paymentConfig / quotation. */
+const resolveLeadPaymentCap = async (lead) => {
+    if (lead?.booking) {
+        const booking = await Booking.findById(lead.booking).select("totalAmount").lean();
+        if (booking && Number(booking.totalAmount) > 0) {
+            return round2(booking.totalAmount);
+        }
+    }
+    if (lead?.paymentConfig?.totalAmount > 0) {
+        return round2(lead.paymentConfig.totalAmount);
+    }
+    if (lead?.acceptedQuotation) {
+        const q = await Quotation.findById(lead.acceptedQuotation).select("grandTotal").lean();
+        if (q && Number(q.grandTotal) > 0) return round2(q.grandTotal);
+    }
+    return 0;
+};
+
+/**
+ * Block overpayment: existing (non-void) + this amount must not exceed fare.
+ * excludePaymentId — when editing, ignore that row's old amount.
+ */
+const assertPaymentWithinFare = async (lead, amount, excludePaymentId = null) => {
+    const cap = await resolveLeadPaymentCap(lead);
+    if (!(cap > 0)) return { ok: true, cap: 0 };
+
+    const filter = { lead: lead._id, isVoid: false };
+    if (excludePaymentId) filter._id = { $ne: excludePaymentId };
+    const rows = await PaymentRecord.find(filter).select("amount").lean();
+    const already = round2(rows.reduce((s, r) => s + (Number(r.amount) || 0), 0));
+    const nextTotal = round2(already + amount);
+    if (nextTotal > cap + 0.01) {
+        const remaining = round2(Math.max(0, cap - already));
+        const err = new Error(
+            `Payment exceeds final fare ₹${cap}. Already paid ₹${already}, max more ₹${remaining}`
+        );
+        err.status = 400;
+        err.data = { fare: cap, alreadyPaid: already, remaining, attempted: amount };
+        throw err;
+    }
+    return { ok: true, cap, already, remaining: round2(Math.max(0, cap - already)) };
+};
+
 const sumPayments = async (leadId) => {
-    const rows = await PaymentRecord.find({ lead: leadId, isVoid: false });
+    const rows = await PaymentRecord.find({ lead: leadId, isVoid: false })
+        .populate("recordedBy", "name email")
+        .sort({ paymentDate: -1, createdAt: -1 });
     let companyReceived = 0;
     let driverReceived = 0;
     for (const r of rows) {
@@ -558,6 +686,8 @@ const recordPayment = async (req, res, next) => {
                 ? `[${paymentType}]${baseNotes ? ` ${baseNotes}` : ""}`
                 : baseNotes;
 
+        await assertPaymentWithinFare(lead, amount);
+
         const record = await PaymentRecord.create({
             lead: lead._id,
             booking: lead.booking || null,
@@ -615,6 +745,13 @@ const recordPayment = async (req, res, next) => {
             message: "Payment recorded",
         });
     } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({
+                success: false,
+                message: error.message,
+                data: error.data || undefined,
+            });
+        }
         next(error);
     }
 };
@@ -656,8 +793,140 @@ const getPaymentSummaryData = async (lead) => {
                 : sums.companyReceived + 0.001 >= (plan.companyRequiredAdvance || 0) &&
                   sums.driverReceived + 0.001 >= (plan.driverRequiredAdvance || 0) &&
                   sums.totalReceived + 0.001 >= (plan.requiredAdvance || 0),
-        records: sums.records,
+        records: (sums.records || []).map(toPublicPaymentRecord),
     };
+};
+
+/** PATCH payment entry — staff: within 1h of create; admin anytime */
+const updatePaymentRecord = async (req, res, next) => {
+    try {
+        const lead = await findLeadByCode(req.params.code);
+        if (!lead) {
+            return res.status(404).json({ success: false, message: "Lead not found" });
+        }
+        const paymentId = req.params.paymentId;
+        if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+            return res.status(400).json({ success: false, message: "Invalid payment id" });
+        }
+        const record = await PaymentRecord.findOne({
+            _id: paymentId,
+            lead: lead._id,
+        }).populate("recordedBy", "name email");
+        if (!record) {
+            return res.status(404).json({ success: false, message: "Payment entry not found" });
+        }
+        if (record.isVoid) {
+            return res.status(400).json({
+                success: false,
+                message: "Voided payment cannot be edited",
+            });
+        }
+        if (!canEditPaymentRecord(req.user, record)) {
+            const createdAt = record.createdAt ? new Date(record.createdAt).getTime() : 0;
+            const withinHour =
+                createdAt && Date.now() - createdAt <= PAYMENT_EDIT_WINDOW_MS;
+            return res.status(403).json({
+                success: false,
+                message: withinHour
+                    ? "Only the person who created this entry can edit it within 1 hour"
+                    : "Edit window (1 hour) expired — only admin can edit now",
+            });
+        }
+
+        const body = req.body || {};
+        let nextAmount = record.amount;
+        if (body.amount != null && body.amount !== "") {
+            const amount = round2(body.amount);
+            if (!(amount > 0)) {
+                return res.status(400).json({
+                    success: false,
+                    message: "Valid payment amount required",
+                });
+            }
+            nextAmount = amount;
+        }
+        await assertPaymentWithinFare(lead, nextAmount, record._id);
+        record.amount = nextAmount;
+
+        if (body.paidTo != null && body.paidTo !== "") {
+            const paidTo = String(body.paidTo).toUpperCase();
+            if (!PAID_TO.includes(paidTo)) {
+                return res.status(400).json({
+                    success: false,
+                    message: `paidTo must be ${PAID_TO.join(" or ")}`,
+                });
+            }
+            record.paidTo = paidTo;
+        }
+        if (body.paymentMethod != null && body.paymentMethod !== "") {
+            const paymentMethod = String(body.paymentMethod).toUpperCase();
+            if (!PAYMENT_METHODS.includes(paymentMethod)) {
+                return res.status(400).json({
+                    success: false,
+                    message: `paymentMethod must be one of: ${PAYMENT_METHODS.join(", ")}`,
+                });
+            }
+            record.paymentMethod = paymentMethod;
+        }
+        if (body.transactionReference != null) {
+            record.transactionReference = String(body.transactionReference || "").trim();
+        }
+        if (body.paymentDate != null && body.paymentDate !== "") {
+            const d = new Date(body.paymentDate);
+            if (Number.isNaN(d.getTime())) {
+                return res.status(400).json({ success: false, message: "Invalid payment date" });
+            }
+            record.paymentDate = d;
+        }
+
+        const paymentType = String(body.paymentType || "")
+            .trim()
+            .toUpperCase();
+        const baseNotes =
+            body.notes != null
+                ? String(body.notes || "").trim()
+                : String(record.notes || "")
+                      .replace(/^\[(FULL|HALF|PARTIAL|ADVANCE)\]\s*/i, "")
+                      .trim();
+        if (body.notes != null || body.paymentType != null) {
+            record.notes =
+                paymentType && ["FULL", "HALF", "PARTIAL", "ADVANCE"].includes(paymentType)
+                    ? `[${paymentType}]${baseNotes ? ` ${baseNotes}` : ""}`
+                    : baseNotes;
+        }
+
+        await record.save();
+
+        await logLeadActivity({
+            leadId: lead._id,
+            type: "PAYMENT",
+            title: "Payment entry updated",
+            message: `₹${record.amount} · ${record.paidTo} · ${record.paymentMethod}`,
+            meta: { paymentId: record._id },
+            userId: req.user?._id,
+        });
+
+        const summary = await getPaymentSummaryData(lead);
+        await syncBookingPayments(lead, summary);
+
+        res.status(200).json({
+            success: true,
+            data: {
+                payment: toPublicPaymentRecord(record),
+                summary,
+            },
+            message: "Payment entry updated",
+        });
+    } catch (error) {
+        if (error.status) {
+            return res.status(error.status).json({
+                success: false,
+                message: error.message,
+                data: error.data || undefined,
+            });
+        }
+        next(error);
+    }
 };
 
 const syncBookingPayments = async (lead, summary) => {
@@ -681,7 +950,25 @@ const getPaymentSummary = async (req, res, next) => {
         const lead = await findLeadByCode(req.params.code);
         if (!lead) return res.status(404).json({ success: false, message: "Lead not found" });
         const summary = await getPaymentSummaryData(lead);
-        res.status(200).json({ success: true, data: summary });
+        const records = (summary.records || []).map((r) => {
+            const createdAt = r.createdAt ? new Date(r.createdAt).getTime() : 0;
+            const withinHour =
+                createdAt > 0 && Date.now() - createdAt <= PAYMENT_EDIT_WINDOW_MS;
+            return {
+                ...r,
+                canEdit: canEditPaymentRecord(req.user, {
+                    ...r,
+                    recordedBy: r.recordedBy?.id || r.recordedBy,
+                    isVoid: r.isVoid,
+                    createdAt: r.createdAt,
+                }),
+                editWindowOpen: withinHour,
+            };
+        });
+        res.status(200).json({
+            success: true,
+            data: { ...summary, records },
+        });
     } catch (error) {
         next(error);
     }
@@ -1165,9 +1452,12 @@ const assignFleet = async (req, res, next) => {
             booking.fleetChangedAt = new Date();
             booking.fleetChangedBy = req.user?._id || null;
         }
+        const extrasChanged = applyLeadExtraCharges(lead, req.body || {});
+        const extrasSum = sumExtraCharges(lead);
         const fareBaseExGst = await resolveFareBaseExGst(booking);
-        applyDriverFareFields(booking, req.body || {}, fareBaseExGst);
+        applyDriverFareFields(booking, req.body || {}, fareBaseExGst, extrasSum);
         await booking.save();
+        if (extrasChanged) await lead.save();
 
         await syncFleetAvailabilityOnAssign({
             bookingId: booking._id,
@@ -1442,6 +1732,10 @@ const getBookingForLead = async (req, res, next) => {
             data: {
                 booking,
                 payments,
+                tollCharges: lead.tollCharges ?? null,
+                parkingCharges: lead.parkingCharges ?? null,
+                otherCharges: lead.otherCharges ?? null,
+                extrasSum: sumExtraCharges(lead),
                 paymentSummary: {
                     totalAmount: booking.totalAmount,
                     totalReceived: booking.totalReceived,
@@ -1879,7 +2173,7 @@ const completeTrip = async (req, res, next) => {
     }
 };
 
-/** PATCH /admin/leads/:code/fleet-fare — edit driver fare / advance / pending after assign */
+/** PATCH /admin/leads/:code/fleet-fare — edit driver fare / advance / extras / pending (incl. completed) */
 const updateFleetDriverFare = async (req, res, next) => {
     try {
         const lead = await findLeadByCode(req.params.code);
@@ -1896,51 +2190,71 @@ const updateFleetDriverFare = async (req, res, next) => {
         if (!booking) {
             return res.status(404).json({ success: false, message: "Booking not found" });
         }
-        if (booking.assignmentStatus !== "ASSIGNED" && !booking.driver) {
+
+        const body = req.body || {};
+        const hasFarePatch =
+            body.driverFare !== undefined ||
+            body.driverAdvancePaid !== undefined ||
+            body.driverAdvance !== undefined;
+        const hasExtrasPatch =
+            body.tollCharges !== undefined ||
+            body.parkingCharges !== undefined ||
+            body.otherCharges !== undefined;
+
+        if (!hasFarePatch && !hasExtrasPatch) {
+            return res.status(400).json({
+                success: false,
+                message:
+                    "Provide driverFare, driverAdvancePaid, and/or tollCharges / parkingCharges / otherCharges",
+            });
+        }
+
+        if (
+            hasFarePatch &&
+            booking.assignmentStatus !== "ASSIGNED" &&
+            !booking.driver &&
+            lead.status === "UNASSIGNED"
+        ) {
             return res.status(400).json({
                 success: false,
                 message: "Assign fleet before setting driver fare",
             });
         }
-        if (booking.driverPayoutLocked) {
+
+        if (hasFarePatch && booking.driverPayoutLocked) {
             return res.status(423).json({
                 success: false,
-                message: "Driver payout is locked — unlock in Accounts (admin only) before editing fare",
+                message:
+                    "Driver payout is locked — unlock in Accounts (admin only) before editing fare",
                 code: "PAYOUT_LOCKED",
             });
         }
 
-        const body = req.body || {};
-        if (
-            body.driverFare === undefined &&
-            body.driverAdvancePaid === undefined &&
-            body.driverAdvance === undefined
-        ) {
-            return res.status(400).json({
-                success: false,
-                message: "Provide driverFare and/or driverAdvancePaid",
-            });
-        }
+        const extrasChanged = applyLeadExtraCharges(lead, body);
+        if (extrasChanged) await lead.save();
 
+        const extrasSum = sumExtraCharges(lead);
         const fareBaseExGst = await resolveFareBaseExGst(booking);
-        applyDriverFareFields(booking, body, fareBaseExGst);
+        applyDriverFareFields(booking, body, fareBaseExGst, extrasSum);
         await booking.save();
 
         await logLeadActivity({
             leadId: lead._id,
             type: "BOOKING",
-            title: "Driver fare updated",
-            message: `Fare ₹${booking.driverFare ?? "—"} · Advance ₹${
+            title: "Driver settlement updated",
+            message: `Fare ₹${booking.driverFare ?? "—"} · Extras ₹${extrasSum} · Advance ₹${
                 booking.driverAdvancePaid ?? "—"
-            } · Pending ₹${booking.driverPending ?? "—"} · Commission ₹${
-                booking.companyShare ?? "—"
-            }`,
+            } · Pending ₹${booking.driverPending ?? "—"}`,
             meta: {
                 driverFare: booking.driverFare,
                 driverAdvancePaid: booking.driverAdvancePaid,
                 driverPending: booking.driverPending,
                 companyShare: booking.companyShare,
                 driverShare: booking.driverShare,
+                tollCharges: lead.tollCharges,
+                parkingCharges: lead.parkingCharges,
+                otherCharges: lead.otherCharges,
+                extrasSum,
                 fareBaseExGst,
             },
             userId: req.user?._id,
@@ -1959,8 +2273,12 @@ const updateFleetDriverFare = async (req, res, next) => {
                     companyShare: booking.companyShare,
                     driverShare: booking.driverShare,
                 },
+                tollCharges: lead.tollCharges,
+                parkingCharges: lead.parkingCharges,
+                otherCharges: lead.otherCharges,
+                extrasSum,
             },
-            message: "Driver fare saved",
+            message: "Driver settlement saved",
         });
     } catch (error) {
         if (error.status) {
@@ -1976,6 +2294,7 @@ module.exports = {
     uploadLeadDocument,
     configurePayment,
     recordPayment,
+    updatePaymentRecord,
     getPaymentSummary,
     confirmBooking,
     assignFleet,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Lock, LockOpen, Pencil, RefreshCw, Save, Search, X } from 'lucide-react'
+import { Pencil, RefreshCw, Save, Search, X } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import FormField from '../../components/ui/FormField'
 import EmptyState from '../../components/ui/EmptyState'
@@ -13,13 +13,35 @@ import {
   buildDriverPayoutFormData,
   recordDriverPayout,
   updateDriverPayoutEntry,
-  unlockDriverPayout,
 } from '../../api/accounts'
 import { PAYMENT_METHOD_OPTIONS } from '../../api/payments'
 import { formatCurrency, formatTravelRange } from '../../utils/format'
 
+const TYPE_OPTIONS = [
+  { value: 'FULL', label: 'Full' },
+  { value: 'HALF', label: 'Half' },
+  { value: 'PARTIAL', label: 'Partial' },
+]
+
+const EDIT_WINDOW_MS = 60 * 60 * 1000
+
+function formatEditCountdown(createdAt, nowMs) {
+  const created = createdAt ? new Date(createdAt).getTime() : 0
+  if (!created) return null
+  const left = EDIT_WINDOW_MS - (nowMs - created)
+  if (left <= 0) return null
+  const totalSec = Math.floor(left / 1000)
+  const h = Math.floor(totalSec / 3600)
+  const m = Math.floor((totalSec % 3600) / 60)
+  const s = totalSec % 60
+  const pad = (n) => String(n).padStart(2, '0')
+  if (h > 0) return `${h}:${pad(m)}:${pad(s)}`
+  return `${pad(m)}:${pad(s)}`
+}
+
 const emptyForm = () => ({
   amount: '',
+  payoutType: 'FULL',
   method: 'UPI',
   reference: '',
   notes: '',
@@ -34,9 +56,17 @@ function payoutBadge(status) {
   return 'bg-rose-100 text-rose-800'
 }
 
+function suggestAmount(pending, type) {
+  const p = Number(pending) || 0
+  if (!(p > 0)) return ''
+  if (type === 'HALF') return String(Math.round((p / 2) * 100) / 100)
+  return String(p)
+}
+
 export default function DriverPayout() {
-  const { user } = useAuth()
-  const isAdmin = Boolean(user?.isSuperAdmin)
+  const { user, isSuperAdmin } = useAuth()
+  const isAdmin =
+    Boolean(isSuperAdmin) || String(user?.role || '').toUpperCase() === 'ADMIN'
   const { addToast } = useToast()
   const [searchParams] = useSearchParams()
 
@@ -48,9 +78,40 @@ export default function DriverPayout() {
   const [editingEntryId, setEditingEntryId] = useState(null)
   const [existingProof, setExistingProof] = useState(null)
   const [saving, setSaving] = useState(false)
-  const [unlocking, setUnlocking] = useState(false)
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const proofInputRef = useRef(null)
   const autoSearched = useRef('')
+
+  const payout = selected?.booking?.driverPayout
+  const historyRaw = Array.isArray(payout?.history) ? payout.history : []
+  // Chronological running paid / left, then newest-first for the table
+  const historyWithRunning = (() => {
+    const owed = Number(payout?.owed) || 0
+    let paidRun = 0
+    const chrono = [...historyRaw].sort((a, b) => {
+      const ta = new Date(a.createdAt || a.paymentDate || 0).getTime()
+      const tb = new Date(b.createdAt || b.paymentDate || 0).getTime()
+      return ta - tb
+    })
+    const tagged = chrono.map((h) => {
+      paidRun = Math.round((paidRun + (Number(h.amount) || 0)) * 100) / 100
+      return {
+        ...h,
+        paidAfter: paidRun,
+        pendingAfter: Math.max(0, Math.round((owed - paidRun) * 100) / 100),
+      }
+    })
+    return tagged.reverse()
+  })()
+  const history = historyWithRunning
+  const isFullyPaid =
+    payout?.status === 'PAID' || (payout?.owed > 0 && payout?.pending <= 0)
+
+  useEffect(() => {
+    if (!history.length) return undefined
+    const id = setInterval(() => setNowMs(Date.now()), 1000)
+    return () => clearInterval(id)
+  }, [history.length])
 
   const clearProof = () => {
     setForm((f) => ({ ...f, proofFile: null }))
@@ -62,6 +123,15 @@ export default function DriverPayout() {
     setEditingEntryId(null)
     setExistingProof(null)
     setForm({ ...emptyForm(), ...overrides })
+  }
+
+  const entryEditable = (h) => {
+    if (isAdmin) return true
+    const created = h?.createdAt ? new Date(h.createdAt).getTime() : 0
+    if (!created || nowMs - created > EDIT_WINDOW_MS) return false
+    const byId = String(h?.recordedBy?.id || '')
+    const me = String(user?.id || user?._id || '')
+    return Boolean(byId && me && byId === me)
   }
 
   const runSearch = async (e, overrideQuery) => {
@@ -106,7 +176,8 @@ export default function DriverPayout() {
     const p = row.booking?.driverPayout
     const pending = p?.pending ?? 0
     resetForm({
-      amount: pending > 0 ? String(pending) : String(p?.owed || ''),
+      payoutType: 'FULL',
+      amount: suggestAmount(pending, 'FULL'),
     })
   }
 
@@ -134,8 +205,13 @@ export default function DriverPayout() {
 
   const startEdit = (entry) => {
     if (!entry?.id) return
-    if (payout?.locked) {
-      addToast('Unlock first to edit this entry', 'warning')
+    if (!entryEditable(entry)) {
+      addToast(
+        entry?.editWindowOpen
+          ? 'Sirf entry banane wala 1 hour tak edit kar sakta hai'
+          : '1 hour ke baad sirf admin edit kar sakta hai',
+        'warning'
+      )
       return
     }
     if (proofInputRef.current) proofInputRef.current.value = ''
@@ -147,6 +223,7 @@ export default function DriverPayout() {
     )
     setForm({
       amount: String(entry.amount ?? ''),
+      payoutType: entry.payoutType || 'PARTIAL',
       method: entry.method || 'UPI',
       reference: entry.reference || '',
       notes: entry.notes || '',
@@ -158,7 +235,18 @@ export default function DriverPayout() {
   const cancelEdit = () => {
     const pending = payout?.pending ?? 0
     resetForm({
-      amount: pending > 0 ? String(pending) : String(payout?.owed || ''),
+      payoutType: 'FULL',
+      amount: suggestAmount(pending, 'FULL'),
+    })
+  }
+
+  const handleTypeChange = (type) => {
+    setForm((f) => {
+      const next = { ...f, payoutType: type }
+      if (!editingEntryId) {
+        next.amount = suggestAmount(payout?.pending, type)
+      }
+      return next
     })
   }
 
@@ -166,11 +254,6 @@ export default function DriverPayout() {
     e.preventDefault()
     if (!selected?.leadCode || !selected?.booking?.id) {
       addToast('Select a trip first', 'warning')
-      return
-    }
-    const payoutSnap = selected.booking.driverPayout
-    if (payoutSnap?.locked) {
-      addToast('Payout is locked — ask an admin to unlock', 'error')
       return
     }
 
@@ -182,11 +265,11 @@ export default function DriverPayout() {
 
     const isEdit = Boolean(editingEntryId)
     if (!isEdit) {
-      if (
-        payoutSnap?.status === 'PAID' ||
-        (payoutSnap?.owed > 0 && payoutSnap?.pending <= 0)
-      ) {
-        addToast('Driver amount is already fully paid — edit an existing entry instead', 'error')
+      if (isFullyPaid) {
+        addToast(
+          'Driver amount is already fully paid — edit an existing entry instead',
+          'error'
+        )
         return
       }
     }
@@ -197,6 +280,7 @@ export default function DriverPayout() {
         leadCode: selected.leadCode,
         amount,
         method: form.method,
+        payoutType: form.payoutType,
         reference: form.reference,
         notes: form.notes,
         paymentDate: form.paymentDate,
@@ -207,11 +291,11 @@ export default function DriverPayout() {
         ? await updateDriverPayoutEntry(selected.booking.id, editingEntryId, payload)
         : await recordDriverPayout(payload)
 
-      addToast(
-        json.message || (isEdit ? 'Entry updated & locked' : 'Payout saved & locked'),
-        'success'
-      )
-      resetForm()
+      addToast(json.message || (isEdit ? 'Entry updated' : 'Payout saved'), 'success')
+      resetForm({
+        payoutType: 'FULL',
+        amount: '',
+      })
       await refreshSelected()
     } catch (err) {
       addToast(err.message || 'Save failed', 'error')
@@ -220,37 +304,15 @@ export default function DriverPayout() {
     }
   }
 
-  const handleUnlock = async () => {
-    if (!isAdmin) {
-      addToast('Only admin can unlock', 'error')
-      return
-    }
-    if (!selected?.booking?.id) return
-    setUnlocking(true)
-    try {
-      await unlockDriverPayout(selected.booking.id)
-      addToast('Unlocked — pick an entry below to edit', 'success')
-      await refreshSelected()
-    } catch (err) {
-      addToast(err.message || 'Unlock failed', 'error')
-    } finally {
-      setUnlocking(false)
-    }
-  }
-
-  const payout = selected?.booking?.driverPayout
-  const history = Array.isArray(payout?.history) ? [...payout.history].reverse() : []
-  const isFullyPaid =
-    payout?.status === 'PAID' || (payout?.owed > 0 && payout?.pending <= 0)
-  const canAddNew = Boolean(selected?.booking) && !payout?.locked && !isFullyPaid && !editingEntryId
-  const canEditForm = Boolean(selected?.booking) && !payout?.locked && Boolean(editingEntryId)
+  const canAddNew = Boolean(selected?.booking) && !isFullyPaid && !editingEntryId
+  const canEditForm = Boolean(selected?.booking) && Boolean(editingEntryId)
   const showForm = canAddNew || canEditForm
 
   return (
     <div>
       <PageHeader
         title="Driver payout"
-        subtitle="Company → Driver: amount owed, paid, and pending. History is a separate list — admin unlocks, then edit that entry."
+        subtitle="Company → Driver: half/full/partial entries. Creator can edit for 1 hour; after that only admin."
         actions={
           <div className="flex gap-2 flex-wrap">
             <Link to="/accounts/driver-payments" className="btn btn-secondary">
@@ -342,10 +404,12 @@ export default function DriverPayout() {
                           )}`}
                         >
                           {p?.status || 'UNPAID'}
-                          {p?.locked ? ' · LOCK' : ''}
                         </span>
                         <p className="text-[10px] text-text-secondary mt-0.5">
                           Paid {formatCurrency(p?.paid)} / {formatCurrency(p?.owed)}
+                        </p>
+                        <p className="text-[10px] text-danger tabular-nums">
+                          Left {formatCurrency(p?.pending)}
                         </p>
                       </td>
                       <td className="px-3 py-2 text-right">
@@ -377,32 +441,38 @@ export default function DriverPayout() {
                   {selected.booking.driver?.name || 'No driver'}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
-                <span
-                  className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold ${payoutBadge(
-                    payout?.status
-                  )}`}
-                >
-                  {payout?.locked ? <Lock size={12} /> : null}
-                  {payout?.status || 'UNPAID'}
-                  {payout?.locked ? ' · Locked' : ''}
-                </span>
-                {payout?.locked && isAdmin && history.length ? (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    disabled={unlocking}
-                    onClick={handleUnlock}
-                  >
-                    <LockOpen size={13} /> {unlocking ? '…' : 'Unlock'}
-                  </button>
-                ) : null}
-              </div>
+              <span
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold ${payoutBadge(
+                  payout?.status
+                )}`}
+              >
+                {payout?.status || 'UNPAID'}
+              </span>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[12px]">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-[12px]">
+              <div>
+                <p className="text-[10px] uppercase text-text-secondary">Driver total</p>
+                <p className="font-semibold tabular-nums">
+                  {formatCurrency(
+                    payout?.driverTotal ??
+                      (Number(payout?.baseFare) || 0) + (Number(payout?.extras) || 0)
+                  )}
+                </p>
+                <p className="text-[10px] text-text-secondary tabular-nums mt-0.5">
+                  Base {formatCurrency(payout?.baseFare)}
+                  {(Number(payout?.extras) || 0) > 0
+                    ? ` + extras ${formatCurrency(payout?.extras)}`
+                    : ''}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-text-secondary">Advance given</p>
+                <p className="font-semibold tabular-nums">{formatCurrency(payout?.advance)}</p>
+              </div>
               <div>
                 <p className="text-[10px] uppercase text-text-secondary">Company owed</p>
                 <p className="font-semibold tabular-nums">{formatCurrency(payout?.owed)}</p>
+                <p className="text-[10px] text-text-secondary mt-0.5">Total − advance</p>
               </div>
               <div>
                 <p className="text-[10px] uppercase text-text-secondary">Paid by company</p>
@@ -429,27 +499,46 @@ export default function DriverPayout() {
           </div>
 
           <div className="card overflow-hidden mb-4">
-            <div className="px-4 py-2.5 border-b border-border flex flex-wrap items-center justify-between gap-2 bg-surface-muted">
-              <p className="text-[13px] font-semibold">Driver payment history</p>
-              <p className="text-[11px] text-text-secondary">
-                {history.length
-                  ? `${history.length} entr${history.length === 1 ? 'y' : 'ies'}`
-                  : 'No payouts yet'}
-                {payout?.locked
-                  ? ' · Locked'
-                  : history.length
-                    ? ' · Unlocked — edit an entry'
-                    : ''}
-              </p>
+            <div className="px-4 py-2.5 border-b border-border bg-surface-muted space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[13px] font-semibold">
+                  Driver payment entries ({history.length})
+                </p>
+                <p className="text-[11px] text-text-secondary">
+                  1h edit window, then admin only
+                </p>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[12px]">
+                <div className="rounded-md border border-border bg-white px-3 py-2">
+                  <p className="text-[10px] uppercase text-text-secondary">Company owed</p>
+                  <p className="font-semibold tabular-nums">{formatCurrency(payout?.owed)}</p>
+                </div>
+                <div className="rounded-md border border-border bg-white px-3 py-2">
+                  <p className="text-[10px] uppercase text-text-secondary">Paid so far</p>
+                  <p className="font-semibold text-emerald-700 tabular-nums">
+                    {formatCurrency(payout?.paid)}
+                  </p>
+                </div>
+                <div className="rounded-md border border-border bg-white px-3 py-2 col-span-2 sm:col-span-1">
+                  <p className="text-[10px] uppercase text-text-secondary">Pending left</p>
+                  <p className="font-semibold text-danger tabular-nums">
+                    {formatCurrency(payout?.pending)}
+                  </p>
+                </div>
+              </div>
             </div>
             {history.length ? (
               <div className="overflow-x-auto">
-                <table className="w-full text-left min-w-[720px]">
+                <table className="w-full text-left min-w-[980px]">
                   <thead>
                     <tr className="border-b border-border text-[11px] uppercase text-text-secondary">
-                      <th className="px-3 py-2 font-medium">Amount</th>
-                      <th className="px-3 py-2 font-medium">Mode</th>
                       <th className="px-3 py-2 font-medium">Date</th>
+                      <th className="px-3 py-2 font-medium">Amount</th>
+                      <th className="px-3 py-2 font-medium">Paid after</th>
+                      <th className="px-3 py-2 font-medium">Left after</th>
+                      <th className="px-3 py-2 font-medium">Type</th>
+                      <th className="px-3 py-2 font-medium">Mode</th>
+                      <th className="px-3 py-2 font-medium">By</th>
                       <th className="px-3 py-2 font-medium">Reference</th>
                       <th className="px-3 py-2 font-medium">Notes</th>
                       <th className="px-3 py-2 font-medium">Proof</th>
@@ -459,6 +548,8 @@ export default function DriverPayout() {
                   <tbody>
                     {history.map((h) => {
                       const active = editingEntryId === h.id
+                      const canEdit = entryEditable(h)
+                      const countdown = formatEditCountdown(h.createdAt, nowMs)
                       return (
                         <tr
                           key={h.id || `${h.createdAt}-${h.amount}`}
@@ -466,13 +557,28 @@ export default function DriverPayout() {
                             active ? 'bg-primary/5' : ''
                           }`}
                         >
-                          <td className="px-3 py-2 font-medium tabular-nums">
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            {h.paymentDate || '—'}
+                          </td>
+                          <td className="px-3 py-2 font-semibold tabular-nums">
                             {formatCurrency(h.amount)}
                           </td>
+                          <td className="px-3 py-2 font-medium text-emerald-700 tabular-nums">
+                            {formatCurrency(h.paidAfter)}
+                          </td>
+                          <td className="px-3 py-2 font-medium text-danger tabular-nums">
+                            {formatCurrency(h.pendingAfter)}
+                          </td>
+                          <td className="px-3 py-2">{h.payoutType || '—'}</td>
                           <td className="px-3 py-2">{h.method || '—'}</td>
-                          <td className="px-3 py-2 whitespace-nowrap">{h.paymentDate || '—'}</td>
-                          <td className="px-3 py-2">{h.reference || '—'}</td>
-                          <td className="px-3 py-2 max-w-[180px] truncate" title={h.notes || ''}>
+                          <td className="px-3 py-2">{h.recordedBy?.name || '—'}</td>
+                          <td className="px-3 py-2 break-all max-w-[120px]">
+                            {h.reference || '—'}
+                          </td>
+                          <td
+                            className="px-3 py-2 text-text-secondary max-w-[140px] truncate"
+                            title={h.notes || ''}
+                          >
                             {h.notes || '—'}
                           </td>
                           <td className="px-3 py-2">
@@ -490,29 +596,38 @@ export default function DriverPayout() {
                             )}
                           </td>
                           <td className="px-3 py-2 text-right">
-                            {!payout?.locked ? (
-                              <button
-                                type="button"
-                                className={`btn btn-sm ${active ? 'btn-primary' : 'btn-secondary'}`}
-                                onClick={() => (active ? cancelEdit() : startEdit(h))}
-                              >
-                                <Pencil size={13} /> {active ? 'Editing' : 'Edit'}
-                              </button>
-                            ) : isAdmin ? (
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                disabled={unlocking}
-                                onClick={handleUnlock}
-                                title="Unlock to edit"
-                              >
-                                <LockOpen size={13} /> Unlock
-                              </button>
-                            ) : (
-                              <span className="text-[11px] text-text-secondary inline-flex items-center gap-1">
-                                <Lock size={12} /> Locked
-                              </span>
-                            )}
+                            <div className="inline-flex flex-col items-end gap-0.5">
+                              {countdown ? (
+                                <span
+                                  className="text-[10px] font-medium tabular-nums text-amber-700"
+                                  title="Edit window remaining"
+                                >
+                                  {countdown}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-text-secondary">
+                                  {isAdmin ? 'Admin only' : 'Expired'}
+                                </span>
+                              )}
+                              {canEdit ? (
+                                <button
+                                  type="button"
+                                  className={`btn btn-sm ${
+                                    active ? 'btn-primary' : 'btn-secondary'
+                                  }`}
+                                  onClick={() => (active ? cancelEdit() : startEdit(h))}
+                                  title={
+                                    countdown
+                                      ? `Edit · ${countdown} left`
+                                      : 'Edit (admin)'
+                                  }
+                                >
+                                  <Pencil size={12} /> {active ? 'Editing' : 'Edit'}
+                                </button>
+                              ) : (
+                                <span className="text-[10px] text-text-secondary">Locked</span>
+                              )}
+                            </div>
                           </td>
                         </tr>
                       )
@@ -521,9 +636,9 @@ export default function DriverPayout() {
                 </table>
               </div>
             ) : (
-              <div className="px-4 py-6 text-[13px] text-text-secondary">
+              <p className="px-4 py-3 text-[12px] text-text-secondary">
                 No company → driver payouts recorded for this trip yet.
-              </div>
+              </p>
             )}
           </div>
 
@@ -547,7 +662,11 @@ export default function DriverPayout() {
                   >
                     Cancel edit
                   </button>
-                ) : null}
+                ) : (
+                  <span className="text-[11px] font-normal opacity-90">
+                    Pending {formatCurrency(payout?.pending)}
+                  </span>
+                )}
               </div>
               <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <FormField label="Amount paid to driver (₹)" required>
@@ -560,6 +679,19 @@ export default function DriverPayout() {
                     onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
                     required
                   />
+                </FormField>
+                <FormField label="Type">
+                  <select
+                    className="form-input"
+                    value={form.payoutType}
+                    onChange={(e) => handleTypeChange(e.target.value)}
+                  >
+                    {TYPE_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
                 </FormField>
                 <FormField label="Mode">
                   <select
@@ -590,7 +722,7 @@ export default function DriverPayout() {
                     placeholder="UTR / txn"
                   />
                 </FormField>
-                <FormField label="Notes" className="sm:col-span-2">
+                <FormField label="Notes">
                   <input
                     className="form-input"
                     value={form.notes}
@@ -645,35 +777,17 @@ export default function DriverPayout() {
               <div className="px-4 pb-4 flex justify-end">
                 <button type="submit" className="btn btn-primary" disabled={saving}>
                   <Save size={14} />{' '}
-                  {saving
-                    ? 'Saving…'
-                    : editingEntryId
-                      ? 'Update & lock'
-                      : 'Save & lock'}
+                  {saving ? 'Saving…' : editingEntryId ? 'Update entry' : 'Save payout'}
                 </button>
               </div>
             </form>
-          ) : payout?.locked ? (
-            <div className="card p-4 mb-4 text-[13px] text-text-secondary flex items-start gap-2">
-              <Lock size={16} className="mt-0.5 shrink-0 text-amber-700" />
-              <div>
-                <p className="font-medium text-text">Payout locked</p>
-                <p>
-                  Use the history list above. Admin can unlock, then edit that entry.
-                  {!isAdmin ? ' Unlock is admin only.' : ''}
-                </p>
-              </div>
-            </div>
           ) : isFullyPaid && !editingEntryId ? (
-            <div className="card p-4 mb-4 text-[13px] text-text-secondary flex items-start gap-2">
-              <Lock size={16} className="mt-0.5 shrink-0 text-emerald-700" />
-              <div>
-                <p className="font-medium text-text">Driver amount fully paid</p>
-                <p>
-                  No new payout entry. To correct a payment, unlock (admin) and edit it in
-                  history.
-                </p>
-              </div>
+            <div className="card p-4 mb-4 text-[13px] text-text-secondary">
+              <p className="font-medium text-text">Driver amount fully paid</p>
+              <p>
+                No new payout entry. Existing entries: creator can edit within 1 hour;
+                after that only admin.
+              </p>
             </div>
           ) : null}
         </>

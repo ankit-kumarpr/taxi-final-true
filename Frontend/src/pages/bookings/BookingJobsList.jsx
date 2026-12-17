@@ -91,6 +91,9 @@ export default function BookingJobsList({ mode }) {
     availabilityFilter: 'FREE',
     driverFare: '',
     driverAdvancePaid: '',
+    tollCharges: '',
+    parkingCharges: '',
+    otherCharges: '',
     notifyEmail: true,
     notifyWhatsApp: true,
     notifySms: true,
@@ -181,6 +184,9 @@ export default function BookingJobsList({ mode }) {
       availabilityFilter: 'FREE',
       driverFare: moneyToInput(row.booking?.driverFare),
       driverAdvancePaid: moneyToInput(row.booking?.driverAdvancePaid),
+      tollCharges: moneyToInput(row.tollCharges),
+      parkingCharges: moneyToInput(row.parkingCharges),
+      otherCharges: moneyToInput(row.otherCharges),
       notifyEmail: true,
       notifyWhatsApp: true,
       notifySms: true,
@@ -604,6 +610,7 @@ export default function BookingJobsList({ mode }) {
         row={detailsTarget}
         onClose={() => setDetailsTarget(null)}
         canAssign={canAssign}
+        onSaved={load}
         onAssign={(row) => {
           setDetailsTarget(null)
           openAssignModal(row)
@@ -725,6 +732,9 @@ export default function BookingJobsList({ mode }) {
             totalFare={resolveBookingTotalFare(assignTarget)}
             driverFare={assignForm.driverFare}
             driverAdvancePaid={assignForm.driverAdvancePaid}
+            tollCharges={assignForm.tollCharges}
+            parkingCharges={assignForm.parkingCharges}
+            otherCharges={assignForm.otherCharges}
             disabled={assignBusy}
             onChange={(patch) => setAssignForm((f) => ({ ...f, ...patch }))}
           />
