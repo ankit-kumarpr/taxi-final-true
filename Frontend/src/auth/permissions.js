@@ -48,11 +48,24 @@ export function canAccessNavItem(user, item) {
   return item.allowAuth === true
 }
 
+function filterNavChildren(children, user) {
+  return (children || [])
+    .map((child) => {
+      if (child.children?.length) {
+        const nested = filterNavChildren(child.children, user)
+        if (!nested.length) return null
+        return { ...child, children: nested }
+      }
+      return canAccessNavItem(user, child) ? child : null
+    })
+    .filter(Boolean)
+}
+
 export function filterNavigation(navItems, user) {
   return navItems
     .map((item) => {
       if (item.children?.length) {
-        const children = item.children.filter((child) => canAccessNavItem(user, child))
+        const children = filterNavChildren(item.children, user)
         if (!children.length) return null
         // Parent visible if any child is visible
         return { ...item, children }

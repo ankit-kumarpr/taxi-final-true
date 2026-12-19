@@ -30,9 +30,11 @@ import DriverFareFields, {
   driverFareDeficit,
   driverFareOverConfirmMessage,
   isDriverFareOverTotal,
+  completeFareFromRow,
   moneyToInput,
   resolveBookingTotalFare,
 } from '../../components/ui/DriverFareFields'
+import { hydrateOtherChargeItems } from '../../utils/otherCharges'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { useListQuery } from '../../hooks/useListQuery'
@@ -58,14 +60,88 @@ import { listDrivers } from '../../api/drivers'
 import { listVehicles } from '../../api/vehicles'
 import { formatCurrency, formatDate, formatTravelRange } from '../../utils/format'
 
-const VIEW_OPTIONS = [
-  { value: 'All', label: 'All leads' },
-  { value: 'unassigned', label: 'Unassigned' },
-  { value: 'assigned', label: 'Assigned' },
-  { value: 'completed', label: 'Completed' },
-]
 const ASSIGNED_STATUS_CSV = 'ASSIGNED,TRIP_STARTED'
+const QUOTATION_STATUS_CSV = 'QUOTATION_SENT,QUOTATION_ACCEPTED'
 const OTHER_VENDOR = '__other__'
+
+function listViewLabel(view) {
+  if (view === 'quotation') return 'Inquiry'
+  if (view === 'unassigned') return 'Unassigned'
+  if (view === 'assigned') return 'Assigned'
+  if (view === 'completed') return 'Completed'
+  return 'All leads'
+}
+
+function ListViewMenu({ value, canCreate, onChange, onCreate }) {
+  const [open, setOpen] = useState(false)
+  const rootRef = useRef(null)
+
+  useEffect(() => {
+    if (!open) return undefined
+    const onDoc = (e) => {
+      if (!rootRef.current?.contains(e.target)) setOpen(false)
+    }
+    document.addEventListener('mousedown', onDoc)
+    return () => document.removeEventListener('mousedown', onDoc)
+  }, [open])
+
+  const pick = (next) => {
+    onChange(next)
+    setOpen(false)
+  }
+
+  return (
+    <div ref={rootRef} className="relative w-[170px]">
+      <button
+        type="button"
+        className="form-input w-full text-left appearance-none pr-8 cursor-pointer"
+        aria-label="List"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {listViewLabel(value)}
+      </button>
+      <ChevronDown
+        size={14}
+        className="absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary pointer-events-none"
+      />
+      {open ? (
+        <div className="absolute z-20 mt-1 w-full min-w-[180px] rounded-lg border border-border bg-white py-1 shadow-lg">
+          <button
+            type="button"
+            className={`w-full px-3 py-1.5 text-left text-[13px] hover:bg-surface-muted ${
+              !value || value === 'All' ? 'font-semibold text-primary' : ''
+            }`}
+            onClick={() => pick('All')}
+          >
+            All leads
+          </button>
+          {canCreate ? (
+            <button
+              type="button"
+              className="w-full px-3 py-1.5 text-left text-[13px] hover:bg-surface-muted"
+              onClick={() => {
+                setOpen(false)
+                onCreate()
+              }}
+            >
+              Create lead
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className={`w-full px-3 py-1.5 text-left text-[13px] hover:bg-surface-muted ${
+              value === 'quotation' ? 'font-semibold text-primary' : ''
+            }`}
+            onClick={() => pick('quotation')}
+          >
+            Inquiry
+          </button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 const SOURCE_LABEL = Object.fromEntries(LEAD_SOURCES.map((s) => [s.value, s.label]))
 const STATUS_LABEL = Object.fromEntries(LEAD_STATUSES.map((s) => [s.value, s.label]))
@@ -154,6 +230,7 @@ export default function LeadsList() {
     tollCharges: '',
     parkingCharges: '',
     otherCharges: '',
+    otherChargeItems: [],
     notifyEmail: true,
     notifyWhatsApp: true,
     notifySms: true,
@@ -171,7 +248,12 @@ export default function LeadsList() {
   const buildFilterParams = useCallback(() => {
     const params = {}
     if (search) params.search = search
-    if (listView === 'unassigned') {
+    if (listView === 'quotation') {
+      const st = String(filters.status || '').toUpperCase()
+      params.status = ['QUOTATION_SENT', 'QUOTATION_ACCEPTED'].includes(st)
+        ? st
+        : QUOTATION_STATUS_CSV
+    } else if (listView === 'unassigned') {
       params.status = 'UNASSIGNED'
     } else if (listView === 'assigned') {
       const st = String(filters.status || '').toUpperCase()
@@ -240,7 +322,12 @@ export default function LeadsList() {
     try {
       const params = { page, limit }
       if (search) params.search = search
-      if (listView === 'unassigned') {
+      if (listView === 'quotation') {
+        const st = String(filters.status || '').toUpperCase()
+        params.status = ['QUOTATION_SENT', 'QUOTATION_ACCEPTED'].includes(st)
+          ? st
+          : QUOTATION_STATUS_CSV
+      } else if (listView === 'unassigned') {
         params.status = 'UNASSIGNED'
       } else if (listView === 'assigned') {
         const st = String(filters.status || '').toUpperCase()
@@ -315,6 +402,13 @@ export default function LeadsList() {
         { value: 'TRIP_STARTED', label: 'Assigned (legacy)' },
       ]
     }
+    if (listView === 'quotation') {
+      return [
+        { value: 'All', label: 'All quotation' },
+        { value: 'QUOTATION_SENT', label: 'Quotation sent' },
+        { value: 'QUOTATION_ACCEPTED', label: 'Quotation accepted' },
+      ]
+    }
     if (listView === 'unassigned') {
       return [{ value: 'UNASSIGNED', label: 'Unassigned' }]
     }
@@ -361,6 +455,7 @@ export default function LeadsList() {
       tollCharges: moneyToInput(row.tollCharges),
       parkingCharges: moneyToInput(row.parkingCharges),
       otherCharges: moneyToInput(row.otherCharges),
+      otherChargeItems: hydrateOtherChargeItems(row.otherChargeItems, row.otherCharges),
       notifyEmail: true,
       notifyWhatsApp: true,
       notifySms: true,
@@ -448,10 +543,11 @@ export default function LeadsList() {
       } catch (invErr) {
         addToast(
           invErr.message ||
-            'Trip completed, but invoice failed — Completed list se Invoice banao',
+            'Trip completed, but invoice failed. Create the invoice from the Completed list.',
           'warning'
         )
       }
+      setDetailsTarget(null)
       load()
       loadStats()
     } catch (err) {
@@ -466,8 +562,20 @@ export default function LeadsList() {
       setFilters({ view: '', status: '' })
       return
     }
+    if (next === 'quotation') {
+      setFilters({ view: 'quotation', status: '' })
+      return
+    }
     if (next === 'unassigned') {
       setFilters({ view: 'unassigned', status: '' })
+      return
+    }
+    if (next === 'assigned') {
+      setFilters({ view: 'assigned', status: '' })
+      return
+    }
+    if (next === 'completed') {
+      setFilters({ view: 'completed', status: '' })
       return
     }
     setFilters({ view: 'assigned', status: '' })
@@ -675,12 +783,11 @@ export default function LeadsList() {
             placeholder={listBusy ? 'Searching…' : 'Search ID, name, phone, email, locations…'}
             className="flex-1 max-w-sm"
           />
-          <FilterDropdown
-            label="List"
+          <ListViewMenu
             value={listView || 'All'}
+            canCreate={can('leads.create')}
             onChange={setListView}
-            options={VIEW_OPTIONS}
-            className="w-[170px]"
+            onCreate={() => navigate('/leads/new')}
           />
           <button
             type="button"
@@ -709,6 +816,11 @@ export default function LeadsList() {
           )}
         </div>
 
+        {listView === 'quotation' ? (
+          <p className="text-[12px] text-text-secondary">
+            Leads with quotation sent or accepted — create booking from here.
+          </p>
+        ) : null}
         {listView === 'unassigned' ? (
           <p className="text-[12px] text-text-secondary">
             Confirmed bookings waiting for fleet — Assign directly from here.
@@ -978,8 +1090,8 @@ export default function LeadsList() {
                         {listView === 'unassigned' ||
                         listView === 'assigned' ||
                         listView === 'completed'
-                          ? r.booking?.totalAmount != null || r.quotationAmount != null
-                            ? formatCurrency(r.booking?.totalAmount ?? r.quotationAmount)
+                          ? completeFareFromRow(r) != null
+                            ? formatCurrency(completeFareFromRow(r))
                             : '—'
                           : r.tripPrice != null && r.tripPrice !== ''
                             ? formatCurrency(r.tripPrice)
@@ -1028,18 +1140,6 @@ export default function LeadsList() {
                               onClick={() => runCreateInvoice(r)}
                             >
                               <FileText size={13} /> Invoice
-                            </button>
-                          ) : null}
-                          {listView === 'assigned' &&
-                          (r.status === 'ASSIGNED' || r.status === 'TRIP_STARTED') &&
-                          canCompleteTrip ? (
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              disabled={actionBusyCode === r.code}
-                              onClick={() => setCompleteTarget(r)}
-                            >
-                              {actionBusyCode === r.code ? '…' : 'Complete'}
                             </button>
                           ) : null}
                           <ActionMenu
@@ -1286,12 +1386,18 @@ export default function LeadsList() {
       <BookingRowDetailsModal
         open={Boolean(detailsTarget)}
         row={detailsTarget}
-        onClose={() => setDetailsTarget(null)}
+        onClose={() => {
+          if (completeTarget) return
+          setDetailsTarget(null)
+        }}
         canAssign={canAssign}
+        canComplete={canCompleteTrip}
         onAssign={(row) => {
           setDetailsTarget(null)
           openAssignModal(row)
         }}
+        onComplete={(row) => setCompleteTarget(row)}
+        onSaved={() => load()}
       />
 
       <Modal
@@ -1409,12 +1515,16 @@ export default function LeadsList() {
             </FormField>
           </div>
           <DriverFareFields
+            tripPrice={assignTarget?.acceptedQuotation?.baseFare ?? assignTarget?.tripPrice}
+            gstPercent={assignTarget?.acceptedQuotation?.gstPercent ?? assignTarget?.gstPercent}
+            discount={assignTarget?.acceptedQuotation?.discount ?? 0}
             totalFare={resolveBookingTotalFare(assignTarget)}
             driverFare={assignForm.driverFare}
             driverAdvancePaid={assignForm.driverAdvancePaid}
             tollCharges={assignForm.tollCharges}
             parkingCharges={assignForm.parkingCharges}
             otherCharges={assignForm.otherCharges}
+            otherChargeItems={assignForm.otherChargeItems}
             disabled={assignBusy}
             onChange={(patch) => setAssignForm((f) => ({ ...f, ...patch }))}
           />
@@ -1469,7 +1579,7 @@ export default function LeadsList() {
         title="Complete trip?"
         message={
           completeTarget
-            ? `${completeTarget.uniqueId || completeTarget.name}: trip complete hogi, Completed me chali jayegi, aur invoice generate hogi.`
+            ? `${completeTarget.uniqueId || completeTarget.name}: the trip will be marked complete, moved to Completed, and an invoice will be generated.`
             : ''
         }
         confirmLabel="Complete & invoice"

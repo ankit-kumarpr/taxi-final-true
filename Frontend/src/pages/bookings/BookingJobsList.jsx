@@ -17,9 +17,12 @@ import DriverFareFields, {
   driverFareDeficit,
   driverFareOverConfirmMessage,
   isDriverFareOverTotal,
+  completeFareFromRow,
+  driverSettlementTotalFromRow,
   moneyToInput,
   resolveBookingTotalFare,
 } from '../../components/ui/DriverFareFields'
+import { hydrateOtherChargeItems } from '../../utils/otherCharges'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { useListQuery } from '../../hooks/useListQuery'
@@ -94,6 +97,7 @@ export default function BookingJobsList({ mode }) {
     tollCharges: '',
     parkingCharges: '',
     otherCharges: '',
+    otherChargeItems: [],
     notifyEmail: true,
     notifyWhatsApp: true,
     notifySms: true,
@@ -187,6 +191,7 @@ export default function BookingJobsList({ mode }) {
       tollCharges: moneyToInput(row.tollCharges),
       parkingCharges: moneyToInput(row.parkingCharges),
       otherCharges: moneyToInput(row.otherCharges),
+      otherChargeItems: hydrateOtherChargeItems(row.otherChargeItems, row.otherCharges),
       notifyEmail: true,
       notifyWhatsApp: true,
       notifySms: true,
@@ -272,10 +277,11 @@ export default function BookingJobsList({ mode }) {
       } catch (invErr) {
         addToast(
           invErr.message ||
-            'Trip completed, but invoice failed — Completed list se Invoice banao',
+            'Trip completed, but invoice failed. Create the invoice from the Completed list.',
           'warning'
         )
       }
+      setDetailsTarget(null)
       load()
     } catch (err) {
       addToast(err.message || 'Complete trip failed', 'error')
@@ -477,10 +483,13 @@ export default function BookingJobsList({ mode }) {
                       )}
                       {isCompleted ? (
                         <td className="px-2 py-2 text-[11px] min-w-0">
-                          {r.booking?.driverFare != null ? (
+                          {r.booking?.driverFare != null ||
+                          Number(r.tollCharges) > 0 ||
+                          Number(r.parkingCharges) > 0 ||
+                          Number(r.otherCharges) > 0 ? (
                             <>
                               <p className="font-medium truncate">
-                                {formatCurrency(r.booking.driverFare)}
+                                {formatCurrency(driverSettlementTotalFromRow(r))}
                               </p>
                               <p className="text-[10px] text-text-secondary truncate">
                                 Adv {formatCurrency(r.booking.driverAdvancePaid ?? 0)}
@@ -492,7 +501,9 @@ export default function BookingJobsList({ mode }) {
                         </td>
                       ) : null}
                       <td className="px-2 py-2 text-[11px] font-medium whitespace-nowrap overflow-hidden">
-                        {formatCurrency(r.booking?.totalAmount ?? r.quotationAmount ?? 0)}
+                        {formatCurrency(
+                          completeFareFromRow(r) ?? r.booking?.totalAmount ?? r.quotationAmount ?? 0
+                        )}
                       </td>
                       <td className="px-2 py-2 overflow-hidden align-middle">
                         {r.paymentStatus ? (
@@ -521,18 +532,6 @@ export default function BookingJobsList({ mode }) {
                               onClick={() => openAssignModal(r)}
                             >
                               Assign
-                            </button>
-                          ) : null}
-                          {isAssigned &&
-                          (r.status === 'ASSIGNED' || r.status === 'TRIP_STARTED') &&
-                          canCompleteTrip ? (
-                            <button
-                              type="button"
-                              className="btn btn-primary btn-sm"
-                              disabled={actionBusyCode === r.code}
-                              onClick={() => setCompleteTarget(r)}
-                            >
-                              {actionBusyCode === r.code ? '…' : 'Complete'}
                             </button>
                           ) : null}
                           {isCompleted && canCreateInvoice ? (
@@ -608,13 +607,18 @@ export default function BookingJobsList({ mode }) {
       <BookingRowDetailsModal
         open={Boolean(detailsTarget)}
         row={detailsTarget}
-        onClose={() => setDetailsTarget(null)}
+        onClose={() => {
+          if (completeTarget) return
+          setDetailsTarget(null)
+        }}
         canAssign={canAssign}
+        canComplete={isAssigned && canCompleteTrip}
         onSaved={load}
         onAssign={(row) => {
           setDetailsTarget(null)
           openAssignModal(row)
         }}
+        onComplete={(row) => setCompleteTarget(row)}
       />
 
       <Modal
@@ -729,12 +733,16 @@ export default function BookingJobsList({ mode }) {
             </FormField>
           </div>
           <DriverFareFields
+            tripPrice={assignTarget?.acceptedQuotation?.baseFare ?? assignTarget?.tripPrice}
+            gstPercent={assignTarget?.acceptedQuotation?.gstPercent ?? assignTarget?.gstPercent}
+            discount={assignTarget?.acceptedQuotation?.discount ?? 0}
             totalFare={resolveBookingTotalFare(assignTarget)}
             driverFare={assignForm.driverFare}
             driverAdvancePaid={assignForm.driverAdvancePaid}
             tollCharges={assignForm.tollCharges}
             parkingCharges={assignForm.parkingCharges}
             otherCharges={assignForm.otherCharges}
+            otherChargeItems={assignForm.otherChargeItems}
             disabled={assignBusy}
             onChange={(patch) => setAssignForm((f) => ({ ...f, ...patch }))}
           />
@@ -787,7 +795,7 @@ export default function BookingJobsList({ mode }) {
         title="Complete trip?"
         message={
           completeTarget
-            ? `${completeTarget.uniqueId || completeTarget.name}: trip complete hogi, Completed me chali jayegi, aur invoice generate hogi.`
+            ? `${completeTarget.uniqueId || completeTarget.name}: the trip will be marked complete, moved to Completed, and an invoice will be generated.`
             : ''
         }
         confirmLabel="Complete & invoice"

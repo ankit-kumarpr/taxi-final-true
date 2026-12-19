@@ -86,6 +86,15 @@ const leadSchema = new mongoose.Schema(
         tollCharges: { type: Number, default: null, min: 0 },
         parkingCharges: { type: Number, default: null, min: 0 },
         otherCharges: { type: Number, default: null, min: 0 },
+        otherChargeItems: {
+            type: [
+                {
+                    name: { type: String, default: "", trim: true },
+                    amount: { type: Number, default: 0, min: 0 },
+                },
+            ],
+            default: [],
+        },
         pickupLocation: { type: String, required: true, trim: true },
         dropLocation: { type: String, required: true, trim: true },
         /** Auto-detected from pickupLocation via geocode + zone polygons */

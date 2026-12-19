@@ -21,11 +21,24 @@ export const NAVIGATION = [
     children: [
       { to: '/leads', label: 'All Leads', icon: CalendarDays, permissions: ['leads.view'] },
       {
+        to: '/leads/new',
+        label: 'Create Lead',
+        icon: CalendarDays,
+        permissions: ['leads.create'],
+      },
+      {
         to: '/bookings/quotation-sent',
-        label: 'Quotation sent',
+        label: 'Inquiry',
         icon: FileText,
         permissions: ['leads.view'],
       },
+    ],
+  },
+  {
+    label: 'Booking',
+    icon: CalendarDays,
+    permissions: ['leads.view'],
+    children: [
       {
         to: '/bookings/unassigned',
         label: 'Unassigned',
@@ -47,9 +60,17 @@ export const NAVIGATION = [
     ],
   },
   { to: '/customers', label: 'Customers', icon: Users, permissions: ['customers.view'] },
-  { to: '/drivers', label: 'Drivers', icon: UserCheck, permissions: ['drivers.view'] },
   {
-    label: 'Vehicles',
+    label: 'Vendor',
+    icon: Store,
+    permissions: ['vendors.view', 'vendor_types.view'],
+    children: [
+      { to: '/vendors', label: 'All Vendors', icon: Store, permissions: ['vendors.view'] },
+      { to: '/vendor-types', label: 'Vendor Types', icon: Tags, permissions: ['vendor_types.view'] },
+    ],
+  },
+  {
+    label: 'Cab',
     icon: Car,
     permissions: ['vehicles.view', 'car_categories.view'],
     children: [
@@ -57,6 +78,7 @@ export const NAVIGATION = [
       { to: '/car-categories', label: 'Car Categories', icon: Layers, permissions: ['car_categories.view'] },
     ],
   },
+  { to: '/drivers', label: 'Driver', icon: UserCheck, permissions: ['drivers.view'] },
   {
     to: '/trip-types',
     label: 'Trip Types',
@@ -123,12 +145,6 @@ export const NAVIGATION = [
         icon: CreditCard,
         permissions: ['accounts.view', 'leads.payments', 'leads.view'],
       },
-      {
-        to: '/accounts/driver-payout',
-        label: 'Driver payout',
-        icon: CreditCard,
-        permissions: ['accounts.view', 'leads.payments'],
-      },
     ],
   },
   {
@@ -141,15 +157,6 @@ export const NAVIGATION = [
       { to: '/employees', label: 'Employees', icon: Briefcase, permissions: ['staff.view'] },
     ],
   },
-  {
-    label: 'Vendors',
-    icon: Store,
-    permissions: ['vendors.view', 'vendor_types.view'],
-    children: [
-      { to: '/vendors', label: 'All Vendors', icon: Store, permissions: ['vendors.view'] },
-      { to: '/vendor-types', label: 'Vendor Types', icon: Tags, permissions: ['vendor_types.view'] },
-    ],
-  },
   { to: '/profile', label: 'My Profile', icon: User, always: true },
   { to: '/settings', label: 'Settings', icon: Settings, always: true },
   { to: '/company', label: 'Company Profile', icon: Building2, permissions: ['company.view', 'company.edit'] },
@@ -157,12 +164,16 @@ export const NAVIGATION = [
   { to: '/notifications', label: 'Notifications', icon: Bell, always: true, badge: true },
 ]
 
-export function getRouteAccess(pathname) {
-  const flat = []
-  for (const item of NAVIGATION) {
-    if (item.to) flat.push(item)
-    if (item.children) flat.push(...item.children)
+function flattenNavItems(items, out = []) {
+  for (const item of items || []) {
+    if (item.to) out.push(item)
+    if (item.children?.length) flattenNavItems(item.children, out)
   }
+  return out
+}
+
+export function getRouteAccess(pathname) {
+  const flat = flattenNavItems(NAVIGATION)
 
   const exact = flat.find((i) => i.to === pathname)
   if (exact) return exact

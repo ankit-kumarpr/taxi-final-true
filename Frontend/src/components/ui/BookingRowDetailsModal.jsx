@@ -4,13 +4,18 @@ import Modal from './Modal'
 import StatusBadge from './StatusBadge'
 import CustomerTypeBadge, { customerTypeLabel } from './CustomerTypeBadge'
 import DriverFareFields, {
+  completeFareFromRow,
   driverFareBodyFromForm,
   moneyToInput,
-  resolveBookingTotalFare,
 } from './DriverFareFields'
 import { getPaymentSummary, updateFleetDriverFare } from '../../api/leads'
 import { useToast } from '../../context/ToastContext'
 import { formatCurrency, formatDate, formatTravelRange } from '../../utils/format'
+import {
+  hydrateOtherChargeItems,
+  otherChargeItemsPayload,
+  sumOtherChargeItems,
+} from '../../utils/otherCharges'
 
 function DetailItem({ label, children }) {
   return (
@@ -32,8 +37,10 @@ export default function BookingRowDetailsModal({
   row,
   onClose,
   onAssign,
+  onComplete,
   onSaved,
   canAssign = false,
+  canComplete = false,
 }) {
   const { addToast } = useToast()
   const [paySummary, setPaySummary] = useState(null)
@@ -45,6 +52,7 @@ export default function BookingRowDetailsModal({
     tollCharges: '',
     parkingCharges: '',
     otherCharges: '',
+    otherChargeItems: [],
   })
   const [liveBooking, setLiveBooking] = useState(null)
 
@@ -82,6 +90,10 @@ export default function BookingRowDetailsModal({
         row.parkingCharges ?? row.acceptedQuotation?.parkingCharges
       ),
       otherCharges: moneyToInput(row.otherCharges ?? row.acceptedQuotation?.otherCharges),
+      otherChargeItems: hydrateOtherChargeItems(
+        row.otherChargeItems ?? row.acceptedQuotation?.otherChargeItems,
+        row.otherCharges ?? row.acceptedQuotation?.otherCharges
+      ),
     })
   }, [open, row])
 
@@ -91,16 +103,27 @@ export default function BookingRowDetailsModal({
   const customerTypeValue = String(row.convertedCustomer?.customerType || '').toUpperCase()
   const typeLabel = customerTypeValue ? customerTypeLabel(customerTypeValue) : 'Normal'
   const booking = liveBooking || row.booking || {}
+  const extrasNow = {
+    tollCharges: settle.tollCharges,
+    parkingCharges: settle.parkingCharges,
+    otherCharges: Array.isArray(settle.otherChargeItems)
+      ? sumOtherChargeItems(settle.otherChargeItems)
+      : settle.otherCharges,
+  }
+  const liveComplete = completeFareFromRow(
+    { ...row, booking },
+    extrasNow
+  )
   const totalFare =
-    paySummary?.totalAmount ?? booking.totalAmount ?? row.quotationAmount
+    liveComplete ??
+    paySummary?.totalAmount ??
+    booking.totalAmount ??
+    row.quotationAmount
   const paid =
     paySummary?.totalReceived != null
       ? Number(paySummary.totalReceived)
       : Number(booking.totalReceived) || 0
-  const pending =
-    paySummary?.totalPending != null
-      ? Number(paySummary.totalPending)
-      : Math.max(0, (Number(totalFare) || 0) - paid)
+  const pending = Math.max(0, (Number(totalFare) || 0) - paid)
   const paymentStatus =
     paySummary?.paymentStatus || row.paymentStatus || booking.paymentStatus || null
   const paymentMode =
@@ -112,6 +135,10 @@ export default function BookingRowDetailsModal({
     typeof onAssign === 'function' &&
     ['UNASSIGNED', 'ASSIGNED', 'TRIP_STARTED'].includes(row.status)
   const isUnassigned = row.status === 'UNASSIGNED'
+  const showComplete =
+    canComplete &&
+    typeof onComplete === 'function' &&
+    ['ASSIGNED', 'TRIP_STARTED'].includes(row.status)
   const requestedVehicleType =
     row.vehicleCategory?.name ||
     booking.vehicleType ||
@@ -131,8 +158,11 @@ export default function BookingRowDetailsModal({
               settle.tollCharges === '' ? null : Number(settle.tollCharges),
             parkingCharges:
               settle.parkingCharges === '' ? null : Number(settle.parkingCharges),
-            otherCharges:
-              settle.otherCharges === '' ? null : Number(settle.otherCharges),
+            otherCharges: (() => {
+              const items = otherChargeItemsPayload(settle.otherChargeItems)
+              return items.length ? sumOtherChargeItems(items) : null
+            })(),
+            otherChargeItems: otherChargeItemsPayload(settle.otherChargeItems),
           }
         : driverFareBodyFromForm(settle)
       const json = await updateFleetDriverFare(row.code, body)
@@ -143,6 +173,8 @@ export default function BookingRowDetailsModal({
         driverFare: b.driverFare ?? null,
         driverAdvancePaid: b.driverAdvancePaid ?? null,
         driverPending: b.driverPending ?? null,
+        totalAmount: b.totalAmount ?? prev?.totalAmount ?? null,
+        paymentStatus: b.paymentStatus ?? prev?.paymentStatus ?? null,
       }))
       setSettle((f) => ({
         ...f,
@@ -151,8 +183,18 @@ export default function BookingRowDetailsModal({
         tollCharges: moneyToInput(json.data?.tollCharges ?? f.tollCharges),
         parkingCharges: moneyToInput(json.data?.parkingCharges ?? f.parkingCharges),
         otherCharges: moneyToInput(json.data?.otherCharges ?? f.otherCharges),
+        otherChargeItems: hydrateOtherChargeItems(
+          json.data?.otherChargeItems ?? f.otherChargeItems,
+          json.data?.otherCharges ?? f.otherCharges
+        ),
       }))
       addToast(isUnassigned ? 'Extra charges saved' : 'Settlement saved', 'success')
+      try {
+        const payJson = await getPaymentSummary(row.code)
+        setPaySummary(payJson.data || null)
+      } catch {
+        /* keep previous summary */
+      }
       if (typeof onSaved === 'function') onSaved()
     } catch (err) {
       addToast(err.message || 'Save failed', 'error')
@@ -182,6 +224,15 @@ export default function BookingRowDetailsModal({
               }}
             >
               {row.status === 'UNASSIGNED' ? 'Assign fleet' : 'Change fleet'}
+            </button>
+          ) : null}
+          {showComplete ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => onComplete(row)}
+            >
+              Complete
             </button>
           ) : null}
         </>
@@ -340,7 +391,7 @@ export default function BookingRowDetailsModal({
           <div className="rounded-md border border-dashed border-border px-3 py-2.5 space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[10px] font-semibold uppercase tracking-wide text-text-secondary">
-                Driver settlement
+                {isUnassigned ? 'Extra charges' : 'Driver settlement'}
               </p>
               <button
                 type="button"
@@ -353,22 +404,21 @@ export default function BookingRowDetailsModal({
             </div>
             <DriverFareFields
               compact
-              totalFare={resolveBookingTotalFare(booking) ?? resolveBookingTotalFare(row)}
+              tripPrice={row.acceptedQuotation?.baseFare ?? row.tripPrice}
+              gstPercent={row.acceptedQuotation?.gstPercent ?? row.gstPercent}
+              discount={row.acceptedQuotation?.discount ?? 0}
+              totalFare={totalFare}
               driverFare={settle.driverFare}
               driverAdvancePaid={settle.driverAdvancePaid}
               tollCharges={settle.tollCharges}
               parkingCharges={settle.parkingCharges}
               otherCharges={settle.otherCharges}
+              otherChargeItems={settle.otherChargeItems}
               disabled={settleBusy}
-              fareDisabled={isUnassigned}
+              showFare={!isUnassigned}
               showExtras
               onChange={(patch) => setSettle((f) => ({ ...f, ...patch }))}
             />
-            {isUnassigned ? (
-              <p className="text-[11px] text-text-secondary">
-                Extras save anytime · fare after assign
-              </p>
-            ) : null}
           </div>
         ) : null}
 

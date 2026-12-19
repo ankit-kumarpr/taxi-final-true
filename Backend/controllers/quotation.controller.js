@@ -15,6 +15,11 @@ const {
 const { buildQuotationPdf } = require("../utils/quotationPdf");
 const { buildQuotationMessages } = require("../utils/quotationMessages");
 const { calcTotalDays, resolveTravelEndDate } = require("../utils/travelDates");
+const {
+    applyOtherChargesFromBody,
+    pickOtherChargeItems,
+    sumOtherChargeItems,
+} = require("../utils/otherCharges");
 const { sendMailWithAttachment, getSmtpConfig } = require("../utils/mailer");
 const { uploadFile, isCloudinaryConfigured } = require("../config/cloudinary");
 const { notifyAdmins } = require("../services/notification.service");
@@ -23,6 +28,15 @@ const findLeadByCode = async (code) => {
     const ref = String(code || "").trim();
     if (!ref || !ref.startsWith("led_")) return null;
     return Lead.findOne({ code: ref });
+};
+
+const syncLeadExtrasFromQuote = async (lead, quote) => {
+    if (!lead || !quote) return;
+    if (quote.tollCharges != null) lead.tollCharges = Number(quote.tollCharges) || 0;
+    if (quote.parkingCharges != null) lead.parkingCharges = Number(quote.parkingCharges) || 0;
+    lead.otherCharges = Number(quote.otherCharges) || 0;
+    lead.otherChargeItems = pickOtherChargeItems(quote);
+    await lead.save();
 };
 
 const getCompany = async () => {
@@ -54,6 +68,7 @@ const toPublic = (doc) => {
             name: obj.vehicleCategory.name || "",
         };
     }
+    obj.otherChargeItems = pickOtherChargeItems(obj);
     return obj;
 };
 
@@ -170,11 +185,27 @@ const parseQuotationBody = async (body, lead, { partial = false, existing = null
         body.tollCharges != null ||
         body.parkingCharges != null ||
         body.otherCharges != null ||
+        body.otherChargeItems != null ||
         (!partial &&
             !existing &&
             ((Number(lead?.tollCharges) || 0) > 0 ||
                 (Number(lead?.parkingCharges) || 0) > 0 ||
-                (Number(lead?.otherCharges) || 0) > 0));
+                (Number(lead?.otherCharges) || 0) > 0 ||
+                (Array.isArray(lead?.otherChargeItems) && lead.otherChargeItems.length > 0)));
+
+    const otherItems = pickOtherChargeItems(
+        body.otherChargeItems != null ? { otherChargeItems: body.otherChargeItems } : null,
+        body.otherCharges != null ? { otherCharges: body.otherCharges } : null,
+        existing,
+        !existing ? lead : null
+    );
+    const otherFromItems = sumOtherChargeItems(otherItems);
+    const otherChargesValue =
+        body.otherChargeItems != null || otherItems.length
+            ? otherFromItems
+            : hasBreakdownInput
+              ? moneyField("otherCharges")
+              : existing?.otherCharges ?? 0;
 
     const totals = calcQuotationTotals({
         baseFare: body.baseFare != null ? body.baseFare : existing?.baseFare ?? 0,
@@ -184,7 +215,7 @@ const parseQuotationBody = async (body, lead, { partial = false, existing = null
         parkingCharges: hasBreakdownInput
             ? moneyField("parkingCharges")
             : existing?.parkingCharges ?? 0,
-        otherCharges: hasBreakdownInput ? moneyField("otherCharges") : existing?.otherCharges ?? 0,
+        otherCharges: otherChargesValue,
         additionalCharges:
             body.additionalCharges != null
                 ? body.additionalCharges
@@ -204,9 +235,12 @@ const parseQuotationBody = async (body, lead, { partial = false, existing = null
         body.additionalCharges != null ||
         body.tollCharges != null ||
         body.parkingCharges != null ||
-        body.otherCharges != null
+        body.otherCharges != null ||
+        body.otherChargeItems != null
     ) {
         Object.assign(out, totals);
+        out.otherChargeItems = otherItems;
+        out.otherCharges = totals.otherCharges;
     }
 
     return out;
@@ -459,6 +493,8 @@ const createQuotation = async (req, res, next) => {
             });
         }
 
+        await syncLeadExtrasFromQuote(lead, doc);
+
         await logLeadActivity({
             leadId: lead._id,
             type: "QUOTATION",
@@ -514,6 +550,7 @@ const updateQuotationDraft = async (req, res, next) => {
         // Clear cached PDF when draft changes
         doc.pdf = {};
         await doc.save();
+        await syncLeadExtrasFromQuote(lead, doc);
 
         res.status(200).json({ success: true, data: toPublic(doc), message: "Quotation updated" });
     } catch (error) {
@@ -601,6 +638,7 @@ const duplicateQuotation = async (req, res, next) => {
             tollCharges: src.tollCharges || 0,
             parkingCharges: src.parkingCharges || 0,
             otherCharges: src.otherCharges || 0,
+            otherChargeItems: pickOtherChargeItems(src),
             additionalCharges: src.additionalCharges,
             grandTotal: src.grandTotal,
             createdBy: req.user?._id || null,
@@ -801,6 +839,10 @@ const acceptQuotation = async (req, res, next) => {
         lead.customerApprovedAt = new Date();
         lead.customerApprovedBy = req.user?._id || null;
         lead.acceptedQuotation = doc._id;
+        lead.tollCharges = Number(doc.tollCharges) || 0;
+        lead.parkingCharges = Number(doc.parkingCharges) || 0;
+        lead.otherCharges = Number(doc.otherCharges) || 0;
+        lead.otherChargeItems = pickOtherChargeItems(doc);
 
         const prevStatus = lead.status;
         if (prevStatus !== "QUOTATION_ACCEPTED" && prevStatus !== "UNASSIGNED") {

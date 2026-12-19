@@ -208,8 +208,8 @@ export default function DriverPayout() {
     if (!entryEditable(entry)) {
       addToast(
         entry?.editWindowOpen
-          ? 'Sirf entry banane wala 1 hour tak edit kar sakta hai'
-          : '1 hour ke baad sirf admin edit kar sakta hai',
+          ? 'Only the person who created this entry can edit it within 1 hour'
+          : 'After 1 hour, only an admin can edit this entry',
         'warning'
       )
       return

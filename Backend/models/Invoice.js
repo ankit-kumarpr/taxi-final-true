@@ -82,6 +82,15 @@ const invoiceSchema = new mongoose.Schema(
         gstAmount: { type: Number, default: 0, min: 0 },
         discount: { type: Number, default: 0, min: 0 },
         additionalCharges: { type: Number, default: 0, min: 0 },
+        otherChargeItems: {
+            type: [
+                {
+                    name: { type: String, default: "", trim: true },
+                    amount: { type: Number, default: 0, min: 0 },
+                },
+            ],
+            default: [],
+        },
         grandTotal: { type: Number, default: 0, min: 0 },
         amountPaid: { type: Number, default: 0, min: 0 },
         amountDue: { type: Number, default: 0, min: 0 },

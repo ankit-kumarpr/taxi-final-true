@@ -54,7 +54,7 @@ function EmployeeChecklist({ employees, selectedIds, onToggle, onSelectAll, onCl
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-[12px] text-text-secondary">
-          Tick <strong>multiple</strong> employees — ek zone me kai log assign ho sakte hain.
+          Tick <strong>multiple</strong> employees. More than one person can be assigned to a zone.
         </p>
         <div className="flex gap-2">
           <button
@@ -647,8 +647,7 @@ export default function Zones() {
         }
       >
         <p className="text-[12px] text-text-secondary mb-3">
-          Ek zone me <strong>ek se zyada</strong> employees assign kar sakte ho. Jo select honge, unke
-          profile pe yeh zone dikhega.
+          You can assign <strong>more than one</strong> employee to a zone. Selected employees will see this zone on their profile.
         </p>
         <EmployeeChecklist
           employees={employees}

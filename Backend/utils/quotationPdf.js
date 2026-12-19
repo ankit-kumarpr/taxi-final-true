@@ -2,6 +2,7 @@ const PDFDocument = require("pdfkit");
 const https = require("https");
 const http = require("http");
 const { formatInr } = require("./leadWorkflow");
+const { pickOtherChargeItems } = require("./otherCharges");
 const {
     formatTravelDate,
     formatTravelDateRange,
@@ -254,7 +255,16 @@ const buildQuotationPdf = async (quotation, company) => {
     if (Number(q.parkingCharges) > 0) {
         rows.push(["Parking Charges", formatInr(q.parkingCharges)]);
     }
-    if (Number(q.otherCharges) > 0) rows.push(["Other Charges", formatInr(q.otherCharges)]);
+    const otherItems = pickOtherChargeItems(q);
+    if (otherItems.length) {
+        otherItems.forEach((row) => {
+            if (Number(row.amount) > 0) {
+                rows.push([row.name || "Other Charges", formatInr(row.amount)]);
+            }
+        });
+    } else if (Number(q.otherCharges) > 0) {
+        rows.push(["Other Charges", formatInr(q.otherCharges)]);
+    }
     const breakdownSum =
         (Number(q.tollCharges) || 0) +
         (Number(q.parkingCharges) || 0) +

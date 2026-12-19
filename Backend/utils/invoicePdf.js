@@ -2,6 +2,7 @@ const PDFDocument = require("pdfkit");
 const https = require("https");
 const http = require("http");
 const { formatInr } = require("./leadWorkflow");
+const { pickOtherChargeItems } = require("./otherCharges");
 const { formatAddress } = require("./quotationPdf");
 const { formatTravelDateRange } = require("./travelDates");
 
@@ -426,12 +427,29 @@ const buildInvoicePdf = async (invoice, company = {}) => {
             bold: false,
         },
         { label: "Night Charges", value: money(nightCharges), bold: false },
-        {
-            label: "Other Charges",
-            value: money(otherCharges),
-            note: "(waiting / night / cancellation / extra luggage etc.)",
-            bold: false,
-        },
+        ...(() => {
+            const items = pickOtherChargeItems(inv, {
+                otherCharges,
+                otherChargeItems: inv.otherChargeItems,
+            });
+            if (items.length) {
+                return items
+                    .filter((row) => Number(row.amount) > 0)
+                    .map((row) => ({
+                        label: row.name || "Other Charges",
+                        value: money(row.amount),
+                        bold: false,
+                    }));
+            }
+            return [
+                {
+                    label: "Other Charges",
+                    value: money(otherCharges),
+                    note: "(waiting / night / cancellation / extra luggage etc.)",
+                    bold: false,
+                },
+            ];
+        })(),
         {
             label: "Discount",
             value: discount > 0 ? money(discount) : "—",

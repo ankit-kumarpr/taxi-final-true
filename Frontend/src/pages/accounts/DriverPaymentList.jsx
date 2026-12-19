@@ -378,7 +378,9 @@ export default function DriverPaymentList() {
                       {formatTravelRange(r.travelDate, r.travelEndDate)}
                     </td>
                     <td className="px-3 py-2.5 text-[12px] tabular-nums font-medium">
-                      {formatCurrency(r.owed)}
+                      {formatCurrency(
+                        (Number(r.baseFare) || 0) + (Number(r.extras) || 0)
+                      )}
                     </td>
                     <td className="px-3 py-2.5 text-[12px] tabular-nums text-emerald-700">
                       {formatCurrency(r.paidTotal)}

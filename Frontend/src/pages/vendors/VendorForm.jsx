@@ -702,7 +702,7 @@ export default function VendorForm() {
           <div>
             <h2 className="text-[18px] font-semibold text-text mb-1">Bank details</h2>
             <p className="text-[12px] text-text-secondary mb-5">
-              Optional — skip karke aage badh sakte ho.
+              Optional. You can skip this step and continue.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField label="Account Holder Name (optional)">
@@ -741,8 +741,7 @@ export default function VendorForm() {
           <div>
             <h2 className="text-[18px] font-semibold text-text mb-1">Documents</h2>
             <p className="text-[12px] text-text-secondary mb-5">
-              Sab optional hai. JPG / PNG / PDF, max 8MB. Skip bhi kar sakte ho — baad mein edit se
-              upload.
+              All optional. JPG / PNG / PDF, max 8MB. You can skip and upload later from edit.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {FILE_FIELDS.map((field) => (
@@ -866,8 +865,7 @@ export default function VendorForm() {
           <div>
             <h2 className="text-[18px] font-semibold text-text mb-1">Login account</h2>
             <p className="text-[12px] text-text-secondary mb-5">
-              Sab optional hai. Email, username aur password abhi skip kar sakte ho — baad mein edit se
-              add.
+              All optional. You can skip email, username, and password now and add them later from edit.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <FormField label="Email" error={errors.email}>

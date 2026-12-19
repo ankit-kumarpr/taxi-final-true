@@ -89,6 +89,15 @@ const quotationSchema = new mongoose.Schema(
         tollCharges: { type: Number, default: 0, min: 0 },
         parkingCharges: { type: Number, default: 0, min: 0 },
         otherCharges: { type: Number, default: 0, min: 0 },
+        otherChargeItems: {
+            type: [
+                {
+                    name: { type: String, default: "", trim: true },
+                    amount: { type: Number, default: 0, min: 0 },
+                },
+            ],
+            default: [],
+        },
         additionalCharges: { type: Number, default: 0, min: 0 },
         grandTotal: { type: Number, required: true, min: 0 },
 

@@ -1,4 +1,11 @@
 import { formatCurrency } from '../../utils/format'
+import { calcQuotationTotals } from '../../api/leads'
+import OtherChargesEditor from './OtherChargesEditor'
+import {
+  hydrateOtherChargeItems,
+  otherChargeItemsPayload,
+  sumOtherChargeItems,
+} from '../../utils/otherCharges'
 
 export function sumExtras(toll, parking, other) {
   const n = (v) => {
@@ -6,6 +13,61 @@ export function sumExtras(toll, parking, other) {
     return Number.isFinite(x) ? x : 0
   }
   return Math.round((n(toll) + n(parking) + n(other)) * 100) / 100
+}
+
+/** Driver total fare = base + toll + parking + other */
+export function driverSettlementTotal(base, toll = 0, parking = 0, other = 0) {
+  const extras = sumExtras(toll, parking, other)
+  const b = Number(base)
+  const baseN = Number.isFinite(b) ? b : 0
+  return Math.round((baseN + extras) * 100) / 100
+}
+
+export function driverSettlementTotalFromRow(row) {
+  if (!row) return 0
+  return driverSettlementTotal(
+    row.booking?.driverFare ?? row.driverFare ?? row.driverBaseFare,
+    row.tollCharges,
+    row.parkingCharges,
+    row.otherCharges
+  )
+}
+
+/** Customer complete fare = trip price + GST − discount + extras */
+export function completeFareParts({
+  tripPrice,
+  gstPercent,
+  discount = 0,
+  tollCharges = 0,
+  parkingCharges = 0,
+  otherCharges = 0,
+} = {}) {
+  return calcQuotationTotals({
+    baseFare: Number(tripPrice) || 0,
+    gstPercent: Number(gstPercent) || 0,
+    discount: Number(discount) || 0,
+    tollCharges,
+    parkingCharges,
+    otherCharges,
+  })
+}
+
+export function completeFareFromRow(row, extras = {}) {
+  if (!row) return null
+  const quote = row.acceptedQuotation || {}
+  const tripPrice = quote.baseFare ?? row.tripPrice
+  if (tripPrice == null || tripPrice === '') {
+    const fallback = row.booking?.totalAmount ?? row.totalAmount ?? row.quotationAmount
+    return fallback == null || fallback === '' ? null : Number(fallback)
+  }
+  return completeFareParts({
+    tripPrice,
+    gstPercent: quote.gstPercent ?? row.gstPercent,
+    discount: quote.discount ?? row.discount ?? 0,
+    tollCharges: extras.tollCharges ?? row.tollCharges,
+    parkingCharges: extras.parkingCharges ?? row.parkingCharges,
+    otherCharges: extras.otherCharges ?? row.otherCharges,
+  }).grandTotal
 }
 
 /** Pending = max(0, fare + extras − advance); empty fare and no extras → empty */
@@ -43,7 +105,11 @@ export function driverFareBodyFromForm(form = {}) {
         ? null
         : Number(form.parkingCharges)
   }
-  if (form.otherCharges !== undefined) {
+  if (form.otherChargeItems !== undefined) {
+    const items = otherChargeItemsPayload(form.otherChargeItems)
+    body.otherChargeItems = items
+    body.otherCharges = items.length ? sumOtherChargeItems(items) : null
+  } else if (form.otherCharges !== undefined) {
     body.otherCharges =
       form.otherCharges === '' || form.otherCharges == null ? null : Number(form.otherCharges)
   }
@@ -119,51 +185,142 @@ export default function DriverFareFields({
   tollCharges = '',
   parkingCharges = '',
   otherCharges = '',
+  otherChargeItems = null,
   totalFare = null,
+  tripPrice = null,
+  gstPercent = null,
+  discount = 0,
   onChange,
   compact = false,
   disabled = false,
   fareDisabled = false,
   showExtras = true,
+  showFare = true,
 }) {
   const fareLocked = disabled || fareDisabled
-  const extras = sumExtras(tollCharges, parkingCharges, otherCharges)
+  const editorItems = Array.isArray(otherChargeItems)
+    ? otherChargeItems
+    : hydrateOtherChargeItems(null, otherCharges)
+  const otherTotal = Array.isArray(otherChargeItems)
+    ? sumOtherChargeItems(otherChargeItems)
+    : otherCharges
+  const extras = sumExtras(tollCharges, parkingCharges, otherTotal)
   const pending = calcDriverPending(
     driverFare,
     driverAdvancePaid,
     tollCharges,
     parkingCharges,
-    otherCharges
+    otherTotal
   )
-  const totalN = totalFare == null || totalFare === '' ? null : Number(totalFare)
-  const hasTripTotal = totalN != null && Number.isFinite(totalN)
-  const overTotal = isDriverFareOverTotal(driverFare, totalN)
+  const completeParts =
+    tripPrice != null && tripPrice !== ''
+      ? completeFareParts({
+          tripPrice,
+          gstPercent,
+          discount,
+          tollCharges,
+          parkingCharges,
+          otherCharges: otherTotal,
+        })
+      : null
+  const completeN = completeParts
+    ? completeParts.grandTotal
+    : totalFare == null || totalFare === ''
+      ? null
+      : Number(totalFare)
+  const hasTripTotal = completeN != null && Number.isFinite(completeN)
+  const overTotal = isDriverFareOverTotal(driverFare, completeN)
   const fareN = Number(driverFare)
   const baseN = Number.isFinite(fareN) ? fareN : 0
-  const driverTotal = Math.round((baseN + extras) * 100) / 100
+  const driverTotal = driverSettlementTotal(
+    driverFare,
+    tollCharges,
+    parkingCharges,
+    otherTotal
+  )
   const showDriverTotal =
     extras > 0 || (driverFare !== '' && driverFare != null && Number.isFinite(fareN))
 
   return (
     <div className={`space-y-2.5 ${compact ? '' : ''}`}>
       {hasTripTotal ? (
-        <div className="flex items-center justify-between gap-2 text-[12px] text-text-secondary">
-          <span>Trip fare</span>
-          <span className="font-medium tabular-nums text-text">{formatCurrency(totalN)}</span>
+        <div className="rounded-md border border-border bg-surface-muted px-3 py-2.5 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[10px] font-semibold uppercase tracking-wide text-text-secondary">
+              Complete fare
+            </p>
+            <p className="text-[11px] text-text-secondary tabular-nums mt-0.5">
+              {completeParts
+                ? `Trip ${formatCurrency(completeParts.baseFare)} + GST ${formatCurrency(completeParts.gstAmount)} + extras ${formatCurrency(completeParts.additionalCharges)}`
+                : 'Trip fare and extras combined'}
+            </p>
+          </div>
+          <p className="text-[18px] font-semibold tabular-nums text-text shrink-0">
+            {formatCurrency(completeN)}
+          </p>
         </div>
       ) : null}
 
-      {showDriverTotal ? (
+      {showFare ? (
+        <div className="grid grid-cols-3 gap-2">
+          <MiniMoney
+            label="Base"
+            value={driverFare}
+            disabled={fareLocked}
+            onChange={(v) => onChange?.({ driverFare: v })}
+          />
+          <MiniMoney
+            label="Advance"
+            value={driverAdvancePaid}
+            disabled={fareLocked}
+            onChange={(v) => onChange?.({ driverAdvancePaid: v })}
+          />
+          <MiniMoney label="Pending" value={pending} readOnly disabled />
+        </div>
+      ) : null}
+
+      {showExtras ? (
+        <div className="space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <MiniMoney
+              label="Toll"
+              value={tollCharges}
+              disabled={disabled}
+              onChange={(v) => onChange?.({ tollCharges: v })}
+            />
+            <MiniMoney
+              label="Parking"
+              value={parkingCharges}
+              disabled={disabled}
+              onChange={(v) => onChange?.({ parkingCharges: v })}
+            />
+          </div>
+          <OtherChargesEditor
+            compact
+            items={editorItems}
+            disabled={disabled}
+            onChange={(rows) => {
+              const total = sumOtherChargeItems(rows)
+              onChange?.({
+                otherChargeItems: rows,
+                otherCharges: total > 0 ? String(total) : '',
+              })
+            }}
+          />
+        </div>
+      ) : null}
+
+      {showFare && showDriverTotal ? (
         <div className="rounded-md border border-primary/25 bg-primary/5 px-3 py-2.5 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[10px] font-semibold uppercase tracking-wide text-primary">
-              Driver fare
+              Total fare
             </p>
-            {extras > 0 ? (
-              <p className="text-[11px] text-text-secondary tabular-nums mt-0.5">
-                {formatCurrency(baseN)} + {formatCurrency(extras)} extras
-              </p>
-            ) : null}
+            <p className="text-[11px] text-text-secondary tabular-nums mt-0.5">
+              Base {formatCurrency(baseN)}
+              {extras > 0 ? ` + extras ${formatCurrency(extras)}` : ''}
+              {pending !== '' ? ` · Pending ${formatCurrency(pending)}` : ''}
+            </p>
           </div>
           <p className="text-[18px] font-semibold tabular-nums text-text shrink-0">
             {formatCurrency(driverTotal)}
@@ -171,50 +328,11 @@ export default function DriverFareFields({
         </div>
       ) : null}
 
-      <div className="grid grid-cols-3 gap-2">
-        <MiniMoney
-          label="Base"
-          value={driverFare}
-          disabled={fareLocked}
-          onChange={(v) => onChange?.({ driverFare: v })}
-        />
-        <MiniMoney
-          label="Advance"
-          value={driverAdvancePaid}
-          disabled={fareLocked}
-          onChange={(v) => onChange?.({ driverAdvancePaid: v })}
-        />
-        <MiniMoney label="Pending" value={pending} readOnly disabled />
-      </div>
-
-      {showExtras ? (
-        <div className="grid grid-cols-3 gap-2">
-          <MiniMoney
-            label="Toll"
-            value={tollCharges}
-            disabled={disabled}
-            onChange={(v) => onChange?.({ tollCharges: v })}
-          />
-          <MiniMoney
-            label="Parking"
-            value={parkingCharges}
-            disabled={disabled}
-            onChange={(v) => onChange?.({ parkingCharges: v })}
-          />
-          <MiniMoney
-            label="Other"
-            value={otherCharges}
-            disabled={disabled}
-            onChange={(v) => onChange?.({ otherCharges: v })}
-          />
-        </div>
-      ) : null}
-
-      {overTotal ? (
+      {showFare && overTotal ? (
         <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-md px-2.5 py-1.5">
-          Base ({formatCurrency(Number(driverFare))}) is higher than trip fare (
-          {formatCurrency(totalN)}). Margin goes{' '}
-          <strong>−{formatCurrency(driverFareDeficit(driverFare, totalN))}</strong>.
+          Base ({formatCurrency(Number(driverFare))}) is higher than complete fare (
+          {formatCurrency(completeN)}). Margin goes{' '}
+          <strong>−{formatCurrency(driverFareDeficit(driverFare, completeN))}</strong>.
         </p>
       ) : null}
     </div>

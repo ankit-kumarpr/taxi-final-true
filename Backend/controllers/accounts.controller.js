@@ -302,7 +302,9 @@ const buildPaymentFilter = async (query = {}) => {
         const rx = { $regex: escapeRegex(q), $options: "i" };
         const digits = q.replace(/\D/g, "").slice(0, 15);
         const leadOr = [{ uniqueId: rx }, { code: rx }, { name: rx }];
-        if (digits) leadOr.push({ phone: { $regex: escapeRegex(digits) } });
+        if (digits && /^[\d\s+-]+$/.test(q)) {
+            leadOr.push({ phone: { $regex: escapeRegex(digits) } });
+        }
         const [leads, bookings] = await Promise.all([
             Lead.find({ $or: leadOr }).select("_id").limit(300).lean(),
             Booking.find({
@@ -853,10 +855,26 @@ const searchPayableTrips = async (req, res, next) => {
         const q = String(search || "").trim();
         if (q) {
             const rx = { $regex: escapeRegex(q), $options: "i" };
-            const digits = q.replace(/\D/g, "").slice(0, 15);
-            const or = [{ name: rx }, { uniqueId: rx }, { code: rx }];
-            if (digits) or.push({ phone: { $regex: escapeRegex(digits) } });
-            and.push({ $or: or });
+            const exact = { $regex: `^${escapeRegex(q)}$`, $options: "i" };
+            const digitsOnly = /^[\d\s+-]+$/.test(q);
+            const looksLikeId = /[A-Za-z]/.test(q) && /\d/.test(q);
+            if (looksLikeId) {
+                const bookingHits = await Booking.find({
+                    $or: [{ uniqueId: exact }, { code: exact }],
+                })
+                    .select("lead")
+                    .lean();
+                const leadIds = bookingHits.map((b) => b.lead).filter(Boolean);
+                const idOr = [{ uniqueId: exact }, { code: exact }, { uniqueId: rx }, { code: rx }];
+                if (leadIds.length) idOr.push({ _id: { $in: leadIds } });
+                and.push({ $or: idOr });
+            } else if (digitsOnly) {
+                const digits = q.replace(/\D/g, "").slice(0, 15);
+                const or = [{ phone: { $regex: escapeRegex(digits) } }, { uniqueId: rx }];
+                and.push({ $or: or });
+            } else {
+                and.push({ $or: [{ name: rx }, { uniqueId: rx }, { code: rx }] });
+            }
         }
         if (name) {
             and.push({ name: { $regex: escapeRegex(name), $options: "i" } });
@@ -906,7 +924,7 @@ const searchPayableTrips = async (req, res, next) => {
                 .lean(),
         ]);
 
-        const data = rows.map((l) => {
+        let data = rows.map((l) => {
             const b = l.booking || {};
             const totalAmount = round2(b.totalAmount || 0);
             const totalReceived = round2(b.totalReceived || 0);
@@ -968,11 +986,21 @@ const searchPayableTrips = async (req, res, next) => {
             };
         });
 
+        if (q && /[A-Za-z]/.test(q) && /\d/.test(q)) {
+            const exactRows = data.filter(
+                (r) =>
+                    String(r.leadUniqueId || "").toUpperCase() === q.toUpperCase() ||
+                    String(r.leadCode || "").toLowerCase() === q.toLowerCase() ||
+                    String(r.booking?.uniqueId || "").toUpperCase() === q.toUpperCase()
+            );
+            if (exactRows.length) data = exactRows;
+        }
+
         res.status(200).json({
             success: true,
             data,
             pagination: {
-                total,
+                total: data.length === rows.length ? total : data.length,
                 page: pageNum,
                 limit: limitNum,
                 pages: Math.max(1, Math.ceil(total / limitNum) || 1),
@@ -1581,7 +1609,7 @@ const listDriverPayouts = async (req, res, next) => {
                 { "driverPayoutHistory.reference": rx },
                 { "driverPayoutHistory.notes": rx },
             ];
-            if (digits) {
+            if (digits && /^[\d\s+-]+$/.test(String(search).trim())) {
                 or.push({ customerPhone: { $regex: escapeRegex(digits) } });
                 or.push({ "leadDoc.phone": { $regex: escapeRegex(digits) } });
                 or.push({ "driverDoc.phone": { $regex: escapeRegex(digits) } });
@@ -2107,7 +2135,9 @@ const exportCompleteReportExcel = async (req, res, next) => {
             "Customer payment entries": r.paymentEntryCount,
             "Last customer payment": r.lastCustomerPaymentDate,
             "Last pay method": r.lastCustomerPaymentMethod,
-            "Driver fare (assign)": r.driverFare,
+            "Driver fare (assign)": round2(
+                (Number(r.driverBaseFare) || 0) + (Number(r.driverExtras) || 0)
+            ),
             "Driver payout paid": r.driverPayoutPaid,
             "Driver payout pending": r.driverPayoutPending,
             "Driver payout status": r.driverPayoutStatus,

@@ -12,12 +12,34 @@ export default function Sidebar({ open, collapsed, onClose }) {
   const location = useLocation()
   const navItems = useMemo(() => filterNavigation(NAVIGATION, user), [user])
 
+  const pathMatches = (to, pathname) =>
+    Boolean(to) && (pathname === to || pathname.startsWith(`${to}/`))
+
+  const itemIsActive = (item, pathname) => {
+    if (item?.to && pathMatches(item.to, pathname)) return true
+    return Boolean(item?.children?.some((c) => itemIsActive(c, pathname)))
+  }
+
+  const firstLeaf = (item) => {
+    if (item?.to) return item
+    for (const child of item?.children || []) {
+      const leaf = firstLeaf(child)
+      if (leaf) return leaf
+    }
+    return null
+  }
+
   const [openGroups, setOpenGroups] = useState(() => {
     const initial = {}
     NAVIGATION.forEach((item) => {
-      if (item.children?.some((c) => location.pathname === c.to || location.pathname.startsWith(`${c.to}/`))) {
+      if (item.children?.some((c) => itemIsActive(c, location.pathname))) {
         initial[item.label] = true
       }
+      item.children?.forEach((child) => {
+        if (child.children?.some((c) => itemIsActive(c, location.pathname))) {
+          initial[`${item.label}:${child.label}`] = true
+        }
+      })
     })
     return initial
   })
@@ -56,13 +78,12 @@ export default function Sidebar({ open, collapsed, onClose }) {
       <nav className={`flex-1 overflow-y-auto py-2 space-y-0.5 ${collapsed && !isMobile ? 'px-2' : 'px-3'}`}>
         {navItems.map((item) => {
           if (item.children) {
-            const isChildActive = item.children.some(
-              (c) => location.pathname === c.to || location.pathname.startsWith(`${c.to}/`)
-            )
+            const isChildActive = item.children.some((c) => itemIsActive(c, location.pathname))
             const isOpen = openGroups[item.label] ?? isChildActive
 
             if (collapsed && !isMobile) {
-              const first = item.children[0]
+              const first = firstLeaf(item)
+              if (!first?.to) return null
               return (
                 <NavLink
                   key={item.label}
@@ -92,21 +113,70 @@ export default function Sidebar({ open, collapsed, onClose }) {
                 </button>
                 {isOpen && (
                   <div className="ml-4 mt-0.5 space-y-0.5 border-l border-[#2A2B4A] pl-3">
-                    {item.children.map((child) => (
-                      <NavLink
-                        key={child.to}
-                        to={child.to}
-                        end
-                        onClick={onClose}
-                        className={({ isActive }) =>
-                          `block px-3 py-[6px] rounded-lg text-[12px] font-medium transition-colors ${
-                            isActive ? 'text-white bg-sidebar-hover' : 'text-[#A0A3C0] hover:text-white'
-                          }`
-                        }
-                      >
-                        {child.label}
-                      </NavLink>
-                    ))}
+                    {item.children.map((child) => {
+                      if (child.children?.length) {
+                        const nestKey = `${item.label}:${child.label}`
+                        const nestActive = child.children.some((c) =>
+                          itemIsActive(c, location.pathname)
+                        )
+                        const nestOpen = openGroups[nestKey] ?? nestActive
+                        return (
+                          <div key={nestKey}>
+                            <button
+                              type="button"
+                              onClick={() => toggleGroup(nestKey)}
+                              className={`w-full flex items-center gap-2 px-3 py-[6px] rounded-lg text-[12px] font-medium transition-colors ${
+                                nestActive
+                                  ? 'text-white bg-sidebar-hover'
+                                  : 'text-[#A0A3C0] hover:text-white'
+                              }`}
+                            >
+                              <span className="flex-1 text-left">{child.label}</span>
+                              <ChevronDown
+                                size={13}
+                                className={`transition-transform ${nestOpen ? 'rotate-180' : ''}`}
+                              />
+                            </button>
+                            {nestOpen ? (
+                              <div className="ml-3 mt-0.5 space-y-0.5 border-l border-[#2A2B4A] pl-2">
+                                {child.children.map((grand) => (
+                                  <NavLink
+                                    key={grand.to}
+                                    to={grand.to}
+                                    end
+                                    onClick={onClose}
+                                    className={({ isActive }) =>
+                                      `block px-3 py-[6px] rounded-lg text-[12px] font-medium transition-colors ${
+                                        isActive
+                                          ? 'text-white bg-sidebar-hover'
+                                          : 'text-[#A0A3C0] hover:text-white'
+                                      }`
+                                    }
+                                  >
+                                    {grand.label}
+                                  </NavLink>
+                                ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        )
+                      }
+                      return (
+                        <NavLink
+                          key={child.to}
+                          to={child.to}
+                          end
+                          onClick={onClose}
+                          className={({ isActive }) =>
+                            `block px-3 py-[6px] rounded-lg text-[12px] font-medium transition-colors ${
+                              isActive ? 'text-white bg-sidebar-hover' : 'text-[#A0A3C0] hover:text-white'
+                            }`
+                          }
+                        >
+                          {child.label}
+                        </NavLink>
+                      )
+                    })}
                   </div>
                 )}
               </div>

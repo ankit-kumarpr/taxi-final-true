@@ -16,6 +16,7 @@ export default function ConfirmationDialog({
       onClose={onClose}
       title={title}
       size="sm"
+      zClass="z-[60]"
       footer={
         <>
           <button type="button" className="btn btn-secondary" onClick={onClose}>

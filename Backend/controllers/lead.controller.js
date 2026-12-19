@@ -27,6 +27,10 @@ const {
     canViewAllLeads,
 } = require("../utils/geoZone");
 const { calcTotalDays } = require("../utils/travelDates");
+const {
+    applyOtherChargesFromBody,
+    pickOtherChargeItems,
+} = require("../utils/otherCharges");
 const { buildLeadListFilter } = require("../utils/buildLeadListFilter");
 const {
     MAX_EXPORT_ROWS,
@@ -167,10 +171,15 @@ const toPublic = (doc) => {
             code: obj.acceptedQuotation.code || "",
             status: obj.acceptedQuotation.status || "",
             grandTotal: obj.acceptedQuotation.grandTotal,
+            baseFare: obj.acceptedQuotation.baseFare ?? null,
+            gstPercent: obj.acceptedQuotation.gstPercent ?? null,
+            gstAmount: obj.acceptedQuotation.gstAmount ?? null,
+            discount: obj.acceptedQuotation.discount ?? 0,
             revisionNumber: obj.acceptedQuotation.revisionNumber,
             tollCharges: obj.acceptedQuotation.tollCharges ?? null,
             parkingCharges: obj.acceptedQuotation.parkingCharges ?? null,
             otherCharges: obj.acceptedQuotation.otherCharges ?? null,
+            otherChargeItems: pickOtherChargeItems(obj.acceptedQuotation),
         };
     }
     if (obj.booking && typeof obj.booking === "object") {
@@ -259,6 +268,14 @@ const toPublic = (doc) => {
         obj.cancelledAt = null;
     }
 
+    obj.otherChargeItems = Array.isArray(obj.otherChargeItems)
+        ? obj.otherChargeItems
+              .map((row) => ({
+                  name: String(row?.name || "").trim(),
+                  amount: Number(row?.amount) || 0,
+              }))
+              .filter((row) => row.name || row.amount > 0)
+        : [];
     return obj;
 };
 
@@ -539,6 +556,9 @@ const parseLeadPayload = async (body, { partial = false, existing = null } = {})
     parseOptionalMoney("tollCharges", "Toll charges");
     parseOptionalMoney("parkingCharges", "Parking charges");
     parseOptionalMoney("otherCharges", "Other charges");
+    if (body.otherChargeItems !== undefined || body.otherCharges !== undefined) {
+        applyOtherChargesFromBody(out, body, { allowNull: true });
+    }
 
     // Status changes go through dedicated changeLeadStatusEndpoint — never via update
 
@@ -598,7 +618,7 @@ const populateLead = async (doc) => {
         {
             path: "acceptedQuotation",
             select:
-                "uniqueId code status grandTotal revisionNumber tollCharges parkingCharges otherCharges",
+                "uniqueId code status grandTotal baseFare gstPercent gstAmount discount revisionNumber tollCharges parkingCharges otherCharges otherChargeItems",
         },
         {
             path: "booking",
@@ -1198,7 +1218,7 @@ const getLeads = async (req, res, next) => {
                 })
                 .populate(
                     "acceptedQuotation",
-                    "uniqueId grandTotal status tollCharges parkingCharges otherCharges"
+                    "uniqueId grandTotal baseFare gstPercent gstAmount discount status tollCharges parkingCharges otherCharges otherChargeItems"
                 )
                 .skip(skip)
                 .limit(limitNum)
@@ -1241,6 +1261,7 @@ const getLeads = async (req, res, next) => {
                     tollCharges: { $first: "$tollCharges" },
                     parkingCharges: { $first: "$parkingCharges" },
                     otherCharges: { $first: "$otherCharges" },
+                    otherChargeItems: { $first: "$otherChargeItems" },
                 },
             },
         ]);
@@ -1275,6 +1296,14 @@ const getLeads = async (req, res, next) => {
                 q?.parkingCharges
             );
             pub.otherCharges = pickCharge(doc.otherCharges, aq?.otherCharges, q?.otherCharges);
+            pub.otherChargeItems = pickOtherChargeItems(
+                Array.isArray(doc.otherChargeItems) && doc.otherChargeItems.length
+                    ? { otherChargeItems: doc.otherChargeItems }
+                    : null,
+                aq,
+                q,
+                pub.otherCharges > 0 ? { otherCharges: pub.otherCharges } : null
+            );
             pub.paymentStatus =
                 doc.booking?.paymentStatus ||
                 (doc.paymentConfig ? "UNPAID" : null);

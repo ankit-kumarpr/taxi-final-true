@@ -449,14 +449,14 @@ export default function ZoneMapDraw({
         }`}
       >
         {savedOk
-          ? `Zone shape ready (${polygon.length} points) — Save zone dabao`
+          ? `Zone shape ready (${polygon.length} points). Click Save zone.`
           : drawing
             ? points.length < MIN_POINTS
-              ? `${points.length}/${MIN_POINTS} — map pe aur corners click karo (4th, 5th bhi chalega)`
-              : `${points.length} points — aur add kar sakte ho, ya Finish shape dabao`
+              ? `${points.length}/${MIN_POINTS} — click more corners on the map (4th and 5th are allowed)`
+              : `${points.length} points — you can add more, or click Finish shape`
             : points.length
-              ? `${points.length} points drawn — Finish shape dabao taaki save ho`
-              : 'Draw zone dabao, phir map pe click karke corners lagao'}
+              ? `${points.length} points drawn. Click Finish shape to save.`
+              : 'Click Draw zone, then click the map to place corners'}
       </div>
 
       <div

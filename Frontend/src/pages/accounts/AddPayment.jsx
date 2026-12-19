@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Pencil, RefreshCw, Save, Search, X } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
@@ -9,8 +9,12 @@ import Modal from '../../components/ui/Modal'
 import CustomerTypeBadge from '../../components/ui/CustomerTypeBadge'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
-import { searchPayableTrips } from '../../api/accounts'
-import { listDrivers } from '../../api/drivers'
+import {
+  searchPayableTrips,
+  buildDriverPayoutFormData,
+  recordDriverPayout,
+  updateDriverPayoutEntry,
+} from '../../api/accounts'
 import {
   buildPaymentRecordFormData,
   getPaymentSummary,
@@ -18,7 +22,7 @@ import {
   updatePayment,
 } from '../../api/leads'
 import { PAYMENT_METHOD_OPTIONS } from '../../api/payments'
-import { formatCurrency, formatDate, formatTravelRange } from '../../utils/format'
+import { formatCurrency, formatDateTime, formatTravelRange } from '../../utils/format'
 
 const TYPE_OPTIONS = [
   { value: 'FULL', label: 'Full' },
@@ -42,15 +46,68 @@ function formatEditCountdown(createdAt, nowMs) {
   return `${pad(m)}:${pad(s)}`
 }
 
+const toDateTimeLocal = (value = new Date()) => {
+  const d = value instanceof Date ? value : new Date(value)
+  const src = Number.isNaN(d.getTime()) ? new Date() : d
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${src.getFullYear()}-${pad(src.getMonth() + 1)}-${pad(src.getDate())}T${pad(src.getHours())}:${pad(src.getMinutes())}`
+}
+
+const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100
+
+const payoutPendingOf = (row) => {
+  const p = row?.booking?.driverPayout
+  if (p?.pending != null) return Math.max(0, Number(p.pending) || 0)
+  return 0
+}
+
+const mapPayoutEntries = (row) => {
+  const history = Array.isArray(row?.booking?.driverPayout?.history)
+    ? row.booking.driverPayout.history
+    : []
+  const driverName = row?.booking?.driver?.name || ''
+  return history.map((h) => ({
+    id: h.id,
+    kind: 'PAYOUT',
+    amount: h.amount,
+    paidTo: 'DRIVER',
+    paymentMethod: h.method || '',
+    paymentType: h.payoutType || '',
+    transactionReference: h.reference || '',
+    notes: h.notes || '',
+    paymentDate: h.paymentDate || '',
+    createdAt: h.createdAt || null,
+    recordedBy: h.recordedBy || null,
+    editWindowOpen: Boolean(h.editWindowOpen),
+    isVoid: false,
+    driverName,
+    vendorName: driverName,
+    proof: h.proofUrl ? { url: h.proofUrl, originalName: h.proofName || '' } : null,
+  }))
+}
+
+const mergePayEntries = (records, row) => {
+  const customerRows = (Array.isArray(records) ? records : []).map((r) => ({
+    ...r,
+    kind: r.kind || 'PAYMENT',
+  }))
+  return [...customerRows, ...mapPayoutEntries(row)].sort((a, b) => {
+    const ta = new Date(a.createdAt || a.paymentDate || 0).getTime()
+    const tb = new Date(b.createdAt || b.paymentDate || 0).getTime()
+    return tb - ta
+  })
+}
+
 const emptyForm = () => ({
   amount: '',
   paymentType: 'FULL',
   paymentMethod: 'UPI',
   paidFrom: 'CUSTOMER',
+  transactionStatus: 'PAID',
   driverId: '',
   transactionReference: '',
   notes: '',
-  paymentDate: new Date().toISOString().slice(0, 10),
+  paymentDate: toDateTimeLocal(),
   proofFile: null,
 })
 
@@ -81,44 +138,11 @@ export default function AddPayment() {
     return () => clearInterval(id)
   }, [payEntries.length])
 
-  const [drivers, setDrivers] = useState([])
-  const [driverQuery, setDriverQuery] = useState('')
-  const [driversLoading, setDriversLoading] = useState(false)
-
-  const driverKey = (d) => d.code || d.uniqueId || d.id || d._id || ''
-
-  const loadDrivers = useCallback(async (search = '') => {
-    setDriversLoading(true)
-    try {
-      const json = await listDrivers({
-        page: 1,
-        limit: 100,
-        status: 'ACTIVE',
-        search: search || undefined,
-      })
-      setDrivers(Array.isArray(json.data) ? json.data : [])
-    } catch {
-      setDrivers([])
-    } finally {
-      setDriversLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    loadDrivers()
-  }, [loadDrivers])
-
-  useEffect(() => {
-    if (form.paidFrom !== 'DRIVER') return undefined
-    const t = setTimeout(() => loadDrivers(driverQuery.trim()), 350)
-    return () => clearTimeout(t)
-  }, [driverQuery, form.paidFrom, loadDrivers])
-
   const runSearch = async (e) => {
     e?.preventDefault?.()
     const raw = query.trim()
     if (!raw) {
-      addToast('Name, phone, lead ID ya travel date likho', 'warning')
+      addToast('Enter name, phone, lead ID, or travel date', 'warning')
       return
     }
     setSearching(true)
@@ -133,7 +157,8 @@ export default function AddPayment() {
       const json = await searchPayableTrips(params)
       const rows = Array.isArray(json.data) ? json.data : []
       setResults(rows)
-      if (!rows.length) addToast('Koi trip nahi mili', 'warning')
+      if (!rows.length) addToast('No trips found', 'warning')
+      else if (rows.length === 1) pickTrip(rows[0])
     } catch (err) {
       addToast(err.message || 'Search failed', 'error')
       setResults([])
@@ -182,14 +207,14 @@ export default function AddPayment() {
     try {
       const json = await getPaymentSummary(leadCode)
       const data = json.data || null
-      setPayEntries(Array.isArray(data?.records) ? data.records : [])
+      setPayEntries(mergePayEntries(data?.records, row))
       setPayPending(
         data?.totalPending != null ? Number(data.totalPending) : null
       )
       applyPaySummaryToSelected(row, data)
       return data
     } catch {
-      setPayEntries([])
+      setPayEntries(mapPayoutEntries(row))
       setPayPending(null)
       return null
     } finally {
@@ -197,12 +222,32 @@ export default function AddPayment() {
     }
   }
 
+  const refreshSelectedTrip = async (row) => {
+    const q = String(row?.leadUniqueId || row?.leadCode || '').trim()
+    if (!q) return row
+    try {
+      const json = await searchPayableTrips({ search: q, limit: 10 })
+      const rows = Array.isArray(json.data) ? json.data : []
+      const match =
+        rows.find((r) => r.leadCode === row.leadCode) || rows[0] || row
+      setSelected(match)
+      setResults((prev) =>
+        prev.length
+          ? prev.map((r) => (r.leadCode === match.leadCode ? match : r))
+          : prev
+      )
+      return match
+    } catch {
+      return row
+    }
+  }
+
   const openEditEntry = (p) => {
     if (!entryEditable(p)) {
       addToast(
         p?.editWindowOpen
-          ? 'Sirf entry banane wala 1 hour tak edit kar sakta hai'
-          : '1 hour ke baad sirf admin edit kar sakta hai',
+          ? 'Only the person who created this entry can edit it within 1 hour'
+          : 'After 1 hour, only an admin can edit this entry',
         'warning'
       )
       return
@@ -215,9 +260,9 @@ export default function AddPayment() {
       paymentType: p.paymentType || 'PARTIAL',
       transactionReference: p.transactionReference || '',
       notes: p.notes || '',
-      paymentDate: p.paymentDate
-        ? String(p.paymentDate).slice(0, 10)
-        : new Date().toISOString().slice(0, 10),
+      paymentDate: toDateTimeLocal(
+        p.kind === 'PAYOUT' ? p.createdAt || p.paymentDate || new Date() : p.paymentDate || p.createdAt || new Date()
+      ),
     })
   }
 
@@ -228,35 +273,67 @@ export default function AddPayment() {
       addToast('Valid amount required', 'warning')
       return
     }
-    const fare = Number(selected.booking?.totalAmount) || 0
-    const paid = Number(selected.booking?.totalReceived) || 0
-    const oldAmt = Number(editTarget.amount) || 0
-    const remaining = Math.max(
-      0,
-      Math.round((fare - (paid - oldAmt)) * 100) / 100
-    )
-    if (fare > 0 && amount > remaining + 0.01) {
-      addToast(
-        `Amount fare se zyada nahi ho sakti. Is entry ke liye max ${remaining}`,
-        'warning'
+    const isPayout = editTarget.kind === 'PAYOUT'
+    if (isPayout) {
+      const owed = Number(selected.booking?.driverPayout?.owed) || 0
+      const paid = Number(selected.booking?.driverPayout?.paid) || 0
+      const oldAmt = Number(editTarget.amount) || 0
+      const remaining = Math.max(0, round2(owed - (paid - oldAmt)))
+      if (owed > 0 && amount > remaining + 0.05) {
+        addToast(
+          `Amount cannot exceed driver payout. Max for this entry is ${remaining}`,
+          'warning'
+        )
+        return
+      }
+    } else {
+      const fare = Number(selected.booking?.totalAmount) || 0
+      const paid = Number(selected.booking?.totalReceived) || 0
+      const oldAmt = Number(editTarget.amount) || 0
+      const remaining = Math.max(
+        0,
+        Math.round((fare - (paid - oldAmt)) * 100) / 100
       )
-      return
+      if (fare > 0 && amount > remaining + 0.01) {
+        addToast(
+          `Amount cannot exceed fare. Max for this entry is ${remaining}`,
+          'warning'
+        )
+        return
+      }
     }
     setEditBusy(true)
     try {
-      await updatePayment(selected.leadCode, editTarget.id, {
-        amount,
-        paidTo: editForm.paidTo,
-        paymentMethod: editForm.paymentMethod,
-        paymentType: editForm.paymentType,
-        transactionReference: editForm.transactionReference,
-        notes: editForm.notes,
-        paymentDate: editForm.paymentDate,
-      })
-      addToast('Payment entry updated', 'success')
+      if (isPayout) {
+        if (!selected.booking?.id) {
+          addToast('Booking not found', 'warning')
+          return
+        }
+        await updateDriverPayoutEntry(selected.booking.id, editTarget.id, {
+          amount,
+          method: editForm.paymentMethod,
+          payoutType: editForm.paymentType,
+          reference: editForm.transactionReference,
+          notes: editForm.notes,
+          paymentDate: editForm.paymentDate,
+        })
+        addToast('Driver payout entry updated', 'success')
+      } else {
+        await updatePayment(selected.leadCode, editTarget.id, {
+          amount,
+          paidTo: editForm.paidTo,
+          paymentMethod: editForm.paymentMethod,
+          paymentType: editForm.paymentType,
+          transactionReference: editForm.transactionReference,
+          notes: editForm.notes,
+          paymentDate: editForm.paymentDate,
+        })
+        addToast('Payment entry updated', 'success')
+      }
       setEditTarget(null)
       setEditForm(null)
-      await loadPayEntries(selected.leadCode, selected)
+      const refreshed = await refreshSelectedTrip(selected)
+      await loadPayEntries(refreshed.leadCode, refreshed)
     } catch (err) {
       addToast(err.message || 'Update failed', 'error')
     } finally {
@@ -270,12 +347,11 @@ export default function AddPayment() {
     setPayPending(null)
     setForm((f) => ({
       ...emptyForm(),
-      paymentDate: f.paymentDate || new Date().toISOString().slice(0, 10),
+      paymentDate: toDateTimeLocal(),
       amount:
         row.booking?.balance > 0 ? String(row.booking.balance) : String(row.booking?.totalAmount || ''),
       driverId: row.booking?.driver?.id || '',
     }))
-    if (row.booking?.driver?.name) setDriverQuery(row.booking.driver.name)
     loadPayEntries(row.leadCode, row)
   }
 
@@ -291,28 +367,26 @@ export default function AddPayment() {
       totalPaid: b.totalReceived,
       balance: b.balance,
       paymentStatus: b.paymentStatus,
-      driverFare: b.driverShare,
+      driverFare:
+        b.driverPayout?.driverTotal ??
+        ((Number(b.driverFare) || Number(b.driverShare) || 0) +
+          (Number(b.driverPayout?.extras) || 0)),
       driverName: b.driver?.name || '—',
       commission: b.companyShare,
       gst: b.gstAmount,
       withoutGst: b.fareWithoutGst,
       withGst: b.fareWithGst,
+      payoutOwed: b.driverPayout?.owed,
+      payoutPaid: b.driverPayout?.paid,
+      payoutPending: payoutPendingOf(selected),
+      payoutStatus: b.driverPayout?.status || 'UNPAID',
     }
   }, [selected])
-
-  const filteredDrivers = useMemo(() => {
-    const q = driverQuery.trim().toLowerCase()
-    if (!q) return drivers
-    return drivers.filter((d) => {
-      const hay = `${d.name || ''} ${d.phone || ''} ${d.uniqueId || ''}`.toLowerCase()
-      return hay.includes(q)
-    })
-  }, [drivers, driverQuery])
 
   const handleSave = async (e) => {
     e.preventDefault()
     if (!selected?.leadCode) {
-      addToast('Pehle trip select karo', 'warning')
+      addToast('Select a trip first', 'warning')
       return
     }
     const amount = Number(form.amount)
@@ -320,53 +394,103 @@ export default function AddPayment() {
       addToast('Valid amount required', 'warning')
       return
     }
-    if (form.paidFrom === 'DRIVER' && !form.driverId) {
-      addToast('Driver select karo', 'warning')
+    if (String(form.transactionStatus || 'PAID').toUpperCase() === 'UNPAID') {
+      addToast('Unpaid entries cannot be saved. Set transaction status to Paid', 'warning')
       return
     }
-    const fare = Number(selected.booking?.totalAmount) || 0
-    const paid = Number(selected.booking?.totalReceived) || 0
-    const remaining = Math.max(0, Math.round((fare - paid) * 100) / 100)
-    if (fare > 0 && amount > remaining + 0.01) {
-      addToast(
-        `Amount fare se zyada nahi ho sakti. Pending max ${remaining}`,
-        'warning'
-      )
-      return
+    if (form.paidFrom === 'DRIVER') {
+      if (!selected.booking?.id) {
+        addToast('This lead has no booking', 'warning')
+        return
+      }
+      if (!selected.booking?.driver?.id) {
+        addToast('Assign a driver to this trip first', 'warning')
+        return
+      }
+      const owed = Number(selected.booking?.driverPayout?.owed) || 0
+      const pending = payoutPendingOf(selected)
+      const status = String(selected.booking?.driverPayout?.status || '').toUpperCase()
+      if (!(owed > 0)) {
+        addToast('Set the driver fare before recording a payout', 'warning')
+        return
+      }
+      if (status === 'PAID' || pending <= 0) {
+        addToast('Driver payout is already fully paid', 'warning')
+        return
+      }
+      if (amount > pending + 0.05) {
+        addToast(
+          `Amount cannot exceed driver payout pending. Max ${pending}`,
+          'warning'
+        )
+        return
+      }
+    } else {
+      const fare = Number(selected.booking?.totalAmount) || 0
+      const paid = Number(selected.booking?.totalReceived) || 0
+      const remaining = Math.max(0, Math.round((fare - paid) * 100) / 100)
+      if (fare > 0 && amount > remaining + 0.01) {
+        addToast(
+          `Amount cannot exceed fare. Pending max ${remaining}`,
+          'warning'
+        )
+        return
+      }
     }
 
     setSaving(true)
     try {
-      const paidTo = form.paidFrom === 'DRIVER' ? 'DRIVER' : 'COMPANY'
-      const driverRef = String(form.driverId || '')
-      const isObjectId = /^[a-f\d]{24}$/i.test(driverRef)
-      await recordPayment(
-        selected.leadCode,
-        buildPaymentRecordFormData({
-          amount,
-          paidTo,
-          paymentMethod: form.paymentMethod,
-          transactionReference: form.transactionReference,
-          paymentDate: form.paymentDate,
-          notes: form.notes,
-          paymentType: form.paymentType,
-          driverId: paidTo === 'DRIVER' && isObjectId ? driverRef : undefined,
-          driverCode: paidTo === 'DRIVER' && !isObjectId ? driverRef : undefined,
-          allowAnySide: true,
-          proof: form.proofFile ? { file: form.proofFile } : undefined,
+      if (form.paidFrom === 'DRIVER') {
+        await recordDriverPayout(
+          buildDriverPayoutFormData({
+            leadCode: selected.leadCode,
+            amount,
+            method: form.paymentMethod,
+            payoutType: form.paymentType,
+            reference: form.transactionReference,
+            notes: form.notes,
+            paymentDate: form.paymentDate,
+            proofFile: form.proofFile || undefined,
+          })
+        )
+        addToast('Driver payout saved', 'success')
+        const refreshed = await refreshSelectedTrip(selected)
+        await loadPayEntries(refreshed.leadCode, refreshed)
+        const pending = payoutPendingOf(refreshed)
+        setForm({
+          ...emptyForm(),
+          paidFrom: 'DRIVER',
+          amount: pending > 0 ? String(pending) : '',
+          driverId: refreshed.booking?.driver?.id || '',
         })
-      )
-      addToast('Payment saved', 'success')
-      const data = await loadPayEntries(selected.leadCode, selected)
-      const bal =
-        data?.totalPending != null
-          ? Number(data.totalPending)
-          : Number(selected.booking?.balance) || 0
-      setForm({
-        ...emptyForm(),
-        amount: bal > 0 ? String(bal) : '',
-        driverId: selected.booking?.driver?.id || '',
-      })
+      } else {
+        await recordPayment(
+          selected.leadCode,
+          buildPaymentRecordFormData({
+            amount,
+            paidTo: 'COMPANY',
+            paymentMethod: form.paymentMethod,
+            transactionReference: form.transactionReference,
+            paymentDate: form.paymentDate,
+            notes: form.notes,
+            paymentType: form.paymentType,
+            allowAnySide: true,
+            proof: form.proofFile ? { file: form.proofFile } : undefined,
+          })
+        )
+        addToast('Payment saved', 'success')
+        const refreshed = await refreshSelectedTrip(selected)
+        const data = await loadPayEntries(refreshed.leadCode, refreshed)
+        const bal =
+          data?.totalPending != null
+            ? Number(data.totalPending)
+            : Number(refreshed.booking?.balance) || 0
+        setForm({
+          ...emptyForm(),
+          amount: bal > 0 ? String(bal) : '',
+          driverId: refreshed.booking?.driver?.id || '',
+        })
+      }
     } catch (err) {
       addToast(err.message || 'Save failed', 'error')
     } finally {
@@ -378,7 +502,7 @@ export default function AddPayment() {
     <div>
       <PageHeader
         title="Add payment"
-        subtitle="Lead / phone / ID / travel date se trip dhundo, phir customer ya driver side se payment entry karo."
+        subtitle="Search by lead, phone, ID, or travel date. Customer is collection. Vendor (Driver) is driver payout."
         actions={
           <div className="flex gap-2 flex-wrap">
             <Link to="/accounts/driver-payments" className="btn btn-secondary">
@@ -400,7 +524,7 @@ export default function AddPayment() {
           <SearchInput
             value={query}
             onChange={setQuery}
-            placeholder="Name, phone, lead ID, ya travel date (YYYY-MM-DD)…"
+            placeholder="Name, phone, lead ID, or travel date (YYYY-MM-DD)…"
             className="flex-1 min-w-0"
           />
           <div className="flex gap-2 shrink-0">
@@ -539,34 +663,59 @@ export default function AddPayment() {
                   {formatCurrency(summary.withoutGst)} / {formatCurrency(summary.gst)}
                 </p>
               </div>
+              <div>
+                <p className="text-[10px] uppercase text-text-secondary">Driver payout owed</p>
+                <p className="font-medium">{formatCurrency(summary.payoutOwed)}</p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-text-secondary">Payout paid / pending</p>
+                <p className="font-medium">
+                  {formatCurrency(summary.payoutPaid)} /{' '}
+                  <span className="text-danger">{formatCurrency(summary.payoutPending)}</span>
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-text-secondary">Payout status</p>
+                <p className="font-medium">{summary.payoutStatus}</p>
+              </div>
             </div>
           </div>
 
           <div className="card overflow-hidden mb-4">
             <div className="px-4 py-2.5 border-b border-border text-[13px] font-medium bg-surface-muted flex flex-wrap items-center justify-between gap-2">
               <span>Payment entries ({payEntries.length})</span>
-              <span className="text-[12px] font-normal">
-                Pending{' '}
-                <span className="font-semibold text-danger tabular-nums">
-                  {formatCurrency(
-                    payPending != null ? payPending : summary.balance
-                  )}
+              <span className="text-[12px] font-normal flex flex-wrap gap-x-3 gap-y-1">
+                <span>
+                  Customer pending{' '}
+                  <span className="font-semibold text-danger tabular-nums">
+                    {formatCurrency(
+                      payPending != null ? payPending : summary.balance
+                    )}
+                  </span>
+                </span>
+                <span>
+                  Driver payout pending{' '}
+                  <span className="font-semibold text-danger tabular-nums">
+                    {formatCurrency(summary.payoutPending)}
+                  </span>
                 </span>
               </span>
             </div>
             {payEntries.length ? (
               <div className="overflow-x-auto">
-                <table className="w-full text-left min-w-[780px]">
+                <table className="w-full text-left min-w-[1280px]">
                   <thead>
                     <tr className="border-b border-border text-[11px] uppercase text-text-secondary">
-                      <th className="px-3 py-2 font-medium">Date</th>
-                      <th className="px-3 py-2 font-medium">Amount</th>
-                      <th className="px-3 py-2 font-medium">From</th>
-                      <th className="px-3 py-2 font-medium">Mode</th>
-                      <th className="px-3 py-2 font-medium">Type</th>
-                      <th className="px-3 py-2 font-medium">By</th>
-                      <th className="px-3 py-2 font-medium">Reference</th>
-                      <th className="px-3 py-2 font-medium">Note</th>
+                      <th className="px-3 py-2 font-medium">Party type</th>
+                      <th className="px-3 py-2 font-medium">Payment date time</th>
+                      <th className="px-3 py-2 font-medium">Transaction status</th>
+                      <th className="px-3 py-2 font-medium">Payment status</th>
+                      <th className="px-3 py-2 font-medium">Payment mode</th>
+                      <th className="px-3 py-2 font-medium">Payment received</th>
+                      <th className="px-3 py-2 font-medium">Payment paid</th>
+                      <th className="px-3 py-2 font-medium">Reference / UTR / Txn ID</th>
+                      <th className="px-3 py-2 font-medium">Proof payment</th>
+                      <th className="px-3 py-2 font-medium">Remark</th>
                       <th className="px-3 py-2 font-medium" />
                     </tr>
                   </thead>
@@ -576,25 +725,68 @@ export default function AddPayment() {
                       const countdown = formatEditCountdown(p.createdAt, nowMs)
                       const isAdminEditor =
                         isSuperAdmin || String(user?.role || '').toUpperCase() === 'ADMIN'
+                      const isDriverParty = String(p.paidTo || '').toUpperCase() === 'DRIVER'
+                      const partyLabel = isDriverParty ? 'Vendor (Driver)' : 'Customer'
+                      const partyName = isDriverParty
+                        ? p.driverName || p.vendorName || ''
+                        : selected?.name || ''
+                      const payStatus = String(p.paymentType || '').toUpperCase()
+                      const payStatusLabel =
+                        payStatus === 'HALF' || payStatus === 'ADVANCE'
+                          ? 'Half'
+                          : payStatus === 'FULL'
+                            ? 'Full'
+                            : payStatus === 'PARTIAL'
+                              ? 'Partial'
+                              : payStatus || '—'
+                      const proofUrl = p.proof?.url || ''
                       return (
                         <tr
-                          key={p.id || p._id || idx}
+                          key={`${p.kind || 'PAYMENT'}-${p.id || p._id || idx}`}
                           className="border-b border-border last:border-0 text-[12px]"
                         >
+                          <td className="px-3 py-2">
+                            <p className="font-medium">{partyLabel}</p>
+                            {partyName ? (
+                              <p className="text-[10px] text-text-secondary truncate max-w-[140px]" title={partyName}>
+                                {partyName}
+                              </p>
+                            ) : null}
+                          </td>
                           <td className="px-3 py-2 whitespace-nowrap">
-                            {formatDate(p.paymentDate || p.createdAt) || '—'}
+                            {formatDateTime(p.createdAt || p.paymentDate) || '—'}
+                          </td>
+                          <td className="px-3 py-2">
+                            {p.isVoid ? (
+                              <span className="text-danger font-medium">Unpaid</span>
+                            ) : (
+                              <span className="text-emerald-700 font-medium">Paid</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2">{payStatusLabel}</td>
+                          <td className="px-3 py-2">{p.paymentMethod || '—'}</td>
+                          <td className="px-3 py-2 font-semibold tabular-nums">
+                            {isDriverParty ? '—' : formatCurrency(p.amount)}
                           </td>
                           <td className="px-3 py-2 font-semibold tabular-nums">
-                            {formatCurrency(p.amount)}
+                            {isDriverParty ? formatCurrency(p.amount) : '—'}
                           </td>
-                          <td className="px-3 py-2">{p.paidTo || '—'}</td>
-                          <td className="px-3 py-2">{p.paymentMethod || '—'}</td>
-                          <td className="px-3 py-2">{p.paymentType || '—'}</td>
-                          <td className="px-3 py-2">
-                            {p.recordedBy?.name || '—'}
-                          </td>
-                          <td className="px-3 py-2 break-all max-w-[120px]">
+                          <td className="px-3 py-2 break-all max-w-[140px]">
                             {p.transactionReference || '—'}
+                          </td>
+                          <td className="px-3 py-2">
+                            {proofUrl ? (
+                              <a
+                                href={proofUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="text-primary hover:underline"
+                              >
+                                View
+                              </a>
+                            ) : (
+                              '—'
+                            )}
                           </td>
                           <td
                             className="px-3 py-2 text-text-secondary max-w-[140px] truncate"
@@ -642,7 +834,7 @@ export default function AddPayment() {
               </div>
             ) : (
               <p className="px-4 py-3 text-[12px] text-text-secondary">
-                {payLoading ? 'Loading entries…' : 'Is lead pe abhi koi payment entry nahi hai.'}
+                {payLoading ? 'Loading entries…' : 'No payment entries on this lead yet.'}
               </p>
             )}
           </div>
@@ -655,18 +847,61 @@ export default function AddPayment() {
               </span>
             </div>
             <div className="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              <FormField label="Amount (₹)" required>
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
+              <FormField
+                label="Party type"
+                required
+                helper="Customer = collection. Vendor (Driver) = driver payout."
+              >
+                <select
                   className="form-input"
-                  value={form.amount}
-                  onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
+                  value={form.paidFrom}
+                  onChange={(e) => {
+                    const paidFrom = e.target.value
+                    setForm((f) => ({
+                      ...f,
+                      paidFrom,
+                      amount:
+                        paidFrom === 'DRIVER'
+                          ? payoutPendingOf(selected) > 0
+                            ? String(payoutPendingOf(selected))
+                            : ''
+                          : Number(selected.booking?.balance) > 0
+                            ? String(selected.booking.balance)
+                            : '',
+                      driverId:
+                        paidFrom === 'DRIVER'
+                          ? f.driverId || selected.booking?.driver?.id || ''
+                          : '',
+                    }))
+                  }}
+                >
+                  <option value="CUSTOMER">Customer</option>
+                  <option value="DRIVER">Vendor (Driver)</option>
+                </select>
+              </FormField>
+              <FormField label="Payment date time" required>
+                <input
+                  type="datetime-local"
+                  className="form-input"
+                  value={form.paymentDate}
+                  onChange={(e) => setForm((f) => ({ ...f, paymentDate: e.target.value }))}
                   required
                 />
               </FormField>
-              <FormField label="Type">
+              <FormField label="Transaction status">
+                <select
+                  className="form-input"
+                  value={form.transactionStatus || 'PAID'}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, transactionStatus: e.target.value }))
+                  }
+                >
+                  <option value="PAID">Paid</option>
+                  <option value="UNPAID">Unpaid</option>
+                </select>
+              </FormField>
+
+              <FormField label="Payment status">
                 <select
                   className="form-input"
                   value={form.paymentType}
@@ -679,7 +914,7 @@ export default function AddPayment() {
                   ))}
                 </select>
               </FormField>
-              <FormField label="Mode">
+              <FormField label="Payment mode">
                 <select
                   className="form-input"
                   value={form.paymentMethod}
@@ -692,62 +927,71 @@ export default function AddPayment() {
                   ))}
                 </select>
               </FormField>
-
-              <FormField label="Payment from" required helper="Customer end ya Driver end">
-                <select
+              <FormField
+                label="Payment received (₹)"
+                required={form.paidFrom !== 'DRIVER'}
+                helper={form.paidFrom === 'DRIVER' ? 'For customer collection' : ''}
+              >
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
                   className="form-input"
-                  value={form.paidFrom}
-                  onChange={(e) =>
-                    setForm((f) => ({
-                      ...f,
-                      paidFrom: e.target.value,
-                      driverId:
-                        e.target.value === 'DRIVER'
-                          ? f.driverId || selected.booking?.driver?.id || ''
-                          : '',
-                    }))
-                  }
-                >
-                  <option value="CUSTOMER">Customer</option>
-                  <option value="DRIVER">Driver</option>
-                </select>
+                  value={form.paidFrom === 'DRIVER' ? '' : form.amount}
+                  disabled={form.paidFrom === 'DRIVER'}
+                  onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
+                  required={form.paidFrom !== 'DRIVER'}
+                />
+              </FormField>
+              <FormField
+                label="Payment paid (₹)"
+                required={form.paidFrom === 'DRIVER'}
+                helper={
+                  form.paidFrom === 'DRIVER'
+                    ? `Payout pending max ${formatCurrency(payoutPendingOf(selected))}`
+                    : 'Select Vendor (Driver) to record a payout'
+                }
+              >
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  className="form-input"
+                  value={form.paidFrom === 'DRIVER' ? form.amount : ''}
+                  disabled={form.paidFrom !== 'DRIVER'}
+                  onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
+                  required={form.paidFrom === 'DRIVER'}
+                />
               </FormField>
 
               {form.paidFrom === 'DRIVER' ? (
                 <FormField
                   label="Driver"
-                  required
                   className="sm:col-span-2"
-                  helper={driversLoading ? 'Loading drivers…' : 'Search registered drivers'}
+                  helper={
+                    selected.booking?.driver?.id
+                      ? 'Payout goes to the driver assigned on this trip'
+                      : 'Assign a driver to this trip first'
+                  }
                 >
                   <input
-                    className="form-input mb-2"
-                    value={driverQuery}
-                    onChange={(e) => setDriverQuery(e.target.value)}
-                    placeholder="Search driver name / phone / ID"
-                  />
-                  <select
                     className="form-input"
-                    value={form.driverId}
-                    onChange={(e) => setForm((f) => ({ ...f, driverId: e.target.value }))}
-                    required
-                  >
-                    <option value="">Select driver</option>
-                    {filteredDrivers.map((d) => {
-                      const key = driverKey(d)
-                      return (
-                        <option key={key} value={key}>
-                          {d.name}
-                          {d.phone ? ` · ${d.phone}` : ''}
-                          {d.uniqueId ? ` · ${d.uniqueId}` : ''}
-                        </option>
-                      )
-                    })}
-                  </select>
+                    value={
+                      selected.booking?.driver?.name
+                        ? `${selected.booking.driver.name}${
+                            selected.booking.driver.phone
+                              ? ` · ${selected.booking.driver.phone}`
+                              : ''
+                          }`
+                        : 'No driver assigned'
+                    }
+                    readOnly
+                    disabled
+                  />
                 </FormField>
               ) : null}
 
-              <FormField label="Reference No.">
+              <FormField label="Reference / UTR / Txn ID">
                 <input
                   className="form-input"
                   value={form.transactionReference}
@@ -757,15 +1001,7 @@ export default function AddPayment() {
                   placeholder="Txn / UTR"
                 />
               </FormField>
-              <FormField label="Payment date">
-                <input
-                  type="date"
-                  className="form-input"
-                  value={form.paymentDate}
-                  onChange={(e) => setForm((f) => ({ ...f, paymentDate: e.target.value }))}
-                />
-              </FormField>
-              <FormField label="Payment proof">
+              <FormField label="Proof payment">
                 <div className="flex gap-2 items-center">
                   <input
                     ref={proofInputRef}
@@ -824,8 +1060,8 @@ export default function AddPayment() {
         </>
       ) : !results.length && !searching ? (
         <EmptyState
-          title="Trip select karo"
-          description="Upar search karke trip chuno — uske baad Add payment form khulega."
+          title="Select a trip"
+          description="Search above and pick a trip to open the Add payment form."
         />
       ) : null}
 
@@ -836,7 +1072,7 @@ export default function AddPayment() {
           setEditTarget(null)
           setEditForm(null)
         }}
-        title="Edit payment entry"
+        title={editTarget?.kind === 'PAYOUT' ? 'Edit driver payout' : 'Edit payment entry'}
         size="md"
         footer={
           <>
@@ -864,19 +1100,43 @@ export default function AddPayment() {
       >
         {editForm ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <FormField label="Amount (₹)" required>
-              <input
-                type="number"
-                min={0}
-                step="0.01"
+            <FormField
+              label="Party type"
+              helper={
+                editTarget?.kind === 'PAYOUT'
+                  ? 'Driver payout entry'
+                  : undefined
+              }
+            >
+              <select
                 className="form-input"
-                value={editForm.amount}
+                value={editForm.paidTo === 'DRIVER' ? 'DRIVER' : 'COMPANY'}
+                disabled={editTarget?.kind === 'PAYOUT'}
                 onChange={(e) =>
-                  setEditForm((f) => ({ ...f, amount: e.target.value }))
+                  setEditForm((f) => ({
+                    ...f,
+                    paidTo: e.target.value === 'DRIVER' ? 'DRIVER' : 'COMPANY',
+                  }))
+                }
+              >
+                <option value="COMPANY">Customer</option>
+                <option value="DRIVER">Vendor (Driver)</option>
+              </select>
+            </FormField>
+            <FormField label="Payment date time">
+              <input
+                type="datetime-local"
+                className="form-input"
+                value={editForm.paymentDate}
+                onChange={(e) =>
+                  setEditForm((f) => ({ ...f, paymentDate: e.target.value }))
                 }
               />
             </FormField>
-            <FormField label="Type">
+            <FormField label="Transaction status">
+              <input className="form-input" value="Paid" readOnly disabled />
+            </FormField>
+            <FormField label="Payment status">
               <select
                 className="form-input"
                 value={editForm.paymentType}
@@ -891,7 +1151,7 @@ export default function AddPayment() {
                 ))}
               </select>
             </FormField>
-            <FormField label="Mode">
+            <FormField label="Payment mode">
               <select
                 className="form-input"
                 value={editForm.paymentMethod}
@@ -906,22 +1166,24 @@ export default function AddPayment() {
                 ))}
               </select>
             </FormField>
-            <FormField label="Payment from">
-              <select
+            <FormField
+              label={
+                editForm.paidTo === 'DRIVER' ? 'Payment paid (₹)' : 'Payment received (₹)'
+              }
+              required
+            >
+              <input
+                type="number"
+                min={0}
+                step="0.01"
                 className="form-input"
-                value={editForm.paidTo === 'DRIVER' ? 'DRIVER' : 'COMPANY'}
+                value={editForm.amount}
                 onChange={(e) =>
-                  setEditForm((f) => ({
-                    ...f,
-                    paidTo: e.target.value === 'DRIVER' ? 'DRIVER' : 'COMPANY',
-                  }))
+                  setEditForm((f) => ({ ...f, amount: e.target.value }))
                 }
-              >
-                <option value="COMPANY">Customer → Company</option>
-                <option value="DRIVER">Driver end</option>
-              </select>
+              />
             </FormField>
-            <FormField label="Reference">
+            <FormField label="Reference / UTR / Txn ID">
               <input
                 className="form-input"
                 value={editForm.transactionReference}
@@ -933,17 +1195,7 @@ export default function AddPayment() {
                 }
               />
             </FormField>
-            <FormField label="Payment date">
-              <input
-                type="date"
-                className="form-input"
-                value={editForm.paymentDate}
-                onChange={(e) =>
-                  setEditForm((f) => ({ ...f, paymentDate: e.target.value }))
-                }
-              />
-            </FormField>
-            <FormField label="Note" className="sm:col-span-2">
+            <FormField label="Remark" className="sm:col-span-2">
               <textarea
                 className="form-input min-h-[70px]"
                 value={editForm.notes}

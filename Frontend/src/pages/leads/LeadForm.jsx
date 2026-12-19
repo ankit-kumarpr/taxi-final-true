@@ -37,6 +37,12 @@ import {
   validateTravelNotTooSoon,
 } from '../../utils/travelTimePolicy'
 import { calcTotalDays, formatCurrency } from '../../utils/format'
+import OtherChargesEditor from '../../components/ui/OtherChargesEditor'
+import {
+  hydrateOtherChargeItems,
+  otherChargeItemsPayload,
+  sumOtherChargeItems,
+} from '../../utils/otherCharges'
 const PAYMENT_METHODS = ['RAZORPAY', 'UPI', 'BANK_TRANSFER', 'CASH', 'CARD', 'OTHER']
 
 const HOURS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'))
@@ -69,6 +75,7 @@ function blankForm() {
     tollCharges: '',
     parkingCharges: '',
     otherCharges: '',
+    otherChargeItems: [],
     pickupLocation: '',
     dropLocation: '',
     travelDate: '',
@@ -113,6 +120,7 @@ function leadToForm(l) {
     tollCharges: moneyStr(l.tollCharges),
     parkingCharges: moneyStr(l.parkingCharges),
     otherCharges: moneyStr(l.otherCharges),
+    otherChargeItems: hydrateOtherChargeItems(l.otherChargeItems, l.otherCharges),
     pickupLocation: l.pickupLocation || '',
     dropLocation: l.dropLocation || '',
     travelDate: l.travelDate || '',
@@ -353,7 +361,7 @@ export default function LeadForm() {
     const extras =
       (Number(form.tollCharges) || 0) +
       (Number(form.parkingCharges) || 0) +
-      (Number(form.otherCharges) || 0)
+      sumOtherChargeItems(form.otherChargeItems)
     if (!hasTripPrice && extras <= 0) return 0
     return calcQuotationTotals({
       baseFare: Number(form.tripPrice) || 0,
@@ -366,6 +374,7 @@ export default function LeadForm() {
     form.tollCharges,
     form.parkingCharges,
     form.otherCharges,
+    form.otherChargeItems,
     hasTripPrice,
   ])
 
@@ -785,7 +794,11 @@ export default function LeadForm() {
     if (form.parkingCharges !== '' && Number(form.parkingCharges) < 0) {
       e.parkingCharges = 'Must be ≥ 0'
     }
-    if (form.otherCharges !== '' && Number(form.otherCharges) < 0) e.otherCharges = 'Must be ≥ 0'
+    if (
+      (form.otherChargeItems || []).some((row) => row.amount !== '' && Number(row.amount) < 0)
+    ) {
+      e.otherCharges = 'Must be ≥ 0'
+    }
     const travelTime = `${form.timeHour}:${form.timeMinute} ${form.timePeriod}`
     const travelErr = validateTravelNotTooSoon({
       travelDate: form.travelDate,
@@ -815,7 +828,11 @@ export default function LeadForm() {
     gstPercent: optionalMoney(form.gstPercent),
     tollCharges: optionalMoney(form.tollCharges),
     parkingCharges: optionalMoney(form.parkingCharges),
-    otherCharges: optionalMoney(form.otherCharges),
+    otherCharges: (() => {
+      const items = otherChargeItemsPayload(form.otherChargeItems)
+      return items.length ? sumOtherChargeItems(items) : null
+    })(),
+    otherChargeItems: otherChargeItemsPayload(form.otherChargeItems),
     pickupLocation: form.pickupLocation.trim(),
     dropLocation: form.dropLocation.trim(),
     travelDate: form.travelDate,
@@ -833,7 +850,7 @@ export default function LeadForm() {
   const extraChargesTotal = () =>
     (Number(form.tollCharges) || 0) +
     (Number(form.parkingCharges) || 0) +
-    (Number(form.otherCharges) || 0)
+    sumOtherChargeItems(otherChargeItemsPayload(form.otherChargeItems))
 
   const handleSubmit = async (ev) => {
     ev.preventDefault()
@@ -949,7 +966,8 @@ export default function LeadForm() {
         gstPercent: form.gstPercent === '' ? 0 : Number(form.gstPercent) || 0,
         tollCharges: Number(form.tollCharges) || 0,
         parkingCharges: Number(form.parkingCharges) || 0,
-        otherCharges: Number(form.otherCharges) || 0,
+        otherCharges: sumOtherChargeItems(otherChargeItemsPayload(form.otherChargeItems)),
+        otherChargeItems: otherChargeItemsPayload(form.otherChargeItems),
         additionalCharges: extras,
         vehicleCategory: form.vehicleCategory || undefined,
         customerEmail: email || undefined,
@@ -1042,7 +1060,8 @@ export default function LeadForm() {
         gstPercent: form.gstPercent === '' ? 0 : Number(form.gstPercent) || 0,
         tollCharges: Number(form.tollCharges) || 0,
         parkingCharges: Number(form.parkingCharges) || 0,
-        otherCharges: Number(form.otherCharges) || 0,
+        otherCharges: sumOtherChargeItems(otherChargeItemsPayload(form.otherChargeItems)),
+        otherChargeItems: otherChargeItemsPayload(form.otherChargeItems),
         additionalCharges: extras,
         vehicleCategory: form.vehicleCategory || undefined,
         customerEmail: form.email.trim() || undefined,
@@ -1151,7 +1170,8 @@ export default function LeadForm() {
             gstPercent: form.gstPercent === '' ? 0 : Number(form.gstPercent) || 0,
             tollCharges: Number(form.tollCharges) || 0,
             parkingCharges: Number(form.parkingCharges) || 0,
-            otherCharges: Number(form.otherCharges) || 0,
+            otherCharges: sumOtherChargeItems(otherChargeItemsPayload(form.otherChargeItems)),
+            otherChargeItems: otherChargeItemsPayload(form.otherChargeItems),
             additionalCharges: extras,
             vehicleCategory: form.vehicleCategory || undefined,
             customerEmail: form.email.trim() || undefined,
@@ -1691,18 +1711,23 @@ export default function LeadForm() {
               disabled={saving}
             />
           </FormField>
-          <FormField label="Other charges" helper="Optional" error={errors.otherCharges}>
-            <input
-              type="number"
-              min="0"
-              step="1"
-              className="form-input"
-              value={form.otherCharges}
-              onChange={(e) => set('otherCharges', e.target.value)}
-              placeholder="0"
-              disabled={saving}
-            />
-          </FormField>
+          <div className="col-span-full">
+            <FormField label="Other charges" helper="Optional" error={errors.otherCharges}>
+              <OtherChargesEditor
+                showTitle={false}
+                items={form.otherChargeItems}
+                disabled={saving}
+                onChange={(rows) => {
+                  const total = sumOtherChargeItems(rows)
+                  setForm((f) => ({
+                    ...f,
+                    otherChargeItems: rows,
+                    otherCharges: total > 0 ? String(total) : '',
+                  }))
+                }}
+              />
+            </FormField>
+          </div>
           <FormField label="Remark / requirement" helper="Optional" className="col-span-full">
             <textarea
               className="form-input min-h-[72px]"

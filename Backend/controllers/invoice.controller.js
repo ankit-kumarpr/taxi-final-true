@@ -13,6 +13,11 @@ const { calcTotalDays } = require("../utils/travelDates");
 const {
     getPaymentSummaryData,
 } = require("./bookingWorkflow.controller");
+const {
+    pickOtherChargeItems,
+    sumOtherChargeItems,
+    normalizeOtherChargeItems,
+} = require("../utils/otherCharges");
 
 const findLeadByCode = async (code) => {
     const ref = String(code || "").trim();
@@ -27,6 +32,10 @@ const toPublicInvoice = (doc) => {
     const o = doc.toObject ? doc.toObject() : { ...doc };
     o.id = String(o._id);
     delete o.__v;
+    o.otherChargeItems = pickOtherChargeItems(o, {
+        otherCharges: o.additionalCharges,
+        otherChargeItems: o.otherChargeItems,
+    });
     return o;
 };
 
@@ -45,7 +54,7 @@ const buildAutoInvoicePayload = async (lead, booking, userId) => {
         {
             path: "quotation",
             select:
-                "baseFare gstPercent gstAmount discount additionalCharges tollCharges parkingCharges otherCharges grandTotal",
+                "baseFare gstPercent gstAmount discount additionalCharges tollCharges parkingCharges otherCharges otherChargeItems grandTotal",
         },
     ]);
 
@@ -187,6 +196,11 @@ const buildAutoInvoicePayload = async (lead, booking, userId) => {
         gstAmount,
         discount,
         additionalCharges: invoiceOtherCharges,
+        otherChargeItems: pickOtherChargeItems(
+            quotation,
+            lead,
+            invoiceOtherCharges > 0 ? { otherCharges: invoiceOtherCharges } : null
+        ),
         grandTotal,
         amountPaid,
         amountDue,
@@ -238,10 +252,18 @@ const recalcTotals = (body, existing = {}) => {
     const discount = round2(
         body.discount != null ? body.discount : existing.discount || 0
     );
+    const namedItems =
+        body.otherChargeItems != null
+            ? normalizeOtherChargeItems(body.otherChargeItems)
+            : Array.isArray(existing.otherChargeItems)
+              ? normalizeOtherChargeItems(existing.otherChargeItems)
+              : [];
     const additionalCharges = round2(
-        body.additionalCharges != null
-            ? body.additionalCharges
-            : existing.additionalCharges || 0
+        body.otherChargeItems != null
+            ? sumOtherChargeItems(namedItems)
+            : body.additionalCharges != null
+              ? body.additionalCharges
+              : existing.additionalCharges || 0
     );
     const grandTotal =
         body.grandTotal != null
@@ -259,6 +281,14 @@ const recalcTotals = (body, existing = {}) => {
         gstAmount,
         discount,
         additionalCharges,
+        otherChargeItems:
+            body.otherChargeItems != null
+                ? namedItems
+                : namedItems.length
+                  ? namedItems
+                  : additionalCharges > 0
+                    ? [{ name: "Other", amount: additionalCharges }]
+                    : [],
         grandTotal,
         amountPaid,
         amountDue,
@@ -556,6 +586,10 @@ const updateInvoice = async (req, res, next) => {
         const body = req.body || {};
         const totals = recalcTotals(body, invoice);
         Object.assign(invoice, totals);
+        if (body.otherChargeItems != null) {
+            invoice.otherChargeItems = totals.otherChargeItems;
+            invoice.additionalCharges = totals.additionalCharges;
+        }
 
         const fields = [
             "customerName",
@@ -660,6 +694,8 @@ const sendInvoice = async (req, res, next) => {
         if (!invoice) {
             return res.status(404).json({ success: false, message: "Invoice not found" });
         }
+
+        await hydrateInvoiceAmounts(invoice, lead);
 
         const channels = Array.isArray(req.body?.channels)
             ? req.body.channels.map((c) => String(c).toUpperCase())
@@ -870,6 +906,17 @@ const hydrateInvoiceAmounts = async (invoice, lead) => {
             );
             await invoice.save();
         }
+        if (
+            (!invoice.otherChargeItems || !invoice.otherChargeItems.length) &&
+            Number(invoice.additionalCharges) > 0 &&
+            lead
+        ) {
+            const fromLead = pickOtherChargeItems(lead);
+            invoice.otherChargeItems = fromLead.length
+                ? fromLead
+                : [{ name: "Other", amount: round2(invoice.additionalCharges) }];
+            await invoice.save();
+        }
         return invoice;
     }
 
@@ -932,6 +979,13 @@ const hydrateInvoiceAmounts = async (invoice, lead) => {
     }
     if (!(String(invoice.parkingFee || "").trim()) && payload.parkingFee) {
         invoice.parkingFee = payload.parkingFee;
+        dirty = true;
+    }
+    if (
+        (!invoice.otherChargeItems || !invoice.otherChargeItems.length) &&
+        payload.otherChargeItems?.length
+    ) {
+        invoice.otherChargeItems = payload.otherChargeItems;
         dirty = true;
     }
 

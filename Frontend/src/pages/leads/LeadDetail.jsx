@@ -26,6 +26,7 @@ import ConfirmationDialog from '../../components/ui/ConfirmationDialog'
 import Modal from '../../components/ui/Modal'
 import FormField from '../../components/ui/FormField'
 import DriverFareFields, {
+  completeFareFromRow,
   driverFareBodyFromForm,
   driverFareDeficit,
   driverFareOverConfirmMessage,
@@ -33,6 +34,13 @@ import DriverFareFields, {
   moneyToInput,
   resolveBookingTotalFare,
 } from '../../components/ui/DriverFareFields'
+import OtherChargesEditor from '../../components/ui/OtherChargesEditor'
+import OtherChargesList from '../../components/ui/OtherChargesList'
+import {
+  hydrateOtherChargeItems,
+  otherChargeItemsPayload,
+  sumOtherChargeItems,
+} from '../../utils/otherCharges'
 import EmptyState from '../../components/ui/EmptyState'
 import Pagination from '../../components/ui/Pagination'
 import { useAuth } from '../../context/AuthContext'
@@ -196,6 +204,7 @@ function quotationFormFromLead(lead) {
     parkingCharges:
       lead?.parkingCharges != null && lead.parkingCharges !== '' ? lead.parkingCharges : 0,
     otherCharges: lead?.otherCharges != null && lead.otherCharges !== '' ? lead.otherCharges : 0,
+    otherChargeItems: hydrateOtherChargeItems(lead?.otherChargeItems, lead?.otherCharges),
     additionalCharges:
       (Number(lead?.tollCharges) || 0) +
       (Number(lead?.parkingCharges) || 0) +
@@ -326,6 +335,7 @@ export default function LeadDetail() {
     tollCharges: '',
     parkingCharges: '',
     otherCharges: '',
+    otherChargeItems: [],
     notifyEmail: true,
     notifyWhatsApp: true,
     notifySms: true,
@@ -390,7 +400,10 @@ export default function LeadDetail() {
       discount: qtForm.discount,
       tollCharges: qtForm.tollCharges,
       parkingCharges: qtForm.parkingCharges,
-      otherCharges: qtForm.otherCharges,
+      otherCharges:
+        qtForm.otherChargeItems != null
+          ? sumOtherChargeItems(otherChargeItemsPayload(qtForm.otherChargeItems))
+          : qtForm.otherCharges,
       additionalCharges: qtForm.additionalCharges,
     })
   }, [qtForm])
@@ -405,6 +418,10 @@ export default function LeadDetail() {
         tollCharges: moneyToInput(data.tollCharges),
         parkingCharges: moneyToInput(data.parkingCharges),
         otherCharges: moneyToInput(data.otherCharges),
+        otherChargeItems: hydrateOtherChargeItems(
+          data.otherChargeItems,
+          data.otherCharges
+        ),
       }))
     }
     return data
@@ -591,6 +608,10 @@ export default function LeadDetail() {
                   j.data?.parkingCharges ?? lead?.parkingCharges ?? f.parkingCharges
                 ),
                 otherCharges: moneyToInput(
+                  j.data?.otherCharges ?? lead?.otherCharges ?? f.otherCharges
+                ),
+                otherChargeItems: hydrateOtherChargeItems(
+                  j.data?.otherChargeItems ?? lead?.otherChargeItems ?? f.otherChargeItems,
                   j.data?.otherCharges ?? lead?.otherCharges ?? f.otherCharges
                 ),
               }))
@@ -864,11 +885,12 @@ export default function LeadDetail() {
         discount: Number(qtForm.discount) || 0,
         tollCharges: Number(qtForm.tollCharges) || 0,
         parkingCharges: Number(qtForm.parkingCharges) || 0,
-        otherCharges: Number(qtForm.otherCharges) || 0,
+        otherCharges: sumOtherChargeItems(otherChargeItemsPayload(qtForm.otherChargeItems)),
+        otherChargeItems: otherChargeItemsPayload(qtForm.otherChargeItems),
         additionalCharges:
           (Number(qtForm.tollCharges) || 0) +
           (Number(qtForm.parkingCharges) || 0) +
-          (Number(qtForm.otherCharges) || 0),
+          sumOtherChargeItems(otherChargeItemsPayload(qtForm.otherChargeItems)),
         vehicleCategory: qtForm.vehicleCategory || undefined,
       }
       if (qtModal?.id) {
@@ -1323,14 +1345,23 @@ export default function LeadDetail() {
                     : '—'
                 }
               />
-              <Tile
-                label="Other charges"
-                value={
-                  lead.otherCharges != null && lead.otherCharges !== ''
-                    ? formatCurrency(lead.otherCharges)
-                    : '—'
-                }
-              />
+              <div className="min-w-0">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-text-secondary">
+                  Other charges
+                </p>
+                <div className="mt-0.5 text-[13px] font-medium text-text">
+                  {Array.isArray(lead.otherChargeItems) && lead.otherChargeItems.length ? (
+                    <OtherChargesList
+                      items={lead.otherChargeItems}
+                      fallbackAmount={lead.otherCharges}
+                    />
+                  ) : lead.otherCharges != null && lead.otherCharges !== '' ? (
+                    formatCurrency(lead.otherCharges)
+                  ) : (
+                    '—'
+                  )}
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1352,8 +1383,15 @@ export default function LeadDetail() {
                   value={bookingInfo?.booking?.uniqueId || lead.booking?.uniqueId}
                 />
                 <Tile
-                  label="Total"
-                  value={formatCurrency(bookingInfo?.booking?.totalAmount ?? lead.booking?.totalAmount)}
+                  label="Complete fare"
+                  value={formatCurrency(
+                    completeFareFromRow({
+                      ...lead,
+                      booking: bookingInfo?.booking || lead.booking,
+                    }) ??
+                      bookingInfo?.booking?.totalAmount ??
+                      lead.booking?.totalAmount
+                  )}
                 />
                 <Tile
                   label="Payment"
@@ -1580,6 +1618,10 @@ export default function LeadDetail() {
                                     tollCharges: q.tollCharges ?? 0,
                                     parkingCharges: q.parkingCharges ?? 0,
                                     otherCharges: q.otherCharges ?? 0,
+                                    otherChargeItems: hydrateOtherChargeItems(
+                                      q.otherChargeItems,
+                                      q.otherCharges
+                                    ),
                                     additionalCharges: q.additionalCharges ?? 0,
                                   })
                                 }}
@@ -1787,8 +1829,16 @@ export default function LeadDetail() {
                       ['Vehicle', bookingInfo.booking.vehicle?.vehicleNumber || '—'],
                       [
                         'Driver fare',
-                        bookingInfo.booking.driverFare != null
-                          ? formatCurrency(bookingInfo.booking.driverFare)
+                        bookingInfo.booking.driverFare != null ||
+                        Number(lead?.tollCharges) > 0 ||
+                        Number(lead?.parkingCharges) > 0 ||
+                        Number(lead?.otherCharges) > 0
+                          ? formatCurrency(
+                              (Number(bookingInfo.booking.driverFare) || 0) +
+                                (Number(lead?.tollCharges) || 0) +
+                                (Number(lead?.parkingCharges) || 0) +
+                                (Number(lead?.otherCharges) || 0)
+                            )
                           : '—',
                       ],
                       [
@@ -1899,10 +1949,10 @@ export default function LeadDetail() {
                       className="!mb-0"
                       helper={
                         !assignForm.vendor
-                          ? 'Pehle vendor choose karo'
+                          ? 'Choose a vendor first'
                           : assignForm.vendor === OTHER_VENDOR
                             ? 'Single / unassigned drivers'
-                            : 'Selected vendor ke drivers'
+                            : 'Drivers under the selected vendor'
                       }
                     >
                       <select
@@ -1923,8 +1973,8 @@ export default function LeadDetail() {
                       {assignForm.vendor && !filteredFleetDrivers.length ? (
                         <p className="text-[10px] text-text-secondary mt-1">
                           {assignForm.vendor === OTHER_VENDOR
-                            ? 'Other mein koi single driver nahi hai'
-                            : 'Is vendor ke under koi driver nahi hai'}
+                            ? 'No single drivers under Other'
+                            : 'No drivers under this vendor'}
                         </p>
                       ) : null}
                     </FormField>
@@ -1934,10 +1984,10 @@ export default function LeadDetail() {
                       className="!mb-0"
                       helper={
                         !assignForm.vendor
-                          ? 'Pehle vendor choose karo'
+                          ? 'Choose a vendor first'
                           : assignForm.vendor === OTHER_VENDOR
                             ? 'Unassigned vehicles'
-                            : 'Selected vendor ke vehicles'
+                            : 'Vehicles under the selected vendor'
                       }
                     >
                       <select
@@ -1957,8 +2007,8 @@ export default function LeadDetail() {
                       {assignForm.vendor && !filteredFleetVehicles.length ? (
                         <p className="text-[10px] text-text-secondary mt-1">
                           {assignForm.vendor === OTHER_VENDOR
-                            ? 'Other mein koi unassigned vehicle nahi hai'
-                            : 'Is vendor ke under koi vehicle nahi hai'}
+                            ? 'No unassigned vehicles under Other'
+                            : 'No vehicles under this vendor'}
                         </p>
                       ) : null}
                     </FormField>
@@ -1982,6 +2032,9 @@ export default function LeadDetail() {
                   ) : null}
                   <DriverFareFields
                     compact
+                    tripPrice={lead?.acceptedQuotation?.baseFare ?? lead?.tripPrice}
+                    gstPercent={lead?.acceptedQuotation?.gstPercent ?? lead?.gstPercent}
+                    discount={lead?.acceptedQuotation?.discount ?? 0}
                     totalFare={
                       resolveBookingTotalFare(bookingInfo?.booking) ??
                       resolveBookingTotalFare(lead)
@@ -1991,6 +2044,7 @@ export default function LeadDetail() {
                     tollCharges={assignForm.tollCharges}
                     parkingCharges={assignForm.parkingCharges}
                     otherCharges={assignForm.otherCharges}
+                    otherChargeItems={assignForm.otherChargeItems}
                     disabled={assignBusy || fareBusy}
                     onChange={(patch) => setAssignForm((f) => ({ ...f, ...patch }))}
                   />
@@ -2033,6 +2087,10 @@ export default function LeadDetail() {
                                   json.data?.parkingCharges ?? f.parkingCharges
                                 ),
                                 otherCharges: moneyToInput(
+                                  json.data?.otherCharges ?? f.otherCharges
+                                ),
+                                otherChargeItems: hydrateOtherChargeItems(
+                                  json.data?.otherChargeItems ?? f.otherChargeItems,
                                   json.data?.otherCharges ?? f.otherCharges
                                 ),
                               }))
@@ -2411,7 +2469,15 @@ export default function LeadDetail() {
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm !px-2 !py-0.5 text-[11px]"
-                              onClick={() => setInvoiceEdit(inv)}
+                              onClick={() =>
+                                setInvoiceEdit({
+                                  ...inv,
+                                  otherChargeItems: hydrateOtherChargeItems(
+                                    inv.otherChargeItems,
+                                    inv.additionalCharges
+                                  ),
+                                })
+                              }
                             >
                               Edit
                             </button>
@@ -2463,7 +2529,7 @@ export default function LeadDetail() {
                 <h3 className="text-[14px] font-semibold">Accepted quotation amount</h3>
                 {!acceptedQuote && !bookingAmount ? (
                   <p className="text-[13px] text-warning">
-                    Pehle quotation Accept karo — amount wahi se aayega.
+                    Accept the quotation first. The amount will come from that quotation.
                   </p>
                 ) : (
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -2531,7 +2597,7 @@ export default function LeadDetail() {
                   </FormField>
                 </div>
                 <p className="text-[11px] text-text-secondary">
-                  Date / time quotation se auto aate hain. Sirf pickup-drop change karna ho to checkbox hatao.
+                  Date and time come from the quotation. Uncheck the box only to change pickup or drop.
                 </p>
               </div>
 
@@ -2623,7 +2689,7 @@ export default function LeadDetail() {
                             : paymentSummary?.totalPending > 0
                               ? ` · Pending ${formatCurrency(paymentSummary.totalPending)}`
                               : ''}
-                          {' — '}ab Confirm booking karo.
+                          {' — '}now confirm the booking.
                         </div>
                       ) : null}
 
@@ -3234,15 +3300,26 @@ export default function LeadDetail() {
                   onChange={(e) => setQtForm((f) => ({ ...f, parkingCharges: e.target.value }))}
                 />
               </FormField>
-              <FormField label="Other charges">
-                <input
-                  type="number"
-                  min={0}
-                  className="form-input"
-                  value={qtForm.otherCharges ?? ''}
-                  onChange={(e) => setQtForm((f) => ({ ...f, otherCharges: e.target.value }))}
-                />
-              </FormField>
+              <div className="col-span-full">
+                <FormField label="Other charges" helper="Optional">
+                  <OtherChargesEditor
+                    showTitle={false}
+                    items={
+                      Array.isArray(qtForm.otherChargeItems)
+                        ? qtForm.otherChargeItems
+                        : hydrateOtherChargeItems(null, qtForm.otherCharges)
+                    }
+                    onChange={(rows) => {
+                      const total = sumOtherChargeItems(rows)
+                      setQtForm((f) => ({
+                        ...f,
+                        otherChargeItems: rows,
+                        otherCharges: total,
+                      }))
+                    }}
+                  />
+                </FormField>
+              </div>
             </div>
             {qtTotals && (
               <div className="rounded-lg bg-primary-light/40 border border-primary/20 px-4 py-3 text-[13px] space-y-0.5">
@@ -3732,7 +3809,13 @@ export default function LeadDetail() {
                   type="button"
                   className="btn btn-secondary"
                   onClick={() => {
-                    setInvoiceEdit(invoiceView)
+                    setInvoiceEdit({
+                      ...invoiceView,
+                      otherChargeItems: hydrateOtherChargeItems(
+                        invoiceView.otherChargeItems,
+                        invoiceView.additionalCharges
+                      ),
+                    })
                     setInvoiceView(null)
                   }}
                 >
@@ -3865,7 +3948,6 @@ export default function LeadDetail() {
                 ],
                 [`GST (${invoiceView.gstPercent || 0}%)`, formatCurrency(invoiceView.gstAmount)],
                 ['Discount', formatCurrency(invoiceView.discount)],
-                ['Other charges', formatCurrency(invoiceView.additionalCharges)],
               ].map(([label, value]) => (
                 <div
                   key={label}
@@ -3875,6 +3957,20 @@ export default function LeadDetail() {
                   <span className="font-medium tabular-nums text-text">{value}</span>
                 </div>
               ))}
+              {Array.isArray(invoiceView.otherChargeItems) &&
+              invoiceView.otherChargeItems.length ? (
+                <OtherChargesList
+                  items={invoiceView.otherChargeItems}
+                  fallbackAmount={invoiceView.additionalCharges}
+                />
+              ) : (
+                <div className="flex items-center justify-between gap-3 text-[12px]">
+                  <span className="text-text-secondary">Other charges</span>
+                  <span className="font-medium tabular-nums text-text">
+                    {formatCurrency(invoiceView.additionalCharges)}
+                  </span>
+                </div>
+              )}
               <div className="border-t border-border pt-2 flex items-center justify-between gap-3">
                 <span className="text-[13px] font-semibold text-text">Total amount</span>
                 <span className="text-[15px] font-semibold tabular-nums text-primary">
@@ -3955,7 +4051,10 @@ export default function LeadDetail() {
                     notes: invoiceEdit.notes,
                     terms: invoiceEdit.terms,
                     discount: invoiceEdit.discount,
-                    additionalCharges: invoiceEdit.additionalCharges,
+                    additionalCharges: sumOtherChargeItems(
+                      otherChargeItemsPayload(invoiceEdit.otherChargeItems)
+                    ),
+                    otherChargeItems: otherChargeItemsPayload(invoiceEdit.otherChargeItems),
                     tollPlaza: invoiceEdit.tollPlaza,
                     parkingFee: invoiceEdit.parkingFee,
                     gstPercent: invoiceEdit.gstPercent,
@@ -4061,16 +4160,34 @@ export default function LeadDetail() {
                   }
                 />
               </FormField>
-              <FormField label="Other charges">
-                <input
-                  type="number"
-                  className="form-input"
-                  value={invoiceEdit.additionalCharges ?? ''}
-                  onChange={(e) =>
-                    setInvoiceEdit((f) => ({ ...f, additionalCharges: e.target.value }))
-                  }
-                />
-              </FormField>
+              <div className="sm:col-span-2">
+                <FormField label="Other charges" helper="Optional">
+                  <OtherChargesEditor
+                    showTitle={false}
+                    items={
+                      Array.isArray(invoiceEdit.otherChargeItems)
+                        ? invoiceEdit.otherChargeItems
+                        : hydrateOtherChargeItems(
+                            null,
+                            invoiceEdit.additionalCharges
+                          )
+                    }
+                    onChange={(rows) => {
+                      const total = sumOtherChargeItems(rows)
+                      setInvoiceEdit((f) => {
+                        const prev = Number(f.additionalCharges) || 0
+                        const grand = Number(f.grandTotal) || 0
+                        return {
+                          ...f,
+                          otherChargeItems: rows,
+                          additionalCharges: total,
+                          grandTotal: Math.round((grand - prev + total) * 100) / 100,
+                        }
+                      })
+                    }}
+                  />
+                </FormField>
+              </div>
             </div>
             <FormField label="Notes">
               <textarea

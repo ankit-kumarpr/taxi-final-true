@@ -7,7 +7,11 @@ const Vendor = require("../models/Vendor");
 const Driver = require("../models/Driver");
 const Vehicle = require("../models/Vehicle");
 const { allocateUniqueId } = require("../utils/idSeries");
-const { changeLeadStatus, logLeadActivity } = require("../utils/leadWorkflow");
+const {
+    changeLeadStatus,
+    logLeadActivity,
+    calcQuotationTotals,
+} = require("../utils/leadWorkflow");
 const { uploadFile, isCloudinaryConfigured } = require("../config/cloudinary");
 const { removeLocalFile } = require("../config/upload");
 const { PAID_TO, PAYMENT_METHODS } = require("../models/PaymentRecord");
@@ -24,6 +28,10 @@ const {
     buildAssignmentMessages,
 } = require("../utils/bookingMessages");
 const { calcTotalDays } = require("../utils/travelDates");
+const {
+    applyOtherChargesFromBody,
+    pickOtherChargeItems,
+} = require("../utils/otherCharges");
 const { postFromPayment } = require("../services/ledger.service");
 const { notifyAdmins } = require("../services/notification.service");
 const {
@@ -91,6 +99,49 @@ const sumExtraCharges = (src = {}) =>
             (Number(src.otherCharges) || 0)
     );
 
+/** Customer complete fare = trip price + GST − discount + toll/parking/other. */
+const syncBookingCompleteFare = async (lead, booking) => {
+    if (!lead || !booking) return null;
+    let quote = null;
+    if (lead.acceptedQuotation) {
+        quote = await Quotation.findById(lead.acceptedQuotation)
+            .select("baseFare gstPercent discount")
+            .lean();
+    }
+    const baseFare =
+        quote?.baseFare != null && quote.baseFare !== ""
+            ? quote.baseFare
+            : lead.tripPrice;
+    if (baseFare == null || baseFare === "") return null;
+
+    const totals = calcQuotationTotals({
+        baseFare,
+        gstPercent: quote?.gstPercent ?? lead.gstPercent ?? 0,
+        discount: quote?.discount ?? 0,
+        tollCharges: lead.tollCharges,
+        parkingCharges: lead.parkingCharges,
+        otherCharges: lead.otherCharges,
+    });
+    const next = round2(totals.grandTotal);
+    booking.totalAmount = next;
+    booking.paymentStatus = derivePaymentStatus(
+        next,
+        round2(booking.totalReceived || 0)
+    );
+    if (String(booking.collectionType || "").toUpperCase() === "HALF") {
+        const pct = Number(booking.advancePercent) || 50;
+        booking.requiredAdvance = round2((next * pct) / 100);
+    }
+    if (lead.paymentConfig) {
+        lead.paymentConfig.totalAmount = next;
+        if (String(lead.paymentConfig.collectionType || "").toUpperCase() === "HALF") {
+            const pct = Number(lead.paymentConfig.advancePercent) || 50;
+            lead.paymentConfig.requiredAdvance = round2((next * pct) / 100);
+        }
+    }
+    return totals;
+};
+
 /**
  * Apply optional driver fare / advance; pending = fare + extras − advance.
  * `extrasSum` is toll+parking+other (from lead or request body).
@@ -126,11 +177,15 @@ const applyDriverFareFields = (booking, body = {}, fareBaseExGst = null, extrasS
 const applyLeadExtraCharges = (lead, body = {}) => {
     if (!lead || !body || typeof body !== "object") return false;
     let changed = false;
-    for (const key of ["tollCharges", "parkingCharges", "otherCharges"]) {
+    for (const key of ["tollCharges", "parkingCharges"]) {
         if (body[key] === undefined) continue;
         const p = parseOptionalMoneyField(body[key], key);
         if (p.skip) continue;
         lead[key] = p.value;
+        changed = true;
+    }
+    if (body.otherChargeItems !== undefined || body.otherCharges !== undefined) {
+        applyOtherChargesFromBody(lead, body, { allowNull: true });
         changed = true;
     }
     return changed;
@@ -197,6 +252,7 @@ const toPublicPaymentRecord = (r) => {
         updatedAt: obj.updatedAt || null,
         isVoid: Boolean(obj.isVoid),
         driverName: obj.driverName || "",
+        vendorName: obj.vendorName || "",
         proof: obj.proof || null,
     };
 };
@@ -1456,6 +1512,7 @@ const assignFleet = async (req, res, next) => {
         const extrasSum = sumExtraCharges(lead);
         const fareBaseExGst = await resolveFareBaseExGst(booking);
         applyDriverFareFields(booking, req.body || {}, fareBaseExGst, extrasSum);
+        if (extrasChanged) await syncBookingCompleteFare(lead, booking);
         await booking.save();
         if (extrasChanged) await lead.save();
 
@@ -1735,6 +1792,7 @@ const getBookingForLead = async (req, res, next) => {
                 tollCharges: lead.tollCharges ?? null,
                 parkingCharges: lead.parkingCharges ?? null,
                 otherCharges: lead.otherCharges ?? null,
+                otherChargeItems: pickOtherChargeItems(lead),
                 extrasSum: sumExtraCharges(lead),
                 paymentSummary: {
                     totalAmount: booking.totalAmount,
@@ -2199,7 +2257,8 @@ const updateFleetDriverFare = async (req, res, next) => {
         const hasExtrasPatch =
             body.tollCharges !== undefined ||
             body.parkingCharges !== undefined ||
-            body.otherCharges !== undefined;
+            body.otherCharges !== undefined ||
+            body.otherChargeItems !== undefined;
 
         if (!hasFarePatch && !hasExtrasPatch) {
             return res.status(400).json({
@@ -2236,7 +2295,11 @@ const updateFleetDriverFare = async (req, res, next) => {
         const extrasSum = sumExtraCharges(lead);
         const fareBaseExGst = await resolveFareBaseExGst(booking);
         applyDriverFareFields(booking, body, fareBaseExGst, extrasSum);
+        const completeTotals = extrasChanged
+            ? await syncBookingCompleteFare(lead, booking)
+            : null;
         await booking.save();
+        if (extrasChanged && lead.paymentConfig) await lead.save();
 
         await logLeadActivity({
             leadId: lead._id,
@@ -2254,6 +2317,7 @@ const updateFleetDriverFare = async (req, res, next) => {
                 tollCharges: lead.tollCharges,
                 parkingCharges: lead.parkingCharges,
                 otherCharges: lead.otherCharges,
+                otherChargeItems: pickOtherChargeItems(lead),
                 extrasSum,
                 fareBaseExGst,
             },
@@ -2272,11 +2336,17 @@ const updateFleetDriverFare = async (req, res, next) => {
                     driverPending: booking.driverPending,
                     companyShare: booking.companyShare,
                     driverShare: booking.driverShare,
+                    totalAmount: booking.totalAmount,
+                    paymentStatus: booking.paymentStatus,
                 },
                 tollCharges: lead.tollCharges,
                 parkingCharges: lead.parkingCharges,
                 otherCharges: lead.otherCharges,
+                otherChargeItems: pickOtherChargeItems(lead),
                 extrasSum,
+                completeFare: completeTotals
+                    ? completeTotals.grandTotal
+                    : booking.totalAmount,
             },
             message: "Driver settlement saved",
         });

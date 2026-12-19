@@ -409,7 +409,7 @@ export default function AccountsCompleteReport() {
                       <p className="text-text-secondary">{r.gstPercent || 0}%</p>
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums font-semibold">
-                      {money(r.fareWithGst)}
+                      {money(r.tripTotal ?? r.fareWithGst)}
                     </td>
                     <td className="px-2 py-2">{r.paymentMode || '—'}</td>
                     <td className="px-2 py-2">
@@ -439,7 +439,9 @@ export default function AccountsCompleteReport() {
                       <p className="text-text-secondary">{r.lastCustomerPaymentMethod || ''}</p>
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums font-medium">
-                      {money(r.driverFare)}
+                      {money(
+                        (Number(r.driverBaseFare) || 0) + (Number(r.driverExtras) || 0)
+                      )}
                     </td>
                     <td className="px-2 py-2 text-right tabular-nums text-emerald-700">
                       {money(r.driverPayoutPaid)}
