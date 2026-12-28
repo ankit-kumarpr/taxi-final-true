@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/designations/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: designations.delete
+url: "{{baseUrl}}/admin/designations/{{designationId}}"
+method: DELETE
+headers:
+  Accept: application/json
+order: 14000

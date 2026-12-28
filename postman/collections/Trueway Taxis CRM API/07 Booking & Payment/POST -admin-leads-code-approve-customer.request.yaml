@@ -1,0 +1,18 @@
+$kind: http-request
+name: POST /admin/leads/:code/approve-customer
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.bookings_confirm,leads.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/approve-customer"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "customerType": "UNVERIFIED"
+    }
+order: 1000

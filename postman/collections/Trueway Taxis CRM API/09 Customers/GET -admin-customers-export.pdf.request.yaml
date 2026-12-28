@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/customers/export.pdf
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: customers.view
+url: "{{baseUrl}}/admin/customers/export.pdf"
+method: GET
+headers:
+  Accept: application/json
+order: 4000

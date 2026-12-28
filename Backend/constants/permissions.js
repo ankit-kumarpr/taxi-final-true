@@ -28,6 +28,12 @@ const PERMISSION_GROUPS = [
             { key: "leads.bookings_confirm", label: "Confirm booking" },
             { key: "leads.bookings_complete", label: "Complete booking / trip" },
             { key: "leads.bookings_cancel", label: "Cancel booking" },
+            { key: "leads.feedback", label: "Submit and manage lead feedback" },
+            { key: "feedback_types.view", label: "View feedback types" },
+            { key: "feedback_types.create", label: "Create feedback type" },
+            { key: "feedback_types.edit", label: "Edit feedback type" },
+            { key: "feedback_types.status", label: "Change feedback type status" },
+            { key: "feedback_types.delete", label: "Delete feedback type" },
         ],
     },
     {
@@ -111,6 +117,22 @@ const PERMISSION_GROUPS = [
         permissions: [
             { key: "accounts.view", label: "View accounts payment details" },
             { key: "accounts.export", label: "Export accounts PDF / Excel" },
+        ],
+    },
+    {
+        key: "website",
+        label: "Website",
+        permissions: [
+            { key: "blogs.view", label: "View blogs" },
+            { key: "blogs.create", label: "Create blog" },
+            { key: "blogs.edit", label: "Edit blog" },
+            { key: "blogs.status", label: "Change blog status" },
+            { key: "blogs.delete", label: "Delete blog" },
+            { key: "packages.view", label: "View packages" },
+            { key: "packages.create", label: "Create package" },
+            { key: "packages.edit", label: "Edit package" },
+            { key: "packages.status", label: "Change package status" },
+            { key: "packages.delete", label: "Delete package" },
         ],
     },
     {

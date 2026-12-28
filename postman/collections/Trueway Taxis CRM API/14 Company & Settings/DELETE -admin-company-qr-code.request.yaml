@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/company/qr-code
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: company.edit
+url: "{{baseUrl}}/admin/company/qr-code"
+method: DELETE
+headers:
+  Accept: application/json
+order: 6000

@@ -1,0 +1,11 @@
+$kind: http-request
+name: POST /admin/leads/:code/start-trip
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.bookings_confirm,leads.edit
+  No body required.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/start-trip"
+method: POST
+headers:
+  Accept: application/json
+order: 15000

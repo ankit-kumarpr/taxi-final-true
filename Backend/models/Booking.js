@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const crypto = require("crypto");
 
 const makeBookingCode = () => `bkg_${crypto.randomBytes(10).toString("hex")}`;
@@ -10,7 +10,7 @@ const BOOKING_STATUSES = ["CONFIRMED", "IN_TRIP", "COMPLETED", "CANCELLED"];
 const ASSIGNMENT_STATUSES = ["UNASSIGNED", "ASSIGNED"];
 const TRIP_STATUSES = ["NOT_STARTED", "STARTED", "COMPLETED"];
 
-const mediaSchema = new mongoose.Schema(
+const mediaSchema = new odm.Schema(
     {
         key: { type: String, default: "document", trim: true },
         name: { type: String, default: "", trim: true },
@@ -22,7 +22,7 @@ const mediaSchema = new mongoose.Schema(
         size: { type: Number, default: 0 },
         uploadedAt: { type: Date, default: Date.now },
         uploadedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -30,7 +30,7 @@ const mediaSchema = new mongoose.Schema(
     { _id: true }
 );
 
-const bookingSchema = new mongoose.Schema(
+const bookingSchema = new odm.Schema(
     {
         code: {
             type: String,
@@ -47,13 +47,13 @@ const bookingSchema = new mongoose.Schema(
             uppercase: true,
         },
         lead: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Lead",
             required: true,
             unique: true,
         },
         quotation: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Quotation",
             required: true,
         },
@@ -132,23 +132,23 @@ const bookingSchema = new mongoose.Schema(
             default: "UNASSIGNED",
         },
         vendor: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Vendor",
             default: null,
         },
         driver: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Driver",
             default: null,
         },
         vehicle: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Vehicle",
             default: null,
         },
         assignedAt: { type: Date, default: null },
         assignedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -171,7 +171,7 @@ const bookingSchema = new mongoose.Schema(
         driverPayoutLocked: { type: Boolean, default: false },
         driverPayoutLockedAt: { type: Date, default: null },
         driverPayoutLockedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -203,7 +203,7 @@ const bookingSchema = new mongoose.Schema(
                     uploadedAt: { type: Date, default: null },
                 },
                 recordedBy: {
-                    type: mongoose.Schema.Types.ObjectId,
+                    type: odm.Schema.Types.ObjectId,
                     ref: "User",
                     default: null,
                 },
@@ -214,7 +214,7 @@ const bookingSchema = new mongoose.Schema(
         fleetChangeReason: { type: String, default: "", trim: true },
         fleetChangedAt: { type: Date, default: null },
         fleetChangedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -227,25 +227,25 @@ const bookingSchema = new mongoose.Schema(
         },
         tripStartedAt: { type: Date, default: null },
         tripStartedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
         tripCompletedAt: { type: Date, default: null },
         tripCompletedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
 
         confirmedAt: { type: Date, default: null },
         confirmedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -266,7 +266,7 @@ bookingSchema.pre("validate", function () {
     if (!this.code) this.code = makeBookingCode();
 });
 
-module.exports = mongoose.model("Booking", bookingSchema);
+module.exports = odm.model("Booking", bookingSchema);
 module.exports.makeBookingCode = makeBookingCode;
 module.exports.PAYMENT_MODES = PAYMENT_MODES;
 module.exports.COLLECTION_TYPES = COLLECTION_TYPES;

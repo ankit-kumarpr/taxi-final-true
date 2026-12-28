@@ -1,0 +1,20 @@
+$kind: http-request
+name: POST /admin/leads/:code/razorpay/verify
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.payments,leads.bookings_confirm
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/razorpay/verify"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "razorpay_order_id": "{{razorpayOrderId}}",
+      "razorpay_payment_id": "{{razorpayPaymentId}}",
+      "razorpay_signature": "{{razorpaySignature}}"
+    }
+order: 12000

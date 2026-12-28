@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const VendorType = require("../models/VendorType");
 const Vendor = require("../models/Vendor");
 
@@ -79,7 +79,7 @@ const getVendorTypes = async (req, res, next) => {
 // GET /admin/vendor-types/details/:id
 const getVendorTypeById = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid vendor type ID format" });
         }
 
@@ -97,7 +97,7 @@ const getVendorTypeById = async (req, res, next) => {
 // PATCH /admin/vendor-types/update/:id
 const updateVendorType = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid vendor type ID format" });
         }
 
@@ -127,7 +127,7 @@ const updateVendorType = async (req, res, next) => {
 // PATCH /admin/vendor-types/status/:id
 const changeVendorTypeStatus = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid vendor type ID format" });
         }
 
@@ -153,7 +153,7 @@ const changeVendorTypeStatus = async (req, res, next) => {
 // DELETE /admin/vendor-types/:id
 const deleteVendorType = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid vendor type ID format" });
         }
 

@@ -1,0 +1,11 @@
+$kind: http-request
+name: POST /admin/leads/:code/quotations/:quotationId/accept
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.quotations,leads.edit
+  No body required.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}/accept"
+method: POST
+headers:
+  Accept: application/json
+order: 11000

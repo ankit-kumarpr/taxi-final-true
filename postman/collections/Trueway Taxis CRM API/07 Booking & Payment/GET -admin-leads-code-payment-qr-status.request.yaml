@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/leads/:code/payment-qr/status
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.payments,leads.bookings_confirm,leads.view
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/payment-qr/status"
+method: GET
+headers:
+  Accept: application/json
+order: 14000

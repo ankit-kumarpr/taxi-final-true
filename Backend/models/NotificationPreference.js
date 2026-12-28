@@ -1,10 +1,10 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const { DEFAULT_PREFERENCES } = require("../constants/notificationTypes");
 
-const notificationPreferenceSchema = new mongoose.Schema(
+const notificationPreferenceSchema = new odm.Schema(
     {
         user: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             required: true,
             unique: true,
@@ -21,4 +21,4 @@ const notificationPreferenceSchema = new mongoose.Schema(
     { timestamps: true }
 );
 
-module.exports = mongoose.model("NotificationPreference", notificationPreferenceSchema);
+module.exports = odm.model("NotificationPreference", notificationPreferenceSchema);

@@ -1,0 +1,21 @@
+$kind: http-request
+name: POST /admin/permissions
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: permissions.manage
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/permissions"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "key": "reports.view",
+      "label": "View reports",
+      "groupKey": "reports",
+      "groupLabel": "Reports"
+    }
+order: 28000

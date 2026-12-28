@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/drivers/:code
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: drivers.delete
+url: "{{baseUrl}}/admin/drivers/{{driverCode}}"
+method: DELETE
+headers:
+  Accept: application/json
+order: 23000

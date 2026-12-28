@@ -1,0 +1,13 @@
+$kind: http-request
+name: GET /admin/drivers/list
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: drivers.view,vehicles.view,vehicles.create,vehicles.edit
+url: "{{baseUrl}}/admin/drivers/list?page=1&limit=10"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  page: "1"
+  limit: "10"
+order: 15000

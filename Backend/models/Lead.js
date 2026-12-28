@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const crypto = require("crypto");
 
 const makeLeadCode = () => `led_${crypto.randomBytes(10).toString("hex")}`;
@@ -45,7 +45,7 @@ const LEAD_STATUS_TRANSITIONS = {
     CANCELLED: [],
 };
 
-const leadSchema = new mongoose.Schema(
+const leadSchema = new odm.Schema(
     {
         code: {
             type: String,
@@ -71,12 +71,12 @@ const leadSchema = new mongoose.Schema(
             lowercase: true,
         },
         tripType: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "TripType",
             required: true,
         },
         vehicleCategory: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "CarCategory",
             default: null,
         },
@@ -99,7 +99,7 @@ const leadSchema = new mongoose.Schema(
         dropLocation: { type: String, required: true, trim: true },
         /** Auto-detected from pickupLocation via geocode + zone polygons */
         zone: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Zone",
             default: null,
         },
@@ -121,7 +121,7 @@ const leadSchema = new mongoose.Schema(
             default: "NEW",
         },
         assignedTo: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -129,17 +129,17 @@ const leadSchema = new mongoose.Schema(
         customerApproved: { type: Boolean, default: false },
         customerApprovedAt: { type: Date, default: null },
         customerApprovedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
         acceptedQuotation: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Quotation",
             default: null,
         },
         booking: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Booking",
             default: null,
         },
@@ -157,14 +157,19 @@ const leadSchema = new mongoose.Schema(
             specialNotes: { type: String, default: "", trim: true },
             verifiedAt: { type: Date, default: null },
             verifiedBy: {
-                type: mongoose.Schema.Types.ObjectId,
+                type: odm.Schema.Types.ObjectId,
                 ref: "User",
                 default: null,
             },
         },
         /** Pre-confirmation payment plan */
         paymentConfig: {
-            type: mongoose.Schema.Types.Mixed,
+            type: odm.Schema.Types.Mixed,
+            default: null,
+        },
+        /** Razorpay payment link / QR sent to customer before confirm */
+        paymentRequest: {
+            type: odm.Schema.Types.Mixed,
             default: null,
         },
         /** Optional docs before booking confirm — copied onto Booking */
@@ -180,7 +185,7 @@ const leadSchema = new mongoose.Schema(
                     size: { type: Number, default: 0 },
                     uploadedAt: { type: Date, default: Date.now },
                     uploadedBy: {
-                        type: mongoose.Schema.Types.ObjectId,
+                        type: odm.Schema.Types.ObjectId,
                         ref: "User",
                         default: null,
                     },
@@ -191,27 +196,27 @@ const leadSchema = new mongoose.Schema(
         lostReason: { type: String, default: "", trim: true },
         lostNotes: { type: String, default: "", trim: true },
         lostAt: { type: Date, default: null },
-        lostBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+        lostBy: { type: odm.Schema.Types.ObjectId, ref: "User", default: null },
         cancelReason: { type: String, default: "", trim: true },
         cancelNotes: { type: String, default: "", trim: true },
         cancelledAt: { type: Date, default: null },
-        cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+        cancelledBy: { type: odm.Schema.Types.ObjectId, ref: "User", default: null },
         /** Frozen at cancel time so history stays even if employee changes role later */
         cancelledBySnapshot: {
-            userId: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+            userId: { type: odm.Schema.Types.ObjectId, ref: "User", default: null },
             name: { type: String, default: "", trim: true },
             email: { type: String, default: "", trim: true },
             designation: { type: String, default: "", trim: true },
             department: { type: String, default: "", trim: true },
         },
         convertedCustomer: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Customer",
             default: null,
         },
         convertedAt: { type: Date, default: null },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -233,7 +238,7 @@ leadSchema.pre("validate", function () {
     if (!this.code) this.code = makeLeadCode();
 });
 
-module.exports = mongoose.model("Lead", leadSchema);
+module.exports = odm.model("Lead", leadSchema);
 module.exports.makeLeadCode = makeLeadCode;
 module.exports.LEAD_SOURCES = LEAD_SOURCES;
 module.exports.LEAD_STATUSES = LEAD_STATUSES;

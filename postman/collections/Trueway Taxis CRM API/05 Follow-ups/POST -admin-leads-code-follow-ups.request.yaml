@@ -1,0 +1,22 @@
+$kind: http-request
+name: POST /admin/leads/:code/follow-ups
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.followups,leads.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/follow-ups"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "followUpDate": "2026-12-22",
+      "followUpTime": "11:00 AM",
+      "followUpType": "PHONE_CALL",
+      "purpose": "Confirm travel date",
+      "discussionNotes": "Customer asked for SUV fare"
+    }
+order: 4000

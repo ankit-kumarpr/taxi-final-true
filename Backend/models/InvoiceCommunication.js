@@ -1,17 +1,17 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
 const CHANNELS = ["WHATSAPP", "EMAIL", "SMS"];
 
-const invoiceCommunicationSchema = new mongoose.Schema(
+const invoiceCommunicationSchema = new odm.Schema(
     {
         invoice: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Invoice",
             required: true,
             index: true,
         },
         lead: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Lead",
             required: true,
             index: true,
@@ -33,7 +33,7 @@ const invoiceCommunicationSchema = new mongoose.Schema(
         failureReason: { type: String, default: "" },
         shareUrl: { type: String, default: "" },
         initiatedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -44,5 +44,5 @@ const invoiceCommunicationSchema = new mongoose.Schema(
 
 invoiceCommunicationSchema.index({ invoice: 1, createdAt: -1 });
 
-module.exports = mongoose.model("InvoiceCommunication", invoiceCommunicationSchema);
+module.exports = odm.model("InvoiceCommunication", invoiceCommunicationSchema);
 module.exports.CHANNELS = CHANNELS;

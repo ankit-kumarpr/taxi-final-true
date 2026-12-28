@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/api-settings
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: api_keys.view,api_keys.edit
+url: "{{baseUrl}}/admin/api-settings"
+method: GET
+headers:
+  Accept: application/json
+order: 7000

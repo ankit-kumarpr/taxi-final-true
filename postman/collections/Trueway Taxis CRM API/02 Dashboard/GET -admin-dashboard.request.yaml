@@ -1,0 +1,12 @@
+$kind: http-request
+name: GET /admin/dashboard
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: dashboard.view,leads.view,staff.view
+url: "{{baseUrl}}/admin/dashboard?range=7d"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  range: 7d
+order: 1000

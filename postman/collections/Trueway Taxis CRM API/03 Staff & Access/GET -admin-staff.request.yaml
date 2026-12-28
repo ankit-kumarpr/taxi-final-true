@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/staff
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: staff.view
+url: "{{baseUrl}}/admin/staff"
+method: GET
+headers:
+  Accept: application/json
+order: 16000

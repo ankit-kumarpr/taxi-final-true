@@ -28,6 +28,8 @@ import CarCategories from './pages/vehicles/CarCategories'
 
 import TripTypes from './pages/trips/TripTypes'
 import Zones from './pages/zones/Zones'
+import FeedbackTypes from './pages/feedback/FeedbackTypes'
+import FeedbackReport from './pages/feedback/FeedbackReport'
 
 import InvoicesList from './pages/invoices/InvoicesList'
 import QuotationsList from './pages/quotations/QuotationsList'
@@ -53,6 +55,12 @@ import Vendors from './pages/vendors/Vendors'
 import VendorForm from './pages/vendors/VendorForm'
 import VendorDetail from './pages/vendors/VendorDetail'
 import VendorTypes from './pages/vendors/VendorTypes'
+import BlogsList from './pages/website/BlogsList'
+import BlogForm from './pages/website/BlogForm'
+import BlogDetail from './pages/website/BlogDetail'
+import PackagesList from './pages/website/PackagesList'
+import PackageForm from './pages/website/PackageForm'
+import PackageDetail from './pages/website/PackageDetail'
 
 export default function App() {
   return (
@@ -80,6 +88,13 @@ export default function App() {
             <Route element={<RequirePermission permissions={['leads.edit']} />}>
               <Route path="leads/:code/edit" element={<LeadForm />} />
             </Route>
+            <Route element={<RequirePermission permissions={['leads.view', 'leads.feedback']} />}>
+              <Route path="feedback" element={<FeedbackReport />} />
+            </Route>
+            <Route element={<RequirePermission permissions={['feedback_types.view']} />}>
+              <Route path="feedback-types" element={<FeedbackTypes />} />
+            </Route>
+
             <Route element={<RequirePermission permissions={['leads.view']} />}>
               <Route path="leads" element={<LeadsList />} />
               <Route path="leads/:code" element={<LeadDetail />} />
@@ -207,6 +222,28 @@ export default function App() {
           </Route>
           <Route element={<RequirePermission permissions={['vendor_types.view']} />}>
             <Route path="vendor-types" element={<VendorTypes />} />
+          </Route>
+
+          <Route element={<RequirePermission permissions={['blogs.create']} />}>
+            <Route path="website/blogs/new" element={<BlogForm />} />
+          </Route>
+          <Route element={<RequirePermission permissions={['blogs.edit']} />}>
+            <Route path="website/blogs/:id/edit" element={<BlogForm />} />
+          </Route>
+          <Route element={<RequirePermission permissions={['blogs.view']} />}>
+            <Route path="website/blogs" element={<BlogsList />} />
+            <Route path="website/blogs/:id" element={<BlogDetail />} />
+          </Route>
+
+          <Route element={<RequirePermission permissions={['packages.create']} />}>
+            <Route path="website/packages/new" element={<PackageForm />} />
+          </Route>
+          <Route element={<RequirePermission permissions={['packages.edit']} />}>
+            <Route path="website/packages/:id/edit" element={<PackageForm />} />
+          </Route>
+          <Route element={<RequirePermission permissions={['packages.view']} />}>
+            <Route path="website/packages" element={<PackagesList />} />
+            <Route path="website/packages/:id" element={<PackageDetail />} />
           </Route>
 
           <Route path="settings" element={<Settings />} />

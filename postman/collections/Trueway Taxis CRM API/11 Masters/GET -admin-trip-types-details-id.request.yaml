@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/trip-types/details/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: trip_types.view
+url: "{{baseUrl}}/admin/trip-types/details/{{tripTypeId}}"
+method: GET
+headers:
+  Accept: application/json
+order: 3000

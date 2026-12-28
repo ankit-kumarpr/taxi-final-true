@@ -1,0 +1,8 @@
+$kind: http-request
+name: GET /admin/notifications/unread-count
+description: "Auth: Bearer {{accessToken}}"
+url: "{{baseUrl}}/admin/notifications/unread-count"
+method: GET
+headers:
+  Accept: application/json
+order: 2000

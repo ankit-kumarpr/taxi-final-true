@@ -1,0 +1,8 @@
+$kind: http-request
+name: GET /admin/notifications/preferences
+description: "Auth: Bearer {{accessToken}}"
+url: "{{baseUrl}}/admin/notifications/preferences"
+method: GET
+headers:
+  Accept: application/json
+order: 3000

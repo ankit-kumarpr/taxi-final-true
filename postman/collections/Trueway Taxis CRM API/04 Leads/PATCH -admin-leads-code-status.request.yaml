@@ -1,0 +1,19 @@
+$kind: http-request
+name: PATCH /admin/leads/:code/status
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.status,leads.bookings_cancel,leads.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/status"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "status": "FOLLOW_UP",
+      "notes": "Customer asked to call tomorrow"
+    }
+order: 10000

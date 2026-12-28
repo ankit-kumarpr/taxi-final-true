@@ -1,0 +1,27 @@
+$kind: http-request
+name: PATCH /admin/drivers/update/:code
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: drivers.edit
+  This endpoint accepts multipart form-data. Attach files in: aadhaar, drivingLicence, others.
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/drivers/update/{{driverCode}}"
+method: PATCH
+headers:
+  Accept: application/json
+body:
+  type: formdata
+  content:
+    - type: text
+      key: phone
+      value: "9876543212"
+    - type: file
+      key: aadhaar
+      src: []
+    - type: file
+      key: drivingLicence
+      src: []
+    - type: file
+      key: others
+      src: []
+order: 19000

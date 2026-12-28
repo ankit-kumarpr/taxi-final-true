@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/accounts/complete-report/export.xlsx
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: accounts.export,accounts.view
+url: "{{baseUrl}}/admin/accounts/complete-report/export.xlsx"
+method: GET
+headers:
+  Accept: application/json
+order: 9000

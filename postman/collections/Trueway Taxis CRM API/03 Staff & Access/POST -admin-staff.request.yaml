@@ -1,0 +1,36 @@
+$kind: http-request
+name: POST /admin/staff
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: staff.create
+  This endpoint accepts multipart form-data. Attach files in: documents.
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/staff"
+method: POST
+headers:
+  Accept: application/json
+body:
+  type: formdata
+  content:
+    - type: text
+      key: name
+      value: Staff User
+    - type: text
+      key: email
+      value: staff@example.com
+    - type: text
+      key: phone
+      value: "9876543211"
+    - type: text
+      key: password
+      value: "{{password}}"
+    - type: text
+      key: department
+      value: "{{departmentId}}"
+    - type: text
+      key: designation
+      value: "{{designationId}}"
+    - type: file
+      key: documents
+      src: []
+order: 20000

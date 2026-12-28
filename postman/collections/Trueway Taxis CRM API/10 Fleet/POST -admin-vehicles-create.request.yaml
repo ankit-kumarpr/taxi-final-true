@@ -1,0 +1,27 @@
+$kind: http-request
+name: POST /admin/vehicles/create
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vehicles.create
+  This endpoint accepts multipart form-data. Attach files in: images.
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/vehicles/create"
+method: POST
+headers:
+  Accept: application/json
+body:
+  type: formdata
+  content:
+    - type: text
+      key: vehicleNumber
+      value: UK07TA1234
+    - type: text
+      key: makerModel
+      value: Innova
+    - type: text
+      key: category
+      value: "{{carCategoryId}}"
+    - type: file
+      key: images
+      src: []
+order: 31000

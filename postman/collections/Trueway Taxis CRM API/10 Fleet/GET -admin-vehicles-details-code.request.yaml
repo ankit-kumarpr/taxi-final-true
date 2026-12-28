@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/vehicles/details/:code
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vehicles.view
+url: "{{baseUrl}}/admin/vehicles/details/{{vehicleCode}}"
+method: GET
+headers:
+  Accept: application/json
+order: 35000

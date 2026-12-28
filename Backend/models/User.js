@@ -1,7 +1,7 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const bcrypt = require("bcryptjs");
 
-const addressSchema = new mongoose.Schema(
+const addressSchema = new odm.Schema(
     {
         city: { type: String, required: true },
         state: { type: String, required: true },
@@ -13,7 +13,7 @@ const addressSchema = new mongoose.Schema(
     { _id: false }
 );
 
-const employeeDocumentSchema = new mongoose.Schema(
+const employeeDocumentSchema = new odm.Schema(
     {
         name: { type: String, required: true, trim: true },
         url: { type: String, required: true },
@@ -27,7 +27,7 @@ const employeeDocumentSchema = new mongoose.Schema(
     { _id: true }
 );
 
-const userSchema = new mongoose.Schema(
+const userSchema = new odm.Schema(
     {
         name: { type: String, required: true },
         /** Business unique ID — e.g. TWEMP0001 */
@@ -54,12 +54,12 @@ const userSchema = new mongoose.Schema(
         },
         address: { type: addressSchema, required: true },
         department: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Department",
             default: null,
         },
         designation: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Designation",
             default: null,
         },
@@ -91,7 +91,7 @@ const userSchema = new mongoose.Schema(
         loginFailedAttempts: { type: Number, default: 0 },
         loginLockUntil: { type: Date, default: null },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -106,7 +106,8 @@ userSchema.pre("save", async function () {
 });
 
 userSchema.methods.matchPassword = async function (enteredPassword) {
-    return await bcrypt.compare(enteredPassword, this.password);
+    if (!this.password || enteredPassword == null) return false;
+    return await bcrypt.compare(String(enteredPassword), this.password);
 };
 
-module.exports = mongoose.model("User", userSchema);
+module.exports = odm.model("User", userSchema);

@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/leads/export.xlsx
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.view
+url: "{{baseUrl}}/admin/leads/export.xlsx"
+method: GET
+headers:
+  Accept: application/json
+order: 6000

@@ -1,10 +1,10 @@
 /* Make vendor email unique+sparse so login-less vendors are allowed */
 require("dotenv").config({ path: require("path").join(__dirname, "..", ".env") });
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
 (async () => {
-    await mongoose.connect(process.env.MONGOURL);
-    const col = mongoose.connection.collection("vendors");
+    await odm.connect();
+    const col = odm.connection.collection("vendors");
     const indexes = await col.indexes();
     console.log(
         "before",
@@ -34,7 +34,7 @@ const mongoose = require("mongoose");
         "after",
         (await col.indexes()).filter((i) => i.key && i.key.email)
     );
-    await mongoose.disconnect();
+    await odm.disconnect();
 })().catch((e) => {
     console.error(e);
     process.exit(1);

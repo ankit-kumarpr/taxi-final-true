@@ -368,6 +368,12 @@ export const createRazorpayOrder = (code, body = {}) =>
 export const verifyRazorpayPayment = (code, body) =>
   apiRequest(`/admin/leads/${code}/razorpay/verify`, { method: 'POST', body })
 
+export const sendPaymentQr = (code, body = {}) =>
+  apiRequest(`/admin/leads/${code}/payment-qr/send`, { method: 'POST', body })
+
+export const getPaymentQrStatus = (code) =>
+  apiRequest(`/admin/leads/${code}/payment-qr/status`)
+
 function loadRazorpayScript() {
   return new Promise((resolve, reject) => {
     if (window.Razorpay) {

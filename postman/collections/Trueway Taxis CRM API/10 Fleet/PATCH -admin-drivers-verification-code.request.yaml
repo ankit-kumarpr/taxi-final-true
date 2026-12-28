@@ -1,0 +1,18 @@
+$kind: http-request
+name: PATCH /admin/drivers/verification/:code
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: drivers.verify
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/drivers/verification/{{driverCode}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "verificationStatus": "VERIFIED"
+    }
+order: 21000

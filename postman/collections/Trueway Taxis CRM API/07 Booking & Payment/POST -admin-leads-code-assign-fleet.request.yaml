@@ -1,0 +1,20 @@
+$kind: http-request
+name: POST /admin/leads/:code/assign-fleet
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.bookings_confirm,leads.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/assign-fleet"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "driverId": "{{driverId}}",
+      "vehicleId": "{{vehicleId}}",
+      "driverFare": 3000
+    }
+order: 8000

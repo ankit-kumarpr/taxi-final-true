@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/company/logo
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: company.edit
+url: "{{baseUrl}}/admin/company/logo"
+method: DELETE
+headers:
+  Accept: application/json
+order: 5000

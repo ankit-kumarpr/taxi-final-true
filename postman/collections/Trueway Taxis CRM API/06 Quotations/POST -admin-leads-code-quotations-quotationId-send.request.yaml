@@ -1,0 +1,21 @@
+$kind: http-request
+name: POST /admin/leads/:code/quotations/:quotationId/send
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.quotations_send,leads.quotations,leads.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}/send"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "channels": [
+        "EMAIL"
+      ],
+      "emailTo": "rahul@example.com"
+    }
+order: 10000

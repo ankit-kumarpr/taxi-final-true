@@ -1,7 +1,8 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const XLSX = require("xlsx");
 const PDFDocument = require("pdfkit");
 const PaymentRecord = require("../models/PaymentRecord");
+const cache = require("../db/cache");
 const { PAYMENT_METHODS } = require("../models/PaymentRecord");
 const Lead = require("../models/Lead");
 const Booking = require("../models/Booking");
@@ -287,7 +288,7 @@ const buildPaymentFilter = async (query = {}) => {
     }
 
     if (driver) {
-        if (mongoose.Types.ObjectId.isValid(driver)) {
+        if (odm.Types.ObjectId.isValid(driver)) {
             filter.driver = driver;
         } else {
             filter.driverName = { $regex: escapeRegex(driver), $options: "i" };
@@ -450,29 +451,16 @@ const applyPostFilters = (rows, { collectionType, customerType } = {}) => {
  * Global Company → Driver totals from bookings (not limited to payment-record rows).
  */
 const computeDriverPayoutTotals = async () => {
-    const bookings = await Booking.find({
+    const cached = cache.get("accounts:payout-totals");
+    if (cached) return cached;
+
+    const filter = {
         $or: [
             { driverFare: { $gt: 0 } },
             { driverShare: { $gt: 0 } },
             { driverAdvancePaid: { $gt: 0 } },
         ],
-    })
-        .select(
-            "lead driverFare driverShare driverAdvancePaid driverPending driverPayoutPaid driverPayoutStatus driverPayoutLocked"
-        )
-        .lean();
-
-    const leadIds = [
-        ...new Set(
-            bookings.map((b) => String(b.lead || "")).filter((id) => id && id !== "null")
-        ),
-    ];
-    const leads = leadIds.length
-        ? await Lead.find({ _id: { $in: leadIds } })
-              .select("tollCharges parkingCharges otherCharges")
-              .lean()
-        : [];
-    const leadMap = Object.fromEntries(leads.map((l) => [String(l._id), l]));
+    };
 
     let driverPayable = 0;
     let driverPaid = 0;
@@ -480,22 +468,51 @@ const computeDriverPayoutTotals = async () => {
     let pendingTripCount = 0;
     let paidTripCount = 0;
     let partialTripCount = 0;
+    let skip = 0;
+    const batchSize = 500;
 
-    for (const b of bookings) {
-        const owed = owedToDriver(b, leadMap[String(b.lead)]);
-        if (!(owed > 0)) continue;
-        const paid = round2(b.driverPayoutPaid || 0);
-        const pending = Math.max(0, round2(owed - paid));
-        const status = computePayoutStatus(owed, paid);
-        driverOwed = round2(driverOwed + owed);
-        driverPaid = round2(driverPaid + paid);
-        driverPayable = round2(driverPayable + pending);
-        if (status === "PAID") paidTripCount += 1;
-        else if (status === "PARTIAL") partialTripCount += 1;
-        else pendingTripCount += 1;
+    while (true) {
+        const bookings = await Booking.find(filter)
+            .select(
+                "lead driverFare driverShare driverAdvancePaid driverPending driverPayoutPaid driverPayoutStatus driverPayoutLocked"
+            )
+            .sort({ _id: 1 })
+            .skip(skip)
+            .limit(batchSize)
+            .lean();
+        if (!bookings.length) break;
+
+        const leadIds = [
+            ...new Set(
+                bookings.map((b) => String(b.lead || "")).filter((id) => id && id !== "null")
+            ),
+        ];
+        const leads = leadIds.length
+            ? await Lead.find({ _id: { $in: leadIds } })
+                  .select("tollCharges parkingCharges otherCharges")
+                  .lean()
+            : [];
+        const leadMap = Object.fromEntries(leads.map((l) => [String(l._id), l]));
+
+        for (const b of bookings) {
+            const owed = owedToDriver(b, leadMap[String(b.lead)]);
+            if (!(owed > 0)) continue;
+            const paid = round2(b.driverPayoutPaid || 0);
+            const pending = Math.max(0, round2(owed - paid));
+            const status = computePayoutStatus(owed, paid);
+            driverOwed = round2(driverOwed + owed);
+            driverPaid = round2(driverPaid + paid);
+            driverPayable = round2(driverPayable + pending);
+            if (status === "PAID") paidTripCount += 1;
+            else if (status === "PARTIAL") partialTripCount += 1;
+            else pendingTripCount += 1;
+        }
+
+        if (bookings.length < batchSize) break;
+        skip += batchSize;
     }
 
-    return {
+    const totals = {
         driverPayable,
         driverPaid,
         driverOwed,
@@ -504,6 +521,8 @@ const computeDriverPayoutTotals = async () => {
         partialTripCount,
         tripCount: paidTripCount + partialTripCount + pendingTripCount,
     };
+    cache.set("accounts:payout-totals", totals, 15000);
+    return totals;
 };
 
 /** Commission = trip fare (ex-GST) − driver fare. Not a fixed % split. */
@@ -1180,10 +1199,10 @@ const recordDriverPayout = async (req, res, next) => {
 const updateDriverPayoutEntry = async (req, res, next) => {
     try {
         const { bookingId, entryId } = req.params;
-        if (!mongoose.Types.ObjectId.isValid(bookingId)) {
+        if (!odm.Types.ObjectId.isValid(bookingId)) {
             return res.status(400).json({ success: false, message: "Invalid booking id" });
         }
-        if (!mongoose.Types.ObjectId.isValid(entryId)) {
+        if (!odm.Types.ObjectId.isValid(entryId)) {
             return res.status(400).json({ success: false, message: "Invalid entry id" });
         }
 
@@ -1342,7 +1361,7 @@ const unlockDriverPayout = async (req, res, next) => {
             });
         }
         const id = req.params.bookingId;
-        if (!mongoose.Types.ObjectId.isValid(id)) {
+        if (!odm.Types.ObjectId.isValid(id)) {
             return res.status(400).json({ success: false, message: "Invalid booking id" });
         }
         const booking = await Booking.findById(id);

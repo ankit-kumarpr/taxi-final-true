@@ -1,0 +1,20 @@
+$kind: http-request
+name: POST /admin/leads/:code/follow-ups/:followUpId/reschedule
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.followups,leads.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/follow-ups/{{followUpId}}/reschedule"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "followUpDate": "2026-12-23",
+      "followUpTime": "12:00",
+      "notes": "Customer not reachable"
+    }
+order: 8000

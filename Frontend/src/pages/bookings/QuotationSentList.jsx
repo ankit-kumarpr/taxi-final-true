@@ -23,11 +23,11 @@ import {
   buildPaymentRecordFormData,
   confirmBooking,
   getRazorpayStatus,
-  payWithRazorpay,
+  getPaymentQrStatus,
 } from '../../api/leads'
+import PaymentQrPanel from '../../components/ui/PaymentQrPanel'
 import CustomerTypeBadge, { customerTypeLabel } from '../../components/ui/CustomerTypeBadge'
 import { calcTotalDays, formatCurrency, formatDate, formatTravelRange } from '../../utils/format'
-import { SKIP_RAZORPAY } from '../../utils/paymentFlags'
 
 const PAYMENT_METHODS = ['RAZORPAY', 'UPI', 'BANK_TRANSFER', 'CASH', 'CARD', 'OTHER']
 
@@ -66,6 +66,7 @@ export default function QuotationSentList() {
   const [confirmTarget, setConfirmTarget] = useState(null)
   const [confirmBusy, setConfirmBusy] = useState(false)
   const [razorpayReady, setRazorpayReady] = useState(false)
+  const [qrPayStatus, setQrPayStatus] = useState('')
   const [payConfig, setPayConfig] = useState(defaultPayConfig())
   const [payForm, setPayForm] = useState({
     amount: '',
@@ -173,6 +174,7 @@ export default function QuotationSentList() {
 
   const openConfirmModal = async (row) => {
     setConfirmTarget(row)
+    setQrPayStatus('')
     setPayConfig(defaultPayConfig())
     const total =
       Number(row.acceptedQuotation?.grandTotal) || Number(row.quotationAmount) || 0
@@ -258,14 +260,13 @@ export default function QuotationSentList() {
         )
       }
 
-      if (!SKIP_RAZORPAY && payForm.paymentMethod === 'RAZORPAY' && amt > 0) {
-        if (!razorpayReady) throw new Error('Razorpay is not configured')
-        await payWithRazorpay(code, {
-          amount: amt,
-          paidTo: payConfig.paymentMode === 'DRIVER' ? 'DRIVER' : 'COMPANY',
-          paymentConfig: payConfig,
-          paymentTotalAmount: bookingAmount,
-        })
+      if (payForm.paymentMethod === 'RAZORPAY' && amt > 0) {
+        const qrJson = await getPaymentQrStatus(code)
+        const qrStatus = String(qrJson.data?.paymentRequest?.status || '').toUpperCase()
+        setQrPayStatus(qrStatus)
+        if (qrStatus !== 'PAID') {
+          throw new Error('Wait until payment status is Paid, then confirm')
+        }
       }
 
       await confirmBooking(code)
@@ -541,7 +542,11 @@ export default function QuotationSentList() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={confirmBusy || !(bookingAmount > 0)}
+              disabled={
+                confirmBusy ||
+                !(bookingAmount > 0) ||
+                (payForm.paymentMethod === 'RAZORPAY' && qrPayStatus !== 'PAID')
+              }
               onClick={runConfirmBooking}
             >
               {confirmBusy ? 'Confirming…' : 'Confirm booking'}
@@ -734,15 +739,47 @@ export default function QuotationSentList() {
             ) : null}
 
             {payForm.paymentMethod === 'RAZORPAY' ? (
-              <div className="rounded-lg border border-border bg-surface-muted p-3">
-                <p className="text-[12px] text-text-secondary">
-                  {SKIP_RAZORPAY
-                    ? 'Razorpay skipped — Confirm moves lead to Unassigned without opening checkout.'
-                    : razorpayReady
-                      ? 'Razorpay ready — Confirm will open checkout, then move lead to Unassigned.'
-                      : 'Razorpay keys missing. Use Cash/UPI or add keys in API Keys settings.'}
-                </p>
-              </div>
+              <PaymentQrPanel
+                leadCode={confirmTarget?.code}
+                amount={Number(payForm.amount) || 0}
+                paidTo={payConfig.paymentMode === 'DRIVER' ? 'DRIVER' : 'COMPANY'}
+                disabled={confirmBusy || !razorpayReady}
+                addToast={addToast}
+                onStatus={(req) => setQrPayStatus(String(req?.status || '').toUpperCase())}
+                prepare={async () => {
+                  const code = confirmTarget.code
+                  let qid =
+                    confirmTarget.acceptedQuotation?.id ||
+                    (await resolveQuotationId(confirmTarget))
+                  if (!qid) throw new Error('Accept a quotation first')
+                  if (!confirmTarget.acceptedQuotation?.id) {
+                    await acceptQuotation(code, qid)
+                  }
+                  await saveFinalTrip(code, {
+                    locationsSameAsLead: true,
+                    travelDate: confirmTarget.travelDate
+                      ? String(confirmTarget.travelDate).slice(0, 10)
+                      : undefined,
+                    travelEndDate: confirmTarget.travelEndDate
+                      ? String(confirmTarget.travelEndDate).slice(0, 10)
+                      : undefined,
+                    pickupTime: confirmTarget.travelTime || '',
+                    travelType: confirmTarget.tripType?.name || '',
+                    vehicleType: confirmTarget.vehicleCategory?.name || '',
+                    totalDays: calcTotalDays(
+                      confirmTarget.travelDate,
+                      confirmTarget.travelEndDate,
+                      confirmTarget.totalDays || 1
+                    ),
+                    specialNotes: confirmTarget.remark || '',
+                  })
+                  await configurePayment(code, {
+                    ...payConfig,
+                    paymentTotalAmount: bookingAmount,
+                  })
+                  return code
+                }}
+              />
             ) : null}
           </div>
         </div>

@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/accounts/driver-payments
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: accounts.view,leads.payments,leads.view
+url: "{{baseUrl}}/admin/accounts/driver-payments"
+method: GET
+headers:
+  Accept: application/json
+order: 7000

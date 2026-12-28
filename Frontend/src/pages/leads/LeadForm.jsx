@@ -20,13 +20,13 @@ import {
   createQuotation,
   getLead,
   getRazorpayStatus,
-  payWithRazorpay,
   saveFinalTrip,
   sendQuotation,
   updateLead,
   LEAD_SOURCES,
 } from '../../api/leads'
 import { SKIP_RAZORPAY } from '../../utils/paymentFlags'
+import PaymentQrPanel from '../../components/ui/PaymentQrPanel'
 import CustomerTypeBadge, { customerTypeLabel } from '../../components/ui/CustomerTypeBadge'
 import { listCustomers } from '../../api/customers'
 import {
@@ -168,6 +168,8 @@ export default function LeadForm() {
   })
   const [razorpayReady, setRazorpayReady] = useState(false)
   const [payBusy, setPayBusy] = useState(false)
+  const [qrLeadCode, setQrLeadCode] = useState('')
+  const [qrPayStatus, setQrPayStatus] = useState('')
 
   const canCreateLead = !isEdit && (can('leads.create') || can('leads.edit'))
   const canConvertCustomer = can('leads.convert')
@@ -412,7 +414,7 @@ export default function LeadForm() {
   }, [isEdit, requiredAdvancePreview, payConfig.paymentMode])
 
   useEffect(() => {
-    if (isEdit || SKIP_RAZORPAY) return
+    if (isEdit) return
     getRazorpayStatus('led_new')
       .then((j) => setRazorpayReady(Boolean(j.data?.configured)))
       .catch(() => setRazorpayReady(false))
@@ -1254,6 +1256,98 @@ export default function LeadForm() {
     }
   }
 
+  const preparePaymentQrLead = async () => {
+    if (qrLeadCode) return qrLeadCode
+    if (isEdit || !canCreateLead) throw new Error('Cannot create lead')
+    if (!validate()) throw new Error('Fix the lead form first')
+    if (!(estimatedFare > 0) || !hasTripPrice) {
+      throw new Error('Set trip price before sending payment QR')
+    }
+    const body = { ...buildLeadBody(), ...paymentPayload() }
+    const leadJson = await createLead(body)
+    const leadCode = leadJson.data?.code || ''
+    if (!leadCode) throw new Error('Lead created but code missing')
+
+    const extras = extraChargesTotal()
+    const quoteJson = await createQuotation(leadCode, {
+      baseFare: Number(form.tripPrice),
+      gstPercent: form.gstPercent === '' ? 0 : Number(form.gstPercent) || 0,
+      tollCharges: Number(form.tollCharges) || 0,
+      parkingCharges: Number(form.parkingCharges) || 0,
+      otherCharges: sumOtherChargeItems(otherChargeItemsPayload(form.otherChargeItems)),
+      otherChargeItems: otherChargeItemsPayload(form.otherChargeItems),
+      additionalCharges: extras,
+      vehicleCategory: form.vehicleCategory || undefined,
+      customerEmail: form.email.trim() || undefined,
+      specialNotes: form.remark.trim(),
+      travelDate: form.travelDate || undefined,
+      travelEndDate: form.travelEndDate || null,
+      totalDays: Number(form.totalDays) || undefined,
+    })
+    const quotationId = quoteJson.data?.id || quoteJson.data?._id
+    if (!quotationId) throw new Error('Quotation created but id missing')
+    await sendQuotation(leadCode, quotationId, {
+      markAsSent: true,
+      skipDelivery: true,
+    })
+    await acceptQuotation(leadCode, quotationId)
+    await saveFinalTrip(leadCode, {
+      locationsSameAsLead: true,
+      travelDate: form.travelDate,
+      travelEndDate: needsEndDate ? form.travelEndDate : null,
+      pickupTime: `${form.timeHour}:${form.timeMinute} ${form.timePeriod}`,
+      travelType: selectedTripType?.name || '',
+      vehicleType: form.vehicleCategory || '',
+      totalDays: calcTotalDays(
+        form.travelDate,
+        needsEndDate ? form.travelEndDate : null,
+        1
+      ),
+      specialNotes: form.remark.trim(),
+    })
+    await configurePayment(leadCode, {
+      paymentMode: payConfig.paymentMode,
+      collectionType: payConfig.collectionType,
+      advancePercent: payConfig.advancePercent,
+      companyPercent: payConfig.companyPercent,
+      driverPercent: payConfig.driverPercent,
+      paymentTotalAmount: estimatedFare,
+    })
+    setQrLeadCode(leadCode)
+    return leadCode
+  }
+
+  const confirmAfterQrPayment = async () => {
+    if (!qrLeadCode) {
+      addToast('Send payment QR first', 'warning')
+      return
+    }
+    if (qrPayStatus !== 'PAID') {
+      addToast('Wait until payment status is Paid, then confirm', 'warning')
+      return
+    }
+    setPayBusy(true)
+    try {
+      await confirmBooking(qrLeadCode)
+      try {
+        await maybeCreateCustomer(qrLeadCode)
+      } catch (cerr) {
+        addToast(
+          cerr.message
+            ? `Booking confirmed, but customer create failed: ${cerr.message}`
+            : 'Booking confirmed, but customer create failed',
+          'warning'
+        )
+      }
+      addToast('Booking confirmed — moved to Unassigned', 'success')
+      navigate('/bookings/unassigned')
+    } catch (err) {
+      addToast(err.message || 'Confirm booking failed', 'error')
+    } finally {
+      setPayBusy(false)
+    }
+  }
+
   const resetPaymentFromFare = () => {
     setPayConfig({
       paymentMode: 'COMPANY',
@@ -1920,38 +2014,28 @@ export default function LeadForm() {
             ) : null}
 
             {payForm.paymentMethod === 'RAZORPAY' ? (
-              <div className="rounded-lg border border-border bg-surface-muted p-3 space-y-2">
-                <p className="text-[12px] text-text-secondary">
-                  {SKIP_RAZORPAY
-                    ? 'Payment gateway skipped — confirm booking straight to Unassigned. (Set VITE_SKIP_RAZORPAY=false to enable Razorpay.)'
-                    : razorpayReady
-                      ? payConfig.paymentMode === 'BOTH'
-                        ? `Razorpay — company share ₹${Number(payForm.amount) || 0} now; driver share later.`
-                        : 'Razorpay ready — pay online, then create lead.'
-                      : 'Razorpay keys missing. Add Key ID/Secret in API Keys settings (or .env).'}
-                </p>
+              <div className="space-y-2">
+                {!razorpayReady ? (
+                  <p className="text-[12px] text-text-secondary">
+                    Razorpay keys missing. Add Key ID/Secret in API Keys settings (or .env).
+                  </p>
+                ) : null}
+                <PaymentQrPanel
+                  leadCode={qrLeadCode}
+                  amount={Number(payForm.amount) || 0}
+                  paidTo={payConfig.paymentMode === 'DRIVER' ? 'DRIVER' : 'COMPANY'}
+                  disabled={saving || payBusy || !canCreateLead || !razorpayReady}
+                  prepare={preparePaymentQrLead}
+                  addToast={addToast}
+                  onStatus={(req) => setQrPayStatus(String(req?.status || '').toUpperCase())}
+                />
                 <button
                   type="button"
                   className="btn btn-primary"
-                  disabled={
-                    payBusy ||
-                    saving ||
-                    !canCreateLead ||
-                    (SKIP_RAZORPAY
-                      ? !(estimatedFare > 0) || !hasTripPrice
-                      : !razorpayReady || !(Number(payForm.amount) > 0))
-                  }
-                  onClick={handlePayWithRazorpay}
+                  disabled={payBusy || saving || qrPayStatus !== 'PAID'}
+                  onClick={confirmAfterQrPayment}
                 >
-                  {payBusy
-                    ? SKIP_RAZORPAY
-                      ? 'Confirming booking…'
-                      : 'Opening Razorpay…'
-                    : SKIP_RAZORPAY
-                      ? 'Confirm booking (skip payment)'
-                      : payConfig.paymentMode === 'BOTH'
-                        ? `Pay company ₹${Number(payForm.amount) || 0} with Razorpay`
-                        : `Pay ₹${Number(payForm.amount) || 0} with Razorpay`}
+                  {payBusy ? 'Confirming…' : 'Confirm booking'}
                 </button>
               </div>
             ) : null}

@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/departments/details/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: departments.view
+url: "{{baseUrl}}/admin/departments/details/{{departmentId}}"
+method: GET
+headers:
+  Accept: application/json
+order: 3000

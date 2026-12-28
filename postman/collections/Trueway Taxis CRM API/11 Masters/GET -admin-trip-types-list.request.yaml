@@ -1,0 +1,13 @@
+$kind: http-request
+name: GET /admin/trip-types/list
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: trip_types.view,trips.view,trips.create,trips.edit,leads.view,leads.create,leads.edit
+url: "{{baseUrl}}/admin/trip-types/list?page=1&limit=10"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  page: "1"
+  limit: "10"
+order: 2000

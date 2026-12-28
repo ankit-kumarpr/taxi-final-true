@@ -1,5 +1,5 @@
 const crypto = require("crypto");
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const XLSX = require("xlsx");
 const Vendor = require("../models/Vendor");
 const VendorType = require("../models/VendorType");
@@ -44,7 +44,7 @@ const SINGLE_DOC_KEYS = [
     "gstCertificate",
 ];
 
-/** Never expose Mongo _id in API payloads used by the SPA */
+/** Never expose record id in API payloads used by the SPA */
 const toPublic = (doc, globalShare = 80) => {
     if (!doc) return null;
     const obj = typeof doc.toObject === "function" ? doc.toObject() : { ...doc };
@@ -83,7 +83,7 @@ const ensureVendorCode = async (doc) => {
     return doc;
 };
 
-/** Resolve by opaque public code only (not Mongo ObjectId) */
+/** Resolve by opaque public code only (not record id) */
 const findVendorByCode = async (code, { withPassword = false } = {}) => {
     const ref = String(code || "").trim();
     if (!ref || !ref.startsWith("vnd_")) return null;
@@ -107,7 +107,7 @@ const buildFilter = (query) => {
     }
 
     if (vendorType) {
-        if (!mongoose.Types.ObjectId.isValid(vendorType)) {
+        if (!odm.Types.ObjectId.isValid(vendorType)) {
             const err = new Error("Invalid vendor type ID format");
             err.status = 400;
             throw err;
@@ -148,7 +148,7 @@ const validateCore = ({ name, vendorType, phone, email, username, password, isCr
         err.status = 400;
         throw err;
     }
-    if (!mongoose.Types.ObjectId.isValid(vendorType)) {
+    if (!odm.Types.ObjectId.isValid(vendorType)) {
         const err = new Error("Vendor type is required");
         err.status = 400;
         throw err;
@@ -433,22 +433,22 @@ const createVendor = async (req, res, next) => {
         const uploaded = await collectUploadedDocs(req);
         const uniqueId = await allocateUniqueId("vendor");
 
-        const doc = new Vendor();
+        const doc = {};
         applyPayload(doc, body, { phoneDigits, pincode }, true);
         doc.uniqueId = uniqueId;
         doc.documents = uploaded;
         doc.createdBy = req.user?._id || null;
-        await doc.save();
+        const savedDoc = await Vendor.create(doc);
 
-        const populated = await Vendor.findOne({ code: doc.code })
+        const populated = await Vendor.findOne({ code: savedDoc.code })
             .populate("vendorType", "name status")
             .lean();
 
         await notifyAdmins("VENDORS", {
             title: "New vendor",
-            message: `${doc.uniqueId || doc.code || ""} — ${doc.name || ""}`,
-            link: `/vendors/${doc.code}`,
-            meta: { vendorCode: doc.code },
+            message: `${savedDoc.uniqueId || savedDoc.code || ""} — ${savedDoc.name || ""}`,
+            link: `/vendors/${savedDoc.code}`,
+            meta: { vendorCode: savedDoc.code },
             excludeUserId: req.user?._id,
         });
 
@@ -621,23 +621,23 @@ const convertDriverToVendor = async (req, res, next) => {
         }
 
         const uniqueId = await allocateUniqueId("vendor");
-        const vendorDoc = new Vendor();
+        const vendorDoc = {};
         applyPayload(vendorDoc, payload, { phoneDigits, pincode }, true);
         vendorDoc.uniqueId = uniqueId;
         vendorDoc.documents = uploaded;
         vendorDoc.convertedFromDriver = driver._id;
         vendorDoc.createdBy = req.user?._id || null;
         vendorDoc.status = "ACTIVE";
-        await vendorDoc.save();
+        const savedVendorDoc = await Vendor.create(vendorDoc);
 
-        driver.convertedVendor = vendorDoc._id;
+        driver.convertedVendor = savedVendorDoc._id;
         driver.convertedAt = new Date();
         driver.status = "INACTIVE";
         // Clear employer assignment — they are now a vendor themselves
         driver.vendor = null;
         await driver.save();
 
-        const populated = await Vendor.findOne({ code: vendorDoc.code })
+        const populated = await Vendor.findOne({ code: savedVendorDoc.code })
             .populate("vendorType", "name status")
             .lean();
 
@@ -895,6 +895,7 @@ const exportVendors = async (req, res, next) => {
         const rows = await Vendor.find(filter)
             .populate("vendorType", "name")
             .sort({ createdAt: -1 })
+            .limit(5000)
             .lean();
 
         const sheetRows = rows.map((v, idx) => ({

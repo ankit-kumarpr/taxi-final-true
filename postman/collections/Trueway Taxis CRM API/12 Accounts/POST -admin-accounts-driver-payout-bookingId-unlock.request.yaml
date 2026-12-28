@@ -1,0 +1,11 @@
+$kind: http-request
+name: POST /admin/accounts/driver-payout/:bookingId/unlock
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: accounts.view,leads.payments
+  No body required.
+url: "{{baseUrl}}/admin/accounts/driver-payout/{{bookingId}}/unlock"
+method: POST
+headers:
+  Accept: application/json
+order: 12000

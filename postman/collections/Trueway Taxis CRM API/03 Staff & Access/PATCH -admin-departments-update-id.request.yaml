@@ -1,0 +1,19 @@
+$kind: http-request
+name: PATCH /admin/departments/update/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: departments.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/departments/update/{{departmentId}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Operations",
+      "description": "Updated"
+    }
+order: 4000

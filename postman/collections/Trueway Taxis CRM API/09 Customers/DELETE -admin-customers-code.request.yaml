@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/customers/:code
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: customers.delete
+url: "{{baseUrl}}/admin/customers/{{customerCode}}"
+method: DELETE
+headers:
+  Accept: application/json
+order: 8000

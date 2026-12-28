@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Designation = require("../models/Designation");
 const Department = require("../models/Department");
 
@@ -24,7 +24,7 @@ const createDesignation = async (req, res, next) => {
         }
 
         // Validate department ObjectId format
-        if (!mongoose.Types.ObjectId.isValid(department)) {
+        if (!odm.Types.ObjectId.isValid(department)) {
             return res.status(400).json({ success: false, message: "Invalid department ID format" });
         }
 
@@ -68,7 +68,7 @@ const getDesignations = async (req, res, next) => {
 
         // Validate department ObjectId before using as filter — prevents CastError → 500
         if (department) {
-            if (!mongoose.Types.ObjectId.isValid(department)) {
+            if (!odm.Types.ObjectId.isValid(department)) {
                 return res.status(400).json({ success: false, message: "Invalid department ID format" });
             }
             filter.department = department;
@@ -109,7 +109,7 @@ const getDesignations = async (req, res, next) => {
 // @access  Private/Admin
 const getDesignationById = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid designation ID format" });
         }
 
@@ -132,7 +132,7 @@ const getDesignationById = async (req, res, next) => {
 // @access  Private/Admin
 const getDesignationsByDepartment = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.departmentId)) {
+        if (!odm.Types.ObjectId.isValid(req.params.departmentId)) {
             return res.status(400).json({ success: false, message: "Invalid department ID format" });
         }
 
@@ -152,7 +152,7 @@ const getDesignationsByDepartment = async (req, res, next) => {
 // @access  Private/Admin
 const updateDesignation = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid designation ID format" });
         }
 
@@ -176,7 +176,7 @@ const updateDesignation = async (req, res, next) => {
         }
 
         if (department !== undefined) {
-            if (!mongoose.Types.ObjectId.isValid(department)) {
+            if (!odm.Types.ObjectId.isValid(department)) {
                 return res.status(400).json({
                     success: false,
                     message: "Invalid department ID format",
@@ -220,7 +220,7 @@ const updateDesignation = async (req, res, next) => {
 // @route   PUT /api/v1/admin/designations/:id/permissions
 const setDesignationPermissions = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid designation ID format" });
         }
         const { sanitizePermissionList } = require("../constants/permissions");
@@ -245,7 +245,7 @@ const setDesignationPermissions = async (req, res, next) => {
 // @access  Private/Admin
 const changeDesignationStatus = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid designation ID format" });
         }
 
@@ -272,7 +272,7 @@ const changeDesignationStatus = async (req, res, next) => {
 // @route   DELETE /api/v1/admin/designations/:id
 const deleteDesignation = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid designation ID format" });
         }
 

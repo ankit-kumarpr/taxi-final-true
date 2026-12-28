@@ -1,0 +1,27 @@
+$kind: http-request
+name: POST /admin/leads/:code/quotations
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.quotations,leads.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/quotations"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "customerName": "Rahul Sharma",
+      "customerPhone": "9876543210",
+      "pickupAddress": "Dehradun Railway Station",
+      "dropAddress": "Mussoorie",
+      "travelDate": "2026-12-25",
+      "vehicleCategory": "{{carCategoryId}}",
+      "baseFare": 4500,
+      "gstPercent": 5,
+      "tollCharges": 200,
+      "parkingCharges": 100
+    }
+order: 3000

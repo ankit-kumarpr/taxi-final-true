@@ -1,14 +1,14 @@
 require("dotenv").config();
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Lead = require("../models/Lead");
 
 (async () => {
-    const uri = process.env.MONGOURL || process.env.MONGODB_URI || process.env.MONGO_URI;
-    if (!uri) throw new Error("Missing MONGOURL");
-    await mongoose.connect(uri);
+    const uri = process.env.DATABASE_URL;
+    if (!uri) throw new Error("Missing DATABASE_URL");
+    await odm.connect();
     const r = await Lead.updateMany({ status: "CONVERTED" }, { $set: { status: "NEW" } });
     console.log("Updated leads:", r.modifiedCount ?? r.nModified ?? r);
-    await mongoose.disconnect();
+    await odm.disconnect();
 })().catch((e) => {
     console.error(e);
     process.exit(1);

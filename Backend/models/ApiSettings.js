@@ -1,7 +1,7 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
 /** Singleton — email SMTP + Razorpay credentials (secrets encrypted at rest) */
-const apiSettingsSchema = new mongoose.Schema(
+const apiSettingsSchema = new odm.Schema(
     {
         key: {
             type: String,
@@ -99,7 +99,7 @@ const apiSettingsSchema = new mongoose.Schema(
             },
         },
         updatedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -107,4 +107,4 @@ const apiSettingsSchema = new mongoose.Schema(
     { timestamps: true }
 );
 
-module.exports = mongoose.model("ApiSettings", apiSettingsSchema);
+module.exports = odm.model("ApiSettings", apiSettingsSchema);

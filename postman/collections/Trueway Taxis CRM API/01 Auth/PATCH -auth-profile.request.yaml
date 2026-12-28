@@ -1,0 +1,18 @@
+$kind: http-request
+name: PATCH /auth/profile
+description: |-
+  Auth: Bearer {{accessToken}}
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/auth/profile"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Admin User",
+      "phone": "9876543210"
+    }
+order: 7000

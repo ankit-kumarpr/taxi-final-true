@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Department = require("../models/Department");
 const Designation = require("../models/Designation");
 
@@ -23,7 +23,7 @@ const createDepartment = async (req, res, next) => {
             return res.status(400).json({ success: false, message: "Department name is required" });
         }
 
-        // Let MongoDB unique index enforce uniqueness — catch 11000 in global handler
+        // Let PostgreSQL unique index enforce uniqueness — catch 11000 in global handler
         const dept = await Department.create({
             name: name.trim(),
             createdBy: req.user._id,
@@ -87,8 +87,8 @@ const getDepartments = async (req, res, next) => {
 // @access  Private/Admin
 const getDepartmentById = async (req, res, next) => {
     try {
-        // Guard invalid ObjectId — prevents Mongoose CastError → 500
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        // Guard invalid record id — prevents CastError → 500
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid department ID format" });
         }
 
@@ -108,7 +108,7 @@ const getDepartmentById = async (req, res, next) => {
 // @access  Private/Admin
 const updateDepartment = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid department ID format" });
         }
 
@@ -149,7 +149,7 @@ const updateDepartment = async (req, res, next) => {
 // @access  Private/Admin
 const changeDepartmentStatus = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid department ID format" });
         }
 
@@ -176,7 +176,7 @@ const changeDepartmentStatus = async (req, res, next) => {
 // @route   DELETE /api/v1/admin/departments/:id
 const deleteDepartment = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid department ID format" });
         }
 

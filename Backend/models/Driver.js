@@ -1,9 +1,9 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const crypto = require("crypto");
 
 const makeDriverCode = () => `drv_${crypto.randomBytes(10).toString("hex")}`;
 
-const mediaSchema = new mongoose.Schema(
+const mediaSchema = new odm.Schema(
     {
         key: { type: String, required: true, trim: true },
         name: { type: String, default: "", trim: true },
@@ -18,7 +18,7 @@ const mediaSchema = new mongoose.Schema(
     { _id: true }
 );
 
-const driverSchema = new mongoose.Schema(
+const driverSchema = new odm.Schema(
     {
         code: {
             type: String,
@@ -55,7 +55,7 @@ const driverSchema = new mongoose.Schema(
         aadhaarNumber: { type: String, required: true, trim: true },
         /** Optional — a driver can belong to at most one vendor */
         vendor: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Vendor",
             default: null,
         },
@@ -78,7 +78,7 @@ const driverSchema = new mongoose.Schema(
         },
         /** Set when this driver is converted into a vendor account */
         convertedVendor: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Vendor",
             default: null,
         },
@@ -89,7 +89,7 @@ const driverSchema = new mongoose.Schema(
         /** aadhaar | drivingLicence | other */
         documents: { type: [mediaSchema], default: [] },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -108,6 +108,6 @@ driverSchema.pre("validate", function () {
     if (!this.code) this.code = makeDriverCode();
 });
 
-module.exports = mongoose.model("Driver", driverSchema);
+module.exports = odm.model("Driver", driverSchema);
 module.exports.makeDriverCode = makeDriverCode;
 module.exports.DRIVER_AVAILABILITY = ["FREE", "BUSY"];

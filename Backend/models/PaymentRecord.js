@@ -1,9 +1,9 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
 const PAID_TO = ["COMPANY", "DRIVER"];
 const PAYMENT_METHODS = ["UPI", "BANK_TRANSFER", "CASH", "CARD", "RAZORPAY", "OTHER"];
 
-const mediaSchema = new mongoose.Schema(
+const mediaSchema = new odm.Schema(
     {
         url: { type: String, default: "" },
         publicId: { type: String, default: "" },
@@ -16,16 +16,16 @@ const mediaSchema = new mongoose.Schema(
     { _id: false }
 );
 
-const paymentRecordSchema = new mongoose.Schema(
+const paymentRecordSchema = new odm.Schema(
     {
         booking: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Booking",
             default: null,
             index: true,
         },
         lead: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Lead",
             required: true,
             index: true,
@@ -38,13 +38,13 @@ const paymentRecordSchema = new mongoose.Schema(
         },
         /** Snapshot of assigned fleet when payment was recorded (esp. paidTo=DRIVER) */
         driver: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Driver",
             default: null,
             index: true,
         },
         vendor: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Vendor",
             default: null,
         },
@@ -61,7 +61,7 @@ const paymentRecordSchema = new mongoose.Schema(
         notes: { type: String, default: "", trim: true },
         proof: { type: mediaSchema, default: () => ({}) },
         recordedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -70,7 +70,7 @@ const paymentRecordSchema = new mongoose.Schema(
         voidReason: { type: String, default: "", trim: true },
         voidedAt: { type: Date, default: null },
         voidedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -81,6 +81,6 @@ const paymentRecordSchema = new mongoose.Schema(
 paymentRecordSchema.index({ booking: 1, createdAt: -1 });
 paymentRecordSchema.index({ paidTo: 1 });
 
-module.exports = mongoose.model("PaymentRecord", paymentRecordSchema);
+module.exports = odm.model("PaymentRecord", paymentRecordSchema);
 module.exports.PAID_TO = PAID_TO;
 module.exports.PAYMENT_METHODS = PAYMENT_METHODS;

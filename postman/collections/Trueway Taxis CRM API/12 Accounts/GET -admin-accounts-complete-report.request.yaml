@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/accounts/complete-report
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: accounts.view,leads.payments,leads.view
+url: "{{baseUrl}}/admin/accounts/complete-report"
+method: GET
+headers:
+  Accept: application/json
+order: 8000

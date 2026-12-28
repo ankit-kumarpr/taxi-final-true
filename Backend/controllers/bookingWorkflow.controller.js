@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Lead = require("../models/Lead");
 const Quotation = require("../models/Quotation");
 const Booking = require("../models/Booking");
@@ -21,6 +21,7 @@ const {
     verifyPaymentSignature,
     getRazorpayConfig,
 } = require("../utils/razorpayClient");
+const QRCode = require("qrcode");
 const Company = require("../models/Company");
 const { sendMailWithAttachment, getSmtpConfig } = require("../utils/mailer");
 const {
@@ -861,7 +862,7 @@ const updatePaymentRecord = async (req, res, next) => {
             return res.status(404).json({ success: false, message: "Lead not found" });
         }
         const paymentId = req.params.paymentId;
-        if (!mongoose.Types.ObjectId.isValid(paymentId)) {
+        if (!odm.Types.ObjectId.isValid(paymentId)) {
             return res.status(400).json({ success: false, message: "Invalid payment id" });
         }
         const record = await PaymentRecord.findOne({
@@ -1827,6 +1828,367 @@ const getRazorpayStatus = async (req, res, next) => {
     }
 };
 
+
+const publicPaymentRequest = (reqDoc) => {
+    if (!reqDoc) return null;
+    return {
+        status: reqDoc.status || "PENDING",
+        amount: reqDoc.amount || 0,
+        paidTo: reqDoc.paidTo || "COMPANY",
+        shortUrl: reqDoc.shortUrl || "",
+        qrDataUrl: reqDoc.qrDataUrl || "",
+        paymentLinkId: reqDoc.paymentLinkId || "",
+        paymentId: reqDoc.paymentId || "",
+        sentAt: reqDoc.sentAt || null,
+        paidAt: reqDoc.paidAt || null,
+        channels: reqDoc.channels || {},
+    };
+};
+
+const recordCapturedRazorpayPayment = async ({
+    lead,
+    amountInr,
+    paidTo,
+    paymentId,
+    orderOrLinkId,
+    userId,
+}) => {
+    const existing = await PaymentRecord.findOne({
+        lead: lead._id,
+        transactionReference: paymentId,
+        isVoid: false,
+    });
+    if (existing) {
+        const summary = await getPaymentSummaryData(lead);
+        return { record: existing, summary, duplicate: true };
+    }
+
+    const fleet = await resolvePaymentFleet(lead);
+    const record = await PaymentRecord.create({
+        lead: lead._id,
+        booking: lead.booking || null,
+        amount: amountInr,
+        paidTo,
+        driver: fleet.driver,
+        vendor: fleet.vendor,
+        driverName: fleet.driverName,
+        driverPhone: fleet.driverPhone,
+        vendorName: fleet.vendorName,
+        paymentMethod: "RAZORPAY",
+        transactionReference: paymentId,
+        paymentDate: new Date(),
+        notes: `Razorpay ${orderOrLinkId}`,
+        recordedBy: userId || null,
+    });
+
+    await postFromPayment(
+        { ...record.toObject(), lead: { _id: lead._id, name: lead.name || "" } },
+        userId || null
+    );
+
+    await logLeadActivity({
+        leadId: lead._id,
+        type: "PAYMENT",
+        title: "Razorpay payment captured",
+        message: `₹${amountInr} · ${paymentId}`,
+        meta: { paymentId, amount: amountInr, linkOrOrder: orderOrLinkId },
+        userId: userId || null,
+    });
+
+    await notifyAdmins("PAYMENTS", {
+        title: `Razorpay ₹${amountInr} → ${paidTo}`,
+        message: `${lead.uniqueId || lead.code} — ${lead.name || ""}`,
+        link: `/leads/${lead.code}?tab=booking`,
+        meta: { paymentId: record._id, paidTo, amount: amountInr },
+        excludeUserId: userId || undefined,
+    });
+
+    const summary = await getPaymentSummaryData(lead);
+    await syncBookingPayments(lead, summary);
+    return { record, summary, duplicate: false };
+};
+
+const syncPaymentRequestFromRazorpay = async (lead, userId = null) => {
+    const reqDoc = lead.paymentRequest;
+    if (!reqDoc?.paymentLinkId) {
+        return { paymentRequest: publicPaymentRequest(reqDoc), summary: await getPaymentSummaryData(lead) };
+    }
+    if (String(reqDoc.status || "").toUpperCase() === "PAID" && reqDoc.paymentId) {
+        return { paymentRequest: publicPaymentRequest(reqDoc), summary: await getPaymentSummaryData(lead) };
+    }
+
+    const { instance } = await getRazorpayInstance();
+    const link = await instance.paymentLink.fetch(reqDoc.paymentLinkId);
+    const linkStatus = String(link?.status || "").toLowerCase();
+    let paymentId = reqDoc.paymentId || "";
+    const payments = Array.isArray(link?.payments) ? link.payments : [];
+    const paidRow =
+        payments.find((p) => String(p.status || "").toLowerCase() === "captured") ||
+        payments.find((p) => String(p.status || "").toLowerCase() === "authorized") ||
+        payments[0];
+    if (paidRow?.payment_id) paymentId = String(paidRow.payment_id);
+    if (!paymentId && linkStatus === "paid") {
+        try {
+            const pays = await instance.payments.all({
+                payment_link_id: reqDoc.paymentLinkId,
+                count: 5,
+            });
+            const items = pays?.items || [];
+            const hit =
+                items.find((p) => p.status === "captured" || p.status === "authorized") || items[0];
+            if (hit?.id) paymentId = String(hit.id);
+        } catch {
+            /* payment list optional */
+        }
+    }
+
+    if (linkStatus === "paid" && paymentId) {
+        const amountInr = round2(
+            (Number(link.amount_paid) || Number(link.amount) || 0) / 100 || reqDoc.amount
+        );
+        const paidTo = String(reqDoc.paidTo || "COMPANY").toUpperCase();
+        await recordCapturedRazorpayPayment({
+            lead,
+            amountInr: amountInr > 0 ? amountInr : Number(reqDoc.amount) || 0,
+            paidTo: PAID_TO.includes(paidTo) ? paidTo : "COMPANY",
+            paymentId,
+            orderOrLinkId: reqDoc.paymentLinkId,
+            userId,
+        });
+        lead.paymentRequest = {
+            ...reqDoc,
+            status: "PAID",
+            paymentId,
+            paidAt: new Date(),
+        };
+        await lead.save();
+    } else if (["cancelled", "expired"].includes(linkStatus)) {
+        lead.paymentRequest = {
+            ...reqDoc,
+            status: linkStatus.toUpperCase(),
+        };
+        await lead.save();
+    } else if (String(reqDoc.status || "").toUpperCase() !== "PENDING") {
+        lead.paymentRequest = { ...reqDoc, status: "PENDING" };
+        await lead.save();
+    }
+
+    return {
+        paymentRequest: publicPaymentRequest(lead.paymentRequest),
+        summary: await getPaymentSummaryData(lead),
+    };
+};
+
+/** POST /admin/leads/:code/payment-qr/send */
+const sendPaymentQr = async (req, res, next) => {
+    try {
+        const lead = await findLeadByCode(req.params.code);
+        if (!lead) return res.status(404).json({ success: false, message: "Lead not found" });
+        if (!lead.paymentConfig) {
+            return res.status(400).json({
+                success: false,
+                message: "Configure payment mode before sending payment QR",
+            });
+        }
+
+        const amountInr = round2(
+            req.body?.amount != null
+                ? req.body.amount
+                : lead.paymentConfig.requiredAdvance || lead.paymentConfig.totalAmount
+        );
+        if (!(amountInr >= 1)) {
+            return res.status(400).json({
+                success: false,
+                message: "Amount must be at least ₹1 to send payment QR",
+            });
+        }
+
+        const paidTo = String(
+            req.body?.paidTo || (lead.paymentConfig.paymentMode === "DRIVER" ? "DRIVER" : "COMPANY")
+        ).toUpperCase();
+        if (!PAID_TO.includes(paidTo)) {
+            return res.status(400).json({ success: false, message: "Invalid paidTo" });
+        }
+
+        if (lead.paymentRequest?.paymentLinkId && lead.paymentRequest.status !== "PAID") {
+            const synced = await syncPaymentRequestFromRazorpay(lead, req.user?._id);
+            if (synced.paymentRequest?.status === "PAID") {
+                return res.status(200).json({
+                    success: true,
+                    data: synced,
+                    message: "Payment already received",
+                });
+            }
+        }
+
+        const { instance } = await getRazorpayInstance();
+        const expireBy = Math.floor(Date.now() / 1000) + 2 * 24 * 60 * 60;
+        const phone = String(lead.phone || "").replace(/\D/g, "").slice(-10);
+        const link = await instance.paymentLink.create({
+            amount: Math.round(amountInr * 100),
+            currency: "INR",
+            accept_partial: false,
+            description: `Payment for ${lead.uniqueId || lead.name || "booking"}`,
+            customer: {
+                name: lead.name || "Customer",
+                email: lead.email || undefined,
+                contact: phone.length === 10 ? `+91${phone}` : undefined,
+            },
+            notify: { sms: false, email: false },
+            reminder_enable: false,
+            expire_by: expireBy,
+            notes: {
+                leadCode: lead.code,
+                leadUniqueId: lead.uniqueId || "",
+                paidTo,
+            },
+        });
+
+        const shortUrl = String(link.short_url || link.shortUrl || "").trim();
+        if (!shortUrl) {
+            return res.status(502).json({
+                success: false,
+                message: "Razorpay did not return a payment link",
+            });
+        }
+
+        const qrDataUrl = await QRCode.toDataURL(shortUrl, {
+            width: 280,
+            margin: 1,
+            errorCorrectionLevel: "M",
+        });
+        const qrPng = await QRCode.toBuffer(shortUrl, {
+            width: 280,
+            margin: 1,
+            errorCorrectionLevel: "M",
+        });
+
+        const company = await Company.findOne({ key: "default" }).lean();
+        const companyName = company?.name || "Trueway Taxis";
+        const amountLabel = `₹${amountInr}`;
+        const textMsg = `${companyName}: Please pay ${amountLabel} for ${
+            lead.uniqueId || "your trip"
+        }.\nPay here: ${shortUrl}`;
+
+        const channels = {
+            email: { sent: false, reason: "" },
+            whatsapp: { sent: false, shareUrl: "", reason: "" },
+            sms: { sent: false, shareUrl: "", reason: "" },
+        };
+
+        const emailTo = String(lead.email || "").trim().toLowerCase();
+        if (!emailTo) {
+            channels.email.reason = "Customer email missing";
+        } else {
+            try {
+                const smtp = await getSmtpConfig();
+                if (!smtp.configured) {
+                    channels.email.reason = "Email not configured";
+                } else {
+                    await sendMailWithAttachment({
+                        to: emailTo,
+                        subject: `${companyName} payment QR — ${amountLabel}`,
+                        text: `${textMsg}\n\nScan the attached QR to pay.`,
+                        html: `<p>Hello ${lead.name || "Customer"},</p><p>Please pay <strong>${amountLabel}</strong> for ${
+                            lead.uniqueId || "your trip"
+                        }.</p><p><img src="cid:payqr" alt="Payment QR" width="220" height="220" /></p><p><a href="${shortUrl}">${shortUrl}</a></p>`,
+                        attachments: [
+                            {
+                                filename: "payment-qr.png",
+                                content: qrPng,
+                                cid: "payqr",
+                                contentType: "image/png",
+                            },
+                        ],
+                    });
+                    channels.email.sent = true;
+                }
+            } catch (mailErr) {
+                channels.email.reason = mailErr.message || "Email send failed";
+            }
+        }
+
+        if (phone.length === 10) {
+            channels.whatsapp.shareUrl = `https://wa.me/91${phone}?text=${encodeURIComponent(textMsg)}`;
+            channels.whatsapp.sent = true;
+            channels.sms.shareUrl = `sms:+91${phone}?body=${encodeURIComponent(textMsg)}`;
+            channels.sms.sent = true;
+        } else {
+            channels.whatsapp.reason = "Valid 10-digit mobile required";
+            channels.sms.reason = "Valid 10-digit mobile required";
+        }
+
+        lead.paymentRequest = {
+            status: "PENDING",
+            amount: amountInr,
+            paidTo,
+            paymentLinkId: link.id,
+            shortUrl,
+            qrDataUrl,
+            paymentId: "",
+            sentAt: new Date(),
+            paidAt: null,
+            channels,
+        };
+        await lead.save();
+
+        await logLeadActivity({
+            leadId: lead._id,
+            type: "PAYMENT",
+            title: "Payment QR sent",
+            message: `${amountLabel} · ${link.id}`,
+            meta: { paymentLinkId: link.id, amount: amountInr, shortUrl },
+            userId: req.user?._id,
+        });
+
+        res.status(201).json({
+            success: true,
+            data: {
+                paymentRequest: publicPaymentRequest(lead.paymentRequest),
+                summary: await getPaymentSummaryData(lead),
+            },
+            message: "Payment QR created",
+        });
+    } catch (error) {
+        if (error.status || error.code === "RAZORPAY_NOT_CONFIGURED") {
+            return res.status(error.status || 400).json({
+                success: false,
+                message: error.message,
+                code: error.code,
+            });
+        }
+        next(error);
+    }
+};
+
+/** GET /admin/leads/:code/payment-qr/status */
+const getPaymentQrStatus = async (req, res, next) => {
+    try {
+        const lead = await findLeadByCode(req.params.code);
+        if (!lead) return res.status(404).json({ success: false, message: "Lead not found" });
+        const synced = await syncPaymentRequestFromRazorpay(lead, req.user?._id);
+        res.status(200).json({
+            success: true,
+            data: synced,
+            message:
+                synced.paymentRequest?.status === "PAID"
+                    ? "Payment received"
+                    : synced.paymentRequest
+                      ? "Payment pending"
+                      : "Payment QR not sent",
+        });
+    } catch (error) {
+        if (error.status || error.code === "RAZORPAY_NOT_CONFIGURED") {
+            return res.status(error.status || 400).json({
+                success: false,
+                message: error.message,
+                code: error.code,
+            });
+        }
+        next(error);
+    }
+};
+
 /** POST /admin/leads/:code/razorpay/order — create order for advance / amount */
 const createRazorpayOrder = async (req, res, next) => {
     try {
@@ -2375,6 +2737,8 @@ module.exports = {
     getRazorpayStatus,
     createRazorpayOrder,
     verifyRazorpayPayment,
+    sendPaymentQr,
+    getPaymentQrStatus,
     getPaymentSummaryData,
     syncBookingPayments,
 };

@@ -1,0 +1,6378 @@
+{
+  "info": {
+    "name": "Trueway Taxis CRM API",
+    "description": "Complete Trueway Taxis CRM API for client use.\n\n1. Import this collection and the environment.\n2. Set baseUrl, email, and password in the environment.\n3. Run Auth > POST /auth/login. The token is saved automatically.\n4. Follow the flow PDF: Lead > Quotation > Booking > Payment > Fleet > Invoice.\n\nDo not share real passwords inside the collection. Keep them only in your local environment.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "01 Auth",
+      "item": [
+        {
+          "name": "GET /health",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Auth: none",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/admin/register",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/admin/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "admin",
+                "register"
+              ]
+            },
+            "description": "Auth: none\nExample body is a starting sample. Replace ids and dates before sending.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"admin_secret\": \"{{adminSecret}}\",\n  \"name\": \"Admin User\",\n  \"email\": \"admin@example.com\",\n  \"phone\": \"9876543210\",\n  \"password\": \"{{password}}\",\n  \"address\": {\n    \"city\": \"Dehradun\",\n    \"state\": \"Uttarakhand\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /auth/login",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Auth: none\nExample body is a starting sample. Replace ids and dates before sending.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.data && json.data.accessToken) {",
+                  "  pm.environment.set('accessToken', json.data.accessToken);",
+                  "  pm.environment.set('refreshToken', json.data.refreshToken || '');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/refresh-token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh-token",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh-token"
+              ]
+            },
+            "description": "Auth: none\nExample body is a starting sample. Replace ids and dates before sending.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"refreshToken\": \"{{refreshToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": [],
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json && json.data && json.data.accessToken) {",
+                  "  pm.environment.set('accessToken', json.data.accessToken);",
+                  "  pm.environment.set('refreshToken', json.data.refreshToken || '');",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/logout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nNo body required."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /auth/me",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /auth/profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/auth/profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "profile"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Admin User\",\n  \"phone\": \"9876543210\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "02 Dashboard",
+      "item": [
+        {
+          "name": "GET /admin/dashboard",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/dashboard?range=7d",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "dashboard"
+              ],
+              "query": [
+                {
+                  "key": "range",
+                  "value": "7d"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: dashboard.view,leads.view,staff.view"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "03 Staff & Access",
+      "item": [
+        {
+          "name": "POST /admin/departments/create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/departments/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "departments",
+                "create"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: departments.create\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Operations\",\n  \"description\": \"Trip operations\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/departments/list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/departments/list?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "departments",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: departments.view,staff.view,staff.create,staff.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/departments/details/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/departments/details/{{departmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "departments",
+                "details",
+                "{{departmentId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: departments.view"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/departments/update/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/departments/update/{{departmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "departments",
+                "update",
+                "{{departmentId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: departments.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Operations\",\n  \"description\": \"Updated\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/departments/status/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/departments/status/{{departmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "departments",
+                "status",
+                "{{departmentId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: departments.status\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/departments/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/departments/{{departmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "departments",
+                "{{departmentId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: departments.delete"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/designations/create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/designations/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "designations",
+                "create"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: designations.create\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Booking Executive\",\n  \"department\": \"{{departmentId}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/designations/list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/designations/list?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "designations",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: designations.view,staff.view,staff.create,staff.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/designations/details/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/designations/details/{{designationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "designations",
+                "details",
+                "{{designationId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: designations.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/designations/list/department/:departmentId",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/designations/list/department/{{departmentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "designations",
+                "list",
+                "department",
+                "{{departmentId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: designations.view,staff.view,staff.create,staff.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/designations/update/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/designations/update/{{designationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "designations",
+                "update",
+                "{{designationId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: designations.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Booking Executive\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /admin/designations/:id/permissions",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/designations/{{designationId}}/permissions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "designations",
+                "{{designationId}}",
+                "permissions"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: designations.permissions\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"permissions\": [\n    \"leads.view\",\n    \"leads.create\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/designations/status/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/designations/status/{{designationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "designations",
+                "status",
+                "{{designationId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: designations.status\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/designations/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/designations/{{designationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "designations",
+                "{{designationId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: designations.delete"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/staff/permissions/catalog",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff/permissions/catalog",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff",
+                "permissions",
+                "catalog"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: staff.view,staff.permissions,designations.permissions"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/staff",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: staff.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/staff/export.xlsx",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff/export.xlsx",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff",
+                "export.xlsx"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: staff.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/staff/export.pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff/export.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff",
+                "export.pdf"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: staff.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/staff/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff/{{staffId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff",
+                "{{staffId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: staff.view"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/staff",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: staff.create\nThis endpoint accepts multipart form-data. Attach files in: documents.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Staff User",
+                  "type": "text"
+                },
+                {
+                  "key": "email",
+                  "value": "staff@example.com",
+                  "type": "text"
+                },
+                {
+                  "key": "phone",
+                  "value": "9876543211",
+                  "type": "text"
+                },
+                {
+                  "key": "password",
+                  "value": "{{password}}",
+                  "type": "text"
+                },
+                {
+                  "key": "department",
+                  "value": "{{departmentId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "designation",
+                  "value": "{{designationId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "documents",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/staff/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff/{{staffId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff",
+                "{{staffId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: staff.edit\nThis endpoint accepts multipart form-data. Attach files in: documents.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Staff User",
+                  "type": "text"
+                },
+                {
+                  "key": "phone",
+                  "value": "9876543211",
+                  "type": "text"
+                },
+                {
+                  "key": "documents",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/staff/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff/{{staffId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff",
+                "{{staffId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: staff.delete"
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /admin/staff/:id/permissions",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/staff/{{staffId}}/permissions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "staff",
+                "{{staffId}}",
+                "permissions"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: staff.permissions\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"grant\": [\n    \"leads.view\"\n  ],\n  \"deny\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/permissions/catalog",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/permissions/catalog",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "permissions",
+                "catalog"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: staff.view,staff.permissions,designations.permissions,permissions.manage"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/permissions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/permissions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "permissions"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: permissions.manage,staff.permissions"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/permissions/seed",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/permissions/seed",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "permissions",
+                "seed"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: permissions.manage\nNo body required."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/permissions/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/permissions/{{permissionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "permissions",
+                "{{permissionId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: permissions.manage"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/permissions",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/permissions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "permissions"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: permissions.manage\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"reports.view\",\n  \"label\": \"View reports\",\n  \"groupKey\": \"reports\",\n  \"groupLabel\": \"Reports\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/permissions/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/permissions/{{permissionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "permissions",
+                "{{permissionId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: permissions.manage\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"label\": \"View reports\",\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/permissions/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/permissions/{{permissionId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "permissions",
+                "{{permissionId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: permissions.manage"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "04 Leads",
+      "item": [
+        {
+          "name": "POST /admin/leads/create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "create"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.create\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Rahul Sharma\",\n  \"phone\": \"9876543210\",\n  \"email\": \"rahul@example.com\",\n  \"tripType\": \"{{tripTypeId}}\",\n  \"pickupLocation\": \"Dehradun Railway Station\",\n  \"dropLocation\": \"Mussoorie\",\n  \"travelDate\": \"2026-12-25\",\n  \"travelTime\": \"09:00 AM\",\n  \"leadSource\": \"CALL\",\n  \"remark\": \"Need SUV\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/check-duplicates",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/check-duplicates?phone=9876543210",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "check-duplicates"
+              ],
+              "query": [
+                {
+                  "key": "phone",
+                  "value": "9876543210"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.create,leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/stats",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/stats",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "stats"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/reports/summary",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/reports/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "reports",
+                "summary"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/list?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/export.xlsx",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/export.xlsx",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "export.xlsx"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/export.pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/export.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "export.pdf"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/details/:code",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/details/{{leadCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "details",
+                "{{leadCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/leads/update/:code",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/update/{{leadCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "update",
+                "{{leadCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"remark\": \"Updated requirement\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/leads/:code/status",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "status"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.status,leads.bookings_cancel,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"FOLLOW_UP\",\n  \"notes\": \"Customer asked to call tomorrow\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/activity",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/activity",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "activity"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/convert",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/convert",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "convert"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.convert,customers.create\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"UNVERIFIED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/leads/:code",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.delete"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/confirm-booking",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/confirm-booking",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "confirm-booking"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.bookings_confirm\nExample body is a starting sample. Replace ids and dates before sending.\nNo body required.",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/start-trip",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/start-trip",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "start-trip"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.bookings_confirm,leads.edit\nNo body required."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/complete-trip",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/complete-trip",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "complete-trip"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.bookings_complete,leads.bookings_confirm,leads.edit\nNo body required."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "05 Follow-ups",
+      "item": [
+        {
+          "name": "GET /admin/leads/follow-ups/upcoming",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/follow-ups/upcoming",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "follow-ups",
+                "upcoming"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.followups"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/follow-ups/overdue",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/follow-ups/overdue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "follow-ups",
+                "overdue"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.followups"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/follow-ups",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/follow-ups",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "follow-ups"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.followups"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/follow-ups",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/follow-ups",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "follow-ups"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.followups,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"followUpDate\": \"2026-12-22\",\n  \"followUpTime\": \"11:00 AM\",\n  \"followUpType\": \"PHONE_CALL\",\n  \"purpose\": \"Confirm travel date\",\n  \"discussionNotes\": \"Customer asked for SUV fare\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/leads/:code/follow-ups/:followUpId",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/follow-ups/{{followUpId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "follow-ups",
+                "{{followUpId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.followups,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"followUpTime\": \"12:00 PM\",\n  \"discussionNotes\": \"Updated discussion\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/leads/:code/follow-ups/:followUpId",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/follow-ups/{{followUpId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "follow-ups",
+                "{{followUpId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.followups,leads.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/follow-ups/:followUpId/complete",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/follow-ups/{{followUpId}}/complete",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "follow-ups",
+                "{{followUpId}}",
+                "complete"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.followups,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"discussionNotes\": \"Customer confirmed the trip\",\n  \"customerResponse\": \"INTERESTED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/follow-ups/:followUpId/reschedule",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/follow-ups/{{followUpId}}/reschedule",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "follow-ups",
+                "{{followUpId}}",
+                "reschedule"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.followups,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"followUpDate\": \"2026-12-23\",\n  \"followUpTime\": \"12:00\",\n  \"notes\": \"Customer not reachable\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "06 Quotations",
+      "item": [
+        {
+          "name": "GET /admin/quotations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/quotations?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "quotations"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.quotations"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/quotations",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/quotations?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "quotations"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.quotations"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/quotations",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/quotations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "quotations"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.quotations,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerName\": \"Rahul Sharma\",\n  \"customerPhone\": \"9876543210\",\n  \"pickupAddress\": \"Dehradun Railway Station\",\n  \"dropAddress\": \"Mussoorie\",\n  \"travelDate\": \"2026-12-25\",\n  \"vehicleCategory\": \"{{carCategoryId}}\",\n  \"baseFare\": 4500,\n  \"gstPercent\": 5,\n  \"tollCharges\": 200,\n  \"parkingCharges\": 100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/quotations/:quotationId",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "quotations",
+                "{{quotationId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.quotations"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/leads/:code/quotations/:quotationId",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "quotations",
+                "{{quotationId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.quotations,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"baseFare\": 4800,\n  \"gstPercent\": 5,\n  \"tollCharges\": 200,\n  \"parkingCharges\": 100\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/leads/:code/quotations/:quotationId",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "quotations",
+                "{{quotationId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.quotations_delete,leads.quotations,leads.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/quotations/:quotationId/duplicate",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}/duplicate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "quotations",
+                "{{quotationId}}",
+                "duplicate"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.quotations,leads.edit\nNo body required."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/quotations/:quotationId/pdf",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}/pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "quotations",
+                "{{quotationId}}",
+                "pdf"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.quotations,leads.view\nNo body required."
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/quotations/:quotationId/pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}/pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "quotations",
+                "{{quotationId}}",
+                "pdf"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.quotations,leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/quotations/:quotationId/send",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "quotations",
+                "{{quotationId}}",
+                "send"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.quotations_send,leads.quotations,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channels\": [\n    \"EMAIL\"\n  ],\n  \"emailTo\": \"rahul@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/quotations/:quotationId/accept",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}/accept",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "quotations",
+                "{{quotationId}}",
+                "accept"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.quotations,leads.edit\nNo body required."
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/quotations/:quotationId/reject",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "quotations",
+                "{{quotationId}}",
+                "reject"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.quotations,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Customer chose another option\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/quotations/:quotationId/communications",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}/communications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "quotations",
+                "{{quotationId}}",
+                "communications"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.quotations"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "07 Booking & Payment",
+      "item": [
+        {
+          "name": "POST /admin/leads/:code/approve-customer",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/approve-customer",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "approve-customer"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.bookings_confirm,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerType\": \"UNVERIFIED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/final-trip",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/final-trip",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "final-trip"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.bookings_confirm,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"pickupLocation\": \"Dehradun Railway Station\",\n  \"dropLocation\": \"Mussoorie\",\n  \"travelDate\": \"2026-12-25\",\n  \"vehicleType\": \"SUV\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/documents",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "documents"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.edit,leads.bookings_confirm\nThis endpoint accepts multipart form-data. Attach files in: document.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "documentName",
+                  "value": "Customer ID proof",
+                  "type": "text"
+                },
+                {
+                  "key": "document",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/payment-config",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/payment-config",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "payment-config"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.payments,leads.bookings_confirm\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"paymentMode\": \"COMPANY\",\n  \"collectionType\": \"FULL\",\n  \"totalAmount\": 5000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/payments",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "payments"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.payments\nThis endpoint accepts multipart form-data. Attach files in: proof.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "amount",
+                  "value": "5000",
+                  "type": "text"
+                },
+                {
+                  "key": "paidTo",
+                  "value": "COMPANY",
+                  "type": "text"
+                },
+                {
+                  "key": "paymentMethod",
+                  "value": "UPI",
+                  "type": "text"
+                },
+                {
+                  "key": "transactionReference",
+                  "value": "UPI123456",
+                  "type": "text"
+                },
+                {
+                  "key": "paymentDate",
+                  "value": "2026-12-21",
+                  "type": "text"
+                },
+                {
+                  "key": "paymentType",
+                  "value": "FULL",
+                  "type": "text"
+                },
+                {
+                  "key": "proof",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/leads/:code/payments/:paymentId",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/payments/{{paymentId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "payments",
+                "{{paymentId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.payments\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"Reference corrected\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/payments/summary",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/payments/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "payments",
+                "summary"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.payments"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/assign-fleet",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/assign-fleet",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "assign-fleet"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.bookings_confirm,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"driverId\": \"{{driverId}}\",\n  \"vehicleId\": \"{{vehicleId}}\",\n  \"driverFare\": 3000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/leads/:code/fleet-fare",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/fleet-fare",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "fleet-fare"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.bookings_confirm,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"driverFare\": 3000\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/razorpay/status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/razorpay/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "razorpay",
+                "status"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.payments,leads.bookings_confirm,leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/razorpay/order",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/razorpay/order",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "razorpay",
+                "order"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.payments,leads.bookings_confirm\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 2500\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/razorpay/verify",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/razorpay/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "razorpay",
+                "verify"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.payments,leads.bookings_confirm\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razorpay_order_id\": \"{{razorpayOrderId}}\",\n  \"razorpay_payment_id\": \"{{razorpayPaymentId}}\",\n  \"razorpay_signature\": \"{{razorpaySignature}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/payment-qr/send",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/payment-qr/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "payment-qr",
+                "send"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.payments,leads.bookings_confirm\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 2500,\n  \"paidTo\": \"COMPANY\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/payment-qr/status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/payment-qr/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "payment-qr",
+                "status"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.payments,leads.bookings_confirm,leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/booking",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/booking",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "booking"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.bookings_confirm"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "08 Invoices",
+      "item": [
+        {
+          "name": "GET /admin/invoices",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/invoices?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "invoices"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.bookings_confirm,invoices.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/invoices",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/invoices?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "invoices"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.bookings_confirm"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/invoices",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/invoices",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "invoices"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: invoices.create,leads.bookings_confirm,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"Trip invoice\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/invoices/:invoiceId/pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/invoices/{{invoiceId}}/pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "invoices",
+                "{{invoiceId}}",
+                "pdf"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.bookings_confirm"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/leads/:code/invoices/:invoiceId",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/invoices/{{invoiceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "invoices",
+                "{{invoiceId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.view,leads.bookings_confirm"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/leads/:code/invoices/:invoiceId",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/invoices/{{invoiceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "invoices",
+                "{{invoiceId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.bookings_confirm,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"notes\": \"Updated invoice note\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/leads/:code/invoices/:invoiceId",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/invoices/{{invoiceId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "invoices",
+                "{{invoiceId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.bookings_confirm,leads.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/leads/:code/invoices/:invoiceId/send",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/leads/{{leadCode}}/invoices/{{invoiceId}}/send",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "leads",
+                "{{leadCode}}",
+                "invoices",
+                "{{invoiceId}}",
+                "send"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.bookings_confirm,leads.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channels\": [\n    \"EMAIL\"\n  ],\n  \"emailTo\": \"rahul@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "09 Customers",
+      "item": [
+        {
+          "name": "POST /admin/customers/create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/customers/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "customers",
+                "create"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: customers.create\nThis endpoint accepts multipart form-data. Attach files in: documents.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Rahul Sharma",
+                  "type": "text"
+                },
+                {
+                  "key": "phone",
+                  "value": "9876543210",
+                  "type": "text"
+                },
+                {
+                  "key": "email",
+                  "value": "rahul@example.com",
+                  "type": "text"
+                },
+                {
+                  "key": "customerType",
+                  "value": "UNVERIFIED",
+                  "type": "text"
+                },
+                {
+                  "key": "documents",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/customers/list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/customers/list?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "customers",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: customers.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/customers/export.xlsx",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/customers/export.xlsx",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "customers",
+                "export.xlsx"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: customers.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/customers/export.pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/customers/export.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "customers",
+                "export.pdf"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: customers.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/customers/details/:code",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/customers/details/{{customerCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "customers",
+                "details",
+                "{{customerCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: customers.view"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/customers/update/:code",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/customers/update/{{customerCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "customers",
+                "update",
+                "{{customerCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: customers.edit\nThis endpoint accepts multipart form-data. Attach files in: documents.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Rahul Sharma",
+                  "type": "text"
+                },
+                {
+                  "key": "phone",
+                  "value": "9876543210",
+                  "type": "text"
+                },
+                {
+                  "key": "documents",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/customers/status/:code",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/customers/status/{{customerCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "customers",
+                "status",
+                "{{customerCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: customers.status\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/customers/:code",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/customers/{{customerCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "customers",
+                "{{customerCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: customers.delete"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "10 Fleet",
+      "item": [
+        {
+          "name": "POST /admin/vendor-types/create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendor-types/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendor-types",
+                "create"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendor_types.create\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Fleet Owner\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/vendor-types/list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendor-types/list?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendor-types",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendor_types.view,vendors.view,vendors.create,vendors.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/vendor-types/details/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendor-types/details/{{vendorTypeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendor-types",
+                "details",
+                "{{vendorTypeId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendor_types.view"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/vendor-types/update/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendor-types/update/{{vendorTypeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendor-types",
+                "update",
+                "{{vendorTypeId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendor_types.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Fleet Owner\",\n  \"description\": \"Updated\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/vendor-types/status/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendor-types/status/{{vendorTypeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendor-types",
+                "status",
+                "{{vendorTypeId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendor_types.status\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/vendor-types/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendor-types/{{vendorTypeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendor-types",
+                "{{vendorTypeId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendor_types.delete"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/vendors/create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendors/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendors",
+                "create"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendors.create\nThis endpoint accepts multipart form-data. Attach files in: cancelledCheque, aadhaar, pan, companyRegistration, gstCertificate, others.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Vendor One",
+                  "type": "text"
+                },
+                {
+                  "key": "phone",
+                  "value": "9876543213",
+                  "type": "text"
+                },
+                {
+                  "key": "vendorType",
+                  "value": "{{vendorTypeId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "address",
+                  "value": "{\"line1\":\"Rajpur Road\",\"city\":\"Dehradun\",\"state\":\"Uttarakhand\",\"pincode\":\"248001\"}",
+                  "type": "text"
+                },
+                {
+                  "key": "cancelledCheque",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "aadhaar",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "pan",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "companyRegistration",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "gstCertificate",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "others",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/vendors/list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendors/list?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendors",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendors.view,vehicles.view,vehicles.create,vehicles.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/vendors/export",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendors/export",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendors",
+                "export"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendors.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/vendors/details/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendors/details/{{vendorId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendors",
+                "details",
+                "{{vendorId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendors.view"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/vendors/update/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendors/update/{{vendorId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendors",
+                "update",
+                "{{vendorId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendors.edit\nThis endpoint accepts multipart form-data. Attach files in: cancelledCheque, aadhaar, pan, companyRegistration, gstCertificate, others.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "phone",
+                  "value": "9876543213",
+                  "type": "text"
+                },
+                {
+                  "key": "cancelledCheque",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "aadhaar",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "pan",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "companyRegistration",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "gstCertificate",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "others",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/vendors/status/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendors/status/{{vendorId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendors",
+                "status",
+                "{{vendorId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendors.status,vendors.verify\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/vendors/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vendors/{{vendorId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vendors",
+                "{{vendorId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vendors.delete"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/drivers/create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/drivers/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "drivers",
+                "create"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: drivers.create\nThis endpoint accepts multipart form-data. Attach files in: aadhaar, drivingLicence, others.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Driver One",
+                  "type": "text"
+                },
+                {
+                  "key": "phone",
+                  "value": "9876543212",
+                  "type": "text"
+                },
+                {
+                  "key": "licenseNumber",
+                  "value": "UK0720260001234",
+                  "type": "text"
+                },
+                {
+                  "key": "aadhaarNumber",
+                  "value": "123412341234",
+                  "type": "text"
+                },
+                {
+                  "key": "vendor",
+                  "value": "{{vendorId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "address",
+                  "value": "{\"street\":\"Rajpur Road\",\"locality\":\"Jakhan\",\"city\":\"Dehradun\",\"state\":\"Uttarakhand\",\"pincode\":\"248001\"}",
+                  "type": "text"
+                },
+                {
+                  "key": "aadhaar",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "drivingLicence",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "others",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/drivers/list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/drivers/list?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "drivers",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: drivers.view,vehicles.view,vehicles.create,vehicles.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/drivers/export.xlsx",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/drivers/export.xlsx",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "drivers",
+                "export.xlsx"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: drivers.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/drivers/export.pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/drivers/export.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "drivers",
+                "export.pdf"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: drivers.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/drivers/details/:code",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/drivers/details/{{driverCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "drivers",
+                "details",
+                "{{driverCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: drivers.view"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/drivers/update/:code",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/drivers/update/{{driverCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "drivers",
+                "update",
+                "{{driverCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: drivers.edit\nThis endpoint accepts multipart form-data. Attach files in: aadhaar, drivingLicence, others.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "phone",
+                  "value": "9876543212",
+                  "type": "text"
+                },
+                {
+                  "key": "aadhaar",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "drivingLicence",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "others",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/drivers/status/:code",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/drivers/status/{{driverCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "drivers",
+                "status",
+                "{{driverCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: drivers.status\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/drivers/verification/:code",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/drivers/verification/{{driverCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "drivers",
+                "verification",
+                "{{driverCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: drivers.verify\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"verificationStatus\": \"VERIFIED\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/drivers/:code/convert",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/drivers/{{driverCode}}/convert",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "drivers",
+                "{{driverCode}}",
+                "convert"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: drivers.convert,vendors.create\nThis endpoint accepts multipart form-data. Attach files in: cancelledCheque, aadhaar, pan, companyRegistration, gstCertificate, others.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Driver One",
+                  "type": "text"
+                },
+                {
+                  "key": "phone",
+                  "value": "9876543212",
+                  "type": "text"
+                },
+                {
+                  "key": "vendorType",
+                  "value": "{{vendorTypeId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "address",
+                  "value": "{\"line1\":\"Rajpur Road\",\"city\":\"Dehradun\",\"state\":\"Uttarakhand\",\"pincode\":\"248001\"}",
+                  "type": "text"
+                },
+                {
+                  "key": "cancelledCheque",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "aadhaar",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "pan",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "companyRegistration",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "gstCertificate",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "others",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/drivers/:code",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/drivers/{{driverCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "drivers",
+                "{{driverCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: drivers.delete"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/car-categories/create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/car-categories/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "car-categories",
+                "create"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: car_categories.create\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"SUV\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/car-categories/list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/car-categories/list?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "car-categories",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: car_categories.view,vehicles.view,vehicles.create,vehicles.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/car-categories/details/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/car-categories/details/{{carCategoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "car-categories",
+                "details",
+                "{{carCategoryId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: car_categories.view"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/car-categories/update/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/car-categories/update/{{carCategoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "car-categories",
+                "update",
+                "{{carCategoryId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: car_categories.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"SUV\",\n  \"description\": \"Updated\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/car-categories/status/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/car-categories/status/{{carCategoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "car-categories",
+                "status",
+                "{{carCategoryId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: car_categories.status\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/car-categories/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/car-categories/{{carCategoryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "car-categories",
+                "{{carCategoryId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: car_categories.delete"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/vehicles/lookup-rc",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vehicles/lookup-rc",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vehicles",
+                "lookup-rc"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vehicles.create,vehicles.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehicleNumber\": \"UK07TA1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/vehicles/create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vehicles/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vehicles",
+                "create"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vehicles.create\nThis endpoint accepts multipart form-data. Attach files in: images.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "vehicleNumber",
+                  "value": "UK07TA1234",
+                  "type": "text"
+                },
+                {
+                  "key": "makerModel",
+                  "value": "Innova",
+                  "type": "text"
+                },
+                {
+                  "key": "category",
+                  "value": "{{carCategoryId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/vehicles/list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vehicles/list?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vehicles",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vehicles.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/vehicles/export.xlsx",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vehicles/export.xlsx",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vehicles",
+                "export.xlsx"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vehicles.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/vehicles/export.pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vehicles/export.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vehicles",
+                "export.pdf"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vehicles.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/vehicles/details/:code",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vehicles/details/{{vehicleCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vehicles",
+                "details",
+                "{{vehicleCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vehicles.view"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/vehicles/update/:code",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vehicles/update/{{vehicleCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vehicles",
+                "update",
+                "{{vehicleCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vehicles.edit\nThis endpoint accepts multipart form-data. Attach files in: images.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "makerModel",
+                  "value": "Innova Crysta",
+                  "type": "text"
+                },
+                {
+                  "key": "images",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/vehicles/status/:code",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vehicles/status/{{vehicleCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vehicles",
+                "status",
+                "{{vehicleCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vehicles.status\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/vehicles/:code",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/vehicles/{{vehicleCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "vehicles",
+                "{{vehicleCode}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: vehicles.delete"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "11 Masters",
+      "item": [
+        {
+          "name": "POST /admin/trip-types/create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/trip-types/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "trip-types",
+                "create"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: trip_types.create\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Outstation\",\n  \"requiresEndDate\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/trip-types/list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/trip-types/list?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "trip-types",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: trip_types.view,trips.view,trips.create,trips.edit,leads.view,leads.create,leads.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/trip-types/details/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/trip-types/details/{{tripTypeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "trip-types",
+                "details",
+                "{{tripTypeId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: trip_types.view"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/trip-types/update/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/trip-types/update/{{tripTypeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "trip-types",
+                "update",
+                "{{tripTypeId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: trip_types.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Outstation\",\n  \"requiresEndDate\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/trip-types/status/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/trip-types/status/{{tripTypeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "trip-types",
+                "status",
+                "{{tripTypeId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: trip_types.status\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/trip-types/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/trip-types/{{tripTypeId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "trip-types",
+                "{{tripTypeId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: trip_types.delete"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/zones/geocode",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/zones/geocode?q=Dehradun",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "zones",
+                "geocode"
+              ],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "Dehradun"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: zones.view,zones.create,zones.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/zones/create",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/zones/create",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "zones",
+                "create"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: zones.create\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Dehradun\",\n  \"polygon\": [\n    {\n      \"lat\": 30.32,\n      \"lng\": 78.03\n    },\n    {\n      \"lat\": 30.33,\n      \"lng\": 78.05\n    },\n    {\n      \"lat\": 30.31,\n      \"lng\": 78.06\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/zones/list",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/zones/list?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "zones",
+                "list"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: zones.view,leads.view,leads.create,leads.edit,staff.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/zones/details/:id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/zones/details/{{zoneId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "zones",
+                "details",
+                "{{zoneId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: zones.view"
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/zones/update/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/zones/update/{{zoneId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "zones",
+                "update",
+                "{{zoneId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: zones.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Dehradun\",\n  \"description\": \"City zone\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PATCH /admin/zones/status/:id",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/zones/status/{{zoneId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "zones",
+                "status",
+                "{{zoneId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: zones.status\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"ACTIVE\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/zones/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/zones/{{zoneId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "zones",
+                "{{zoneId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: zones.delete"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "12 Accounts",
+      "item": [
+        {
+          "name": "GET /admin/payments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/payments?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payments"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.payments,leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/payments/:id/void",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/payments/{{paymentId}}/void",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "payments",
+                "{{paymentId}}",
+                "void"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: leads.payments\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Duplicate entry\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/accounts/payment-details",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/accounts/payment-details",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "accounts",
+                "payment-details"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: accounts.view,leads.payments,leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/accounts/payment-details/export.xlsx",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/accounts/payment-details/export.xlsx",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "accounts",
+                "payment-details",
+                "export.xlsx"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: accounts.export,accounts.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/accounts/payment-details/export.pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/accounts/payment-details/export.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "accounts",
+                "payment-details",
+                "export.pdf"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: accounts.export,accounts.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/accounts/trips/search",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/accounts/trips/search?search=Rahul&page=1&limit=20",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "accounts",
+                "trips",
+                "search"
+              ],
+              "query": [
+                {
+                  "key": "search",
+                  "value": "Rahul"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: accounts.view,leads.payments,leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/accounts/driver-payments",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/accounts/driver-payments",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "accounts",
+                "driver-payments"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: accounts.view,leads.payments,leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/accounts/complete-report",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/accounts/complete-report",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "accounts",
+                "complete-report"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: accounts.view,leads.payments,leads.view"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/accounts/complete-report/export.xlsx",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/accounts/complete-report/export.xlsx",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "accounts",
+                "complete-report",
+                "export.xlsx"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: accounts.export,accounts.view"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/accounts/driver-payout",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/accounts/driver-payout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "accounts",
+                "driver-payout"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: accounts.view,leads.payments\nThis endpoint accepts multipart form-data. Attach files in: proof.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "leadCode",
+                  "value": "{{leadCode}}",
+                  "type": "text"
+                },
+                {
+                  "key": "amount",
+                  "value": "1500",
+                  "type": "text"
+                },
+                {
+                  "key": "method",
+                  "value": "UPI",
+                  "type": "text"
+                },
+                {
+                  "key": "reference",
+                  "value": "UTR123",
+                  "type": "text"
+                },
+                {
+                  "key": "paymentDate",
+                  "value": "2026-12-21",
+                  "type": "text"
+                },
+                {
+                  "key": "payoutType",
+                  "value": "PARTIAL",
+                  "type": "text"
+                },
+                {
+                  "key": "proof",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /admin/accounts/driver-payout/:bookingId/entries/:entryId",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/accounts/driver-payout/{{bookingId}}/entries/{{entryId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "accounts",
+                "driver-payout",
+                "{{bookingId}}",
+                "entries",
+                "{{entryId}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: accounts.view,leads.payments\nThis endpoint accepts multipart form-data. Attach files in: proof.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "amount",
+                  "value": "1500",
+                  "type": "text"
+                },
+                {
+                  "key": "method",
+                  "value": "UPI",
+                  "type": "text"
+                },
+                {
+                  "key": "reference",
+                  "value": "UTR123",
+                  "type": "text"
+                },
+                {
+                  "key": "proof",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/accounts/driver-payout/:bookingId/unlock",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/accounts/driver-payout/{{bookingId}}/unlock",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "accounts",
+                "driver-payout",
+                "{{bookingId}}",
+                "unlock"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: accounts.view,leads.payments\nNo body required."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "13 Notifications",
+      "item": [
+        {
+          "name": "GET /admin/notifications",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/notifications?page=1&limit=10",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "notifications"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "limit",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/notifications/unread-count",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/notifications/unread-count",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "notifications",
+                "unread-count"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/notifications/preferences",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/notifications/preferences",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "notifications",
+                "preferences"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}"
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /admin/notifications/preferences",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/notifications/preferences",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "notifications",
+                "preferences"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"leads\": true,\n  \"payments\": true,\n  \"bookings\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/notifications/read-all",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/notifications/read-all",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "notifications",
+                "read-all"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nNo body required."
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/notifications",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/notifications",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "notifications"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}"
+          },
+          "response": []
+        },
+        {
+          "name": "POST /admin/notifications/:id/read",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/notifications/{{id}}/read",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "notifications",
+                "{{id}}",
+                "read"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nNo body required."
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/notifications/:id",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/notifications/{{id}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "notifications",
+                "{{id}}"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}"
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "14 Company & Settings",
+      "item": [
+        {
+          "name": "GET /admin/company/brand",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/company/brand",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "company",
+                "brand"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/company/ops",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/company/ops",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "company",
+                "ops"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/company",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/company",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "company"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: company.view,company.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /admin/company",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/company",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "company"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: company.edit\nThis endpoint accepts multipart form-data. Attach files in: logo, qrCode.\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "Trueway Taxis",
+                  "type": "text"
+                },
+                {
+                  "key": "phone",
+                  "value": "9876543210",
+                  "type": "text"
+                },
+                {
+                  "key": "email",
+                  "value": "office@example.com",
+                  "type": "text"
+                },
+                {
+                  "key": "logo",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "qrCode",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/company/logo",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/company/logo",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "company",
+                "logo"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: company.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "DELETE /admin/company/qr-code",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/company/qr-code",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "company",
+                "qr-code"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: company.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "GET /admin/api-settings",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/api-settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "api-settings"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: api_keys.view,api_keys.edit"
+          },
+          "response": []
+        },
+        {
+          "name": "PUT /admin/api-settings",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/admin/api-settings",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "admin",
+                "api-settings"
+              ]
+            },
+            "description": "Auth: Bearer {{accessToken}}\nPermission: api_keys.edit\nExample body is a starting sample. Replace ids and dates before sending.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": {\n    \"senderEmail\": \"office@example.com\",\n    \"senderPassword\": \"\"\n  },\n  \"razorpay\": {\n    \"keyId\": \"\",\n    \"keySecret\": \"\"\n  },\n  \"regCheck\": {\n    \"username\": \"\",\n    \"baseUrl\": \"https://www.regcheck.org.uk/api/reg.asmx\"\n  },\n  \"maps\": {\n    \"googleMapsApiKey\": \"\",\n    \"geoapifyApiKey\": \"\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

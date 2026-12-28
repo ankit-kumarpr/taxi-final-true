@@ -1,0 +1,18 @@
+$kind: http-request
+name: POST /admin/vendor-types/create
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vendor_types.create
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/vendor-types/create"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Fleet Owner"
+    }
+order: 1000

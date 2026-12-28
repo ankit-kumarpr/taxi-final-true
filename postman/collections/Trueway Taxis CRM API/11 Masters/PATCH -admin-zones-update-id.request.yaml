@@ -1,0 +1,19 @@
+$kind: http-request
+name: PATCH /admin/zones/update/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: zones.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/zones/update/{{zoneId}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Dehradun",
+      "description": "City zone"
+    }
+order: 11000

@@ -1,0 +1,19 @@
+$kind: http-request
+name: PATCH /admin/vendor-types/update/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vendor_types.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/vendor-types/update/{{vendorTypeId}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Fleet Owner",
+      "description": "Updated"
+    }
+order: 4000

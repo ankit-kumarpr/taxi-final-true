@@ -1,0 +1,11 @@
+$kind: http-request
+name: POST /admin/permissions/seed
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: permissions.manage
+  No body required.
+url: "{{baseUrl}}/admin/permissions/seed"
+method: POST
+headers:
+  Accept: application/json
+order: 26000

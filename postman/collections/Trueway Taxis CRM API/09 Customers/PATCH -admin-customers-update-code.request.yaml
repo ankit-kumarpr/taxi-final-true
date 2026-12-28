@@ -1,0 +1,24 @@
+$kind: http-request
+name: PATCH /admin/customers/update/:code
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: customers.edit
+  This endpoint accepts multipart form-data. Attach files in: documents.
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/customers/update/{{customerCode}}"
+method: PATCH
+headers:
+  Accept: application/json
+body:
+  type: formdata
+  content:
+    - type: text
+      key: name
+      value: Rahul Sharma
+    - type: text
+      key: phone
+      value: "9876543210"
+    - type: file
+      key: documents
+      src: []
+order: 6000

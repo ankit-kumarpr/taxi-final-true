@@ -1,7 +1,7 @@
 const jwt = require("jsonwebtoken");
 
 /**
- * @param {string} id - User Mongo _id
+ * @param {string} id - User record id
  * @param {"ADMIN"} [role]
  * @param {number} [tokenVersion]
  */

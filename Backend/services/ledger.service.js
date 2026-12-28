@@ -1,4 +1,3 @@
-const mongoose = require("mongoose");
 const LedgerEntry = require("../models/LedgerEntry");
 const CashBookOpening = require("../models/CashBookOpening");
 const PaymentRecord = require("../models/PaymentRecord");

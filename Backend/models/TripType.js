@@ -1,6 +1,6 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
-const tripTypeSchema = new mongoose.Schema(
+const tripTypeSchema = new odm.Schema(
     {
         name: {
             type: String,
@@ -24,11 +24,11 @@ const tripTypeSchema = new mongoose.Schema(
             default: "ACTIVE",
         },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
         },
     },
     { timestamps: true }
 );
 
-module.exports = mongoose.model("TripType", tripTypeSchema);
+module.exports = odm.model("TripType", tripTypeSchema);

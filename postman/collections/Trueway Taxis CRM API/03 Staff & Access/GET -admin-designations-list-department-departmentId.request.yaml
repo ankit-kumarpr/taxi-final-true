@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/designations/list/department/:departmentId
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: designations.view,staff.view,staff.create,staff.edit
+url: "{{baseUrl}}/admin/designations/list/department/{{departmentId}}"
+method: GET
+headers:
+  Accept: application/json
+order: 10000

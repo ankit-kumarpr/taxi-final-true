@@ -1,0 +1,16 @@
+$kind: collection
+description: |-
+  Complete Trueway Taxis CRM API for client use.
+
+  1. Import this collection and the environment.
+  2. Set baseUrl, email, and password in the environment.
+  3. Run Auth > POST /auth/login. The token is saved automatically.
+  4. Follow the flow PDF: Lead > Quotation > Booking > Payment > Fleet > Invoice.
+
+  Do not share real passwords inside the collection. Keep them only in your local environment.
+auth:
+  - id: ab050a53-6307-4914-bec8-19b28fd0f2b6
+    type: bearer
+    name: bearer auth
+    credentials:
+      token: "{{accessToken}}"

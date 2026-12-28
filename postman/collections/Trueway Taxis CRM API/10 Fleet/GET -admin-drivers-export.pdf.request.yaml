@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/drivers/export.pdf
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: drivers.view
+url: "{{baseUrl}}/admin/drivers/export.pdf"
+method: GET
+headers:
+  Accept: application/json
+order: 17000

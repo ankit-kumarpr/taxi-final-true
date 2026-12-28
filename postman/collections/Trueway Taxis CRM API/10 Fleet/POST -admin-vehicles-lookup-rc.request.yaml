@@ -1,0 +1,18 @@
+$kind: http-request
+name: POST /admin/vehicles/lookup-rc
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vehicles.create,vehicles.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/vehicles/lookup-rc"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "vehicleNumber": "UK07TA1234"
+    }
+order: 30000

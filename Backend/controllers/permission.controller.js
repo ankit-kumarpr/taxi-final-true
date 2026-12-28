@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Permission = require("../models/Permission");
 const { PERMISSION_GROUPS } = require("../constants/permissions");
 
@@ -95,7 +95,7 @@ const getCatalog = async (req, res, next) => {
 
 const getPermissionById = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid permission ID" });
         }
         const row = await Permission.findById(req.params.id).lean();
@@ -156,7 +156,7 @@ const createPermission = async (req, res, next) => {
 
 const updatePermission = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid permission ID" });
         }
         const row = await Permission.findById(req.params.id);
@@ -179,7 +179,7 @@ const updatePermission = async (req, res, next) => {
 
 const deletePermission = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid permission ID" });
         }
         const row = await Permission.findByIdAndDelete(req.params.id);

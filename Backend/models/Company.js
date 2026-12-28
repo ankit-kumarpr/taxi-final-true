@@ -1,6 +1,6 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
-const mediaSchema = new mongoose.Schema(
+const mediaSchema = new odm.Schema(
     {
         url: { type: String, default: "" },
         publicId: { type: String, default: "" },
@@ -13,7 +13,7 @@ const mediaSchema = new mongoose.Schema(
     { _id: false }
 );
 
-const addressSchema = new mongoose.Schema(
+const addressSchema = new odm.Schema(
     {
         street: { type: String, default: "", trim: true },
         locality: { type: String, default: "", trim: true },
@@ -24,7 +24,7 @@ const addressSchema = new mongoose.Schema(
     { _id: false }
 );
 
-const bankSchema = new mongoose.Schema(
+const bankSchema = new odm.Schema(
     {
         bankName: { type: String, default: "", trim: true },
         ifscCode: { type: String, default: "", trim: true, uppercase: true },
@@ -36,7 +36,7 @@ const bankSchema = new mongoose.Schema(
 );
 
 /** Singleton company profile — one document for the tenant */
-const companySchema = new mongoose.Schema(
+const companySchema = new odm.Schema(
     {
         key: {
             type: String,
@@ -64,7 +64,7 @@ const companySchema = new mongoose.Schema(
         leadTimeBufferMinutes: { type: Number, default: 5, min: 0, max: 24 * 60 },
         timezone: { type: String, default: "Asia/Kolkata", trim: true },
         updatedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -72,4 +72,4 @@ const companySchema = new mongoose.Schema(
     { timestamps: true }
 );
 
-module.exports = mongoose.model("Company", companySchema);
+module.exports = odm.model("Company", companySchema);

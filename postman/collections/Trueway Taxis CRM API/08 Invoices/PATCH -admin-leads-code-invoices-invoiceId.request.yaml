@@ -1,0 +1,18 @@
+$kind: http-request
+name: PATCH /admin/leads/:code/invoices/:invoiceId
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.bookings_confirm,leads.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/invoices/{{invoiceId}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "notes": "Updated invoice note"
+    }
+order: 6000

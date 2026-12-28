@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /health
+description: "Auth: none"
+url: "{{baseUrl}}/health"
+method: GET
+headers:
+  Accept: application/json
+auth:
+  type: noauth
+order: 1000

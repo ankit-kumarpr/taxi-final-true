@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const CarCategory = require("../models/CarCategory");
 const Vehicle = require("../models/Vehicle");
 
@@ -79,7 +79,7 @@ const getCarCategories = async (req, res, next) => {
 // GET /admin/car-categories/details/:id
 const getCarCategoryById = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid category ID format" });
         }
 
@@ -97,7 +97,7 @@ const getCarCategoryById = async (req, res, next) => {
 // PATCH /admin/car-categories/update/:id
 const updateCarCategory = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid category ID format" });
         }
 
@@ -127,7 +127,7 @@ const updateCarCategory = async (req, res, next) => {
 // PATCH /admin/car-categories/status/:id
 const changeCarCategoryStatus = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid category ID format" });
         }
 
@@ -153,7 +153,7 @@ const changeCarCategoryStatus = async (req, res, next) => {
 // DELETE /admin/car-categories/:id
 const deleteCarCategory = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid category ID format" });
         }
 

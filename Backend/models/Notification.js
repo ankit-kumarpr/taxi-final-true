@@ -1,10 +1,10 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const { NOTIFICATION_TYPES } = require("../constants/notificationTypes");
 
-const notificationSchema = new mongoose.Schema(
+const notificationSchema = new odm.Schema(
     {
         user: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             required: true,
             index: true,
@@ -18,12 +18,12 @@ const notificationSchema = new mongoose.Schema(
         title: { type: String, required: true, trim: true },
         message: { type: String, default: "", trim: true },
         link: { type: String, default: "", trim: true },
-        meta: { type: mongoose.Schema.Types.Mixed, default: null },
+        meta: { type: odm.Schema.Types.Mixed, default: null },
         read: { type: Boolean, default: false, index: true },
         readAt: { type: Date, default: null },
         /** Actor who caused the event (optional) */
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -34,4 +34,4 @@ const notificationSchema = new mongoose.Schema(
 notificationSchema.index({ user: 1, createdAt: -1 });
 notificationSchema.index({ user: 1, read: 1, createdAt: -1 });
 
-module.exports = mongoose.model("Notification", notificationSchema);
+module.exports = odm.model("Notification", notificationSchema);

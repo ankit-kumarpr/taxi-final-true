@@ -1,0 +1,13 @@
+$kind: http-request
+name: GET /admin/departments/list
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: departments.view,staff.view,staff.create,staff.edit
+url: "{{baseUrl}}/admin/departments/list?page=1&limit=10"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  page: "1"
+  limit: "10"
+order: 2000

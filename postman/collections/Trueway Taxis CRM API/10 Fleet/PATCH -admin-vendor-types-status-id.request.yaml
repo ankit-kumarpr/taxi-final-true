@@ -1,0 +1,18 @@
+$kind: http-request
+name: PATCH /admin/vendor-types/status/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vendor_types.status
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/vendor-types/status/{{vendorTypeId}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "status": "ACTIVE"
+    }
+order: 5000

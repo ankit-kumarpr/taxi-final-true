@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/leads/follow-ups/overdue
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.view,leads.followups
+url: "{{baseUrl}}/admin/leads/follow-ups/overdue"
+method: GET
+headers:
+  Accept: application/json
+order: 2000

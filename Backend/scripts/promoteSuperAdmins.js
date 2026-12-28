@@ -1,9 +1,9 @@
 require("dotenv").config();
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const User = require("../models/User");
 
 (async () => {
-    await mongoose.connect(process.env.MONGOURL);
+    await odm.connect();
     const r = await User.updateMany(
         {
             userType: "ADMIN",
@@ -20,7 +20,7 @@ const User = require("../models/User");
         .select("name email isSuperAdmin designation")
         .lean();
     console.log(JSON.stringify(rows, null, 2));
-    await mongoose.disconnect();
+    await odm.disconnect();
     process.exit(0);
 })().catch((e) => {
     console.error(e);

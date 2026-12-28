@@ -3,7 +3,7 @@
  * Usage: node scripts/backfill-lead-zones.js [--limit=50]
  */
 require("dotenv").config();
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Lead = require("../models/Lead");
 const { resolveZoneFromPickup } = require("../utils/geoZone");
 
@@ -11,12 +11,12 @@ const limitArg = process.argv.find((a) => a.startsWith("--limit="));
 const limit = limitArg ? Math.max(1, parseInt(limitArg.split("=")[1], 10) || 50) : 200;
 
 async function main() {
-    const uri = process.env.MONGOURL || process.env.MONGO_URI || process.env.MONGODB_URI;
+    const uri = process.env.DATABASE_URL;
     if (!uri) {
-        console.error("MONGOURL missing");
+        console.error("DATABASE_URL missing");
         process.exit(1);
     }
-    await mongoose.connect(uri);
+    await odm.connect();
     const leads = await Lead.find({
         $or: [{ zone: null }, { zone: { $exists: false } }],
         pickupLocation: { $exists: true, $nin: [null, ""] },
@@ -55,7 +55,7 @@ async function main() {
         }
     }
     console.log(`Done. Updated ${ok}, zone matched ${matched}`);
-    await mongoose.disconnect();
+    await odm.disconnect();
 }
 
 main().catch((e) => {

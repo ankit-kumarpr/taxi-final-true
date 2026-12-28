@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
 const QUOTATION_STATUSES = [
     "DRAFT",
@@ -10,7 +10,7 @@ const QUOTATION_STATUSES = [
     "CANCELLED",
 ];
 
-const mediaSchema = new mongoose.Schema(
+const mediaSchema = new odm.Schema(
     {
         url: { type: String, default: "" },
         /** Optional Cloudinary delivery URL (download always uses local `url` when present) */
@@ -25,7 +25,7 @@ const mediaSchema = new mongoose.Schema(
     { _id: false }
 );
 
-const quotationSchema = new mongoose.Schema(
+const quotationSchema = new odm.Schema(
     {
         code: { type: String, unique: true, sparse: true, trim: true },
         uniqueId: {
@@ -36,13 +36,13 @@ const quotationSchema = new mongoose.Schema(
             uppercase: true,
         },
         lead: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Lead",
             required: true,
         },
         revisionNumber: { type: Number, default: 1, min: 1 },
         parentQuotation: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Quotation",
             default: null,
         },
@@ -67,13 +67,13 @@ const quotationSchema = new mongoose.Schema(
         travelSchedule: { type: String, default: "", trim: true },
         travelType: { type: String, default: "", trim: true },
         tripType: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "TripType",
             default: null,
         },
         vehicleType: { type: String, default: "", trim: true },
         vehicleCategory: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "CarCategory",
             default: null,
         },
@@ -102,7 +102,7 @@ const quotationSchema = new mongoose.Schema(
         grandTotal: { type: Number, required: true, min: 0 },
 
         /** Frozen company snapshot at PDF generation / send */
-        companySnapshot: { type: mongoose.Schema.Types.Mixed, default: null },
+        companySnapshot: { type: odm.Schema.Types.Mixed, default: null },
         pdf: { type: mediaSchema, default: () => ({}) },
 
         sentAt: { type: Date, default: null },
@@ -111,12 +111,12 @@ const quotationSchema = new mongoose.Schema(
         isActiveAccepted: { type: Boolean, default: false },
 
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
         updatedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -129,5 +129,5 @@ const quotationSchema = new mongoose.Schema(
 quotationSchema.index({ lead: 1, revisionNumber: -1 });
 quotationSchema.index({ status: 1 });
 
-module.exports = mongoose.model("Quotation", quotationSchema);
+module.exports = odm.model("Quotation", quotationSchema);
 module.exports.QUOTATION_STATUSES = QUOTATION_STATUSES;

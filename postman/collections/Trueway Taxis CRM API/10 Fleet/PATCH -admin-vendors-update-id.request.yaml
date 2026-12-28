@@ -1,0 +1,36 @@
+$kind: http-request
+name: PATCH /admin/vendors/update/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vendors.edit
+  This endpoint accepts multipart form-data. Attach files in: cancelledCheque, aadhaar, pan, companyRegistration, gstCertificate, others.
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/vendors/update/{{vendorId}}"
+method: PATCH
+headers:
+  Accept: application/json
+body:
+  type: formdata
+  content:
+    - type: text
+      key: phone
+      value: "9876543213"
+    - type: file
+      key: cancelledCheque
+      src: []
+    - type: file
+      key: aadhaar
+      src: []
+    - type: file
+      key: pan
+      src: []
+    - type: file
+      key: companyRegistration
+      src: []
+    - type: file
+      key: gstCertificate
+      src: []
+    - type: file
+      key: others
+      src: []
+order: 11000

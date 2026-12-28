@@ -1,8 +1,9 @@
 import {
   LayoutDashboard, CalendarDays, Users, UserCheck, Car,
-  FileText, CreditCard, Settings, Building2,
+  FileText, CreditCard, Settings, Building2, MessageSquare,
   Bell, Briefcase, BadgeCheck, Network, KeyRound,
   Store, Tags, Layers, ListTree, User, CheckCircle2, MapPinned,
+  Globe, Newspaper, Package,
 } from 'lucide-react'
 
 /**
@@ -17,7 +18,7 @@ export const NAVIGATION = [
   {
     label: 'Leads',
     icon: CalendarDays,
-    permissions: ['leads.view'],
+    permissions: ['leads.view', 'leads.feedback', 'feedback_types.view'],
     children: [
       { to: '/leads', label: 'All Leads', icon: CalendarDays, permissions: ['leads.view'] },
       {
@@ -31,6 +32,18 @@ export const NAVIGATION = [
         label: 'Inquiry',
         icon: FileText,
         permissions: ['leads.view'],
+      },
+      {
+        to: '/feedback',
+        label: 'Feedback',
+        icon: MessageSquare,
+        permissions: ['leads.view', 'leads.feedback'],
+      },
+      {
+        to: '/feedback-types',
+        label: 'Feedback Types',
+        icon: MessageSquare,
+        permissions: ['feedback_types.view'],
       },
     ],
   },
@@ -145,6 +158,15 @@ export const NAVIGATION = [
         icon: CreditCard,
         permissions: ['accounts.view', 'leads.payments', 'leads.view'],
       },
+    ],
+  },
+  {
+    label: 'Website',
+    icon: Globe,
+    permissions: ['blogs.view', 'packages.view'],
+    children: [
+      { to: '/website/blogs', label: 'Blog', icon: Newspaper, permissions: ['blogs.view'] },
+      { to: '/website/packages', label: 'Packages', icon: Package, permissions: ['packages.view'] },
     ],
   },
   {

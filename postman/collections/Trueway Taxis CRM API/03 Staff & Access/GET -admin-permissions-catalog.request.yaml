@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/permissions/catalog
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: staff.view,staff.permissions,designations.permissions,permissions.manage
+url: "{{baseUrl}}/admin/permissions/catalog"
+method: GET
+headers:
+  Accept: application/json
+order: 24000

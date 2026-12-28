@@ -1,0 +1,21 @@
+$kind: http-request
+name: PUT /admin/designations/:id/permissions
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: designations.permissions
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/designations/{{designationId}}/permissions"
+method: PUT
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "permissions": [
+        "leads.view",
+        "leads.create"
+      ]
+    }
+order: 12000

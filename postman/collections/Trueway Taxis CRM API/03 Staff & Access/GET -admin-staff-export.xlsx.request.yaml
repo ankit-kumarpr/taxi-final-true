@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/staff/export.xlsx
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: staff.view
+url: "{{baseUrl}}/admin/staff/export.xlsx"
+method: GET
+headers:
+  Accept: application/json
+order: 17000

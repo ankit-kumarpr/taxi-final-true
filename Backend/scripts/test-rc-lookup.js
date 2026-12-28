@@ -1,10 +1,10 @@
 require("dotenv").config();
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const ApiSettings = require("../models/ApiSettings");
 const { lookupVehicleRc } = require("../services/rcLookup.service");
 
 (async () => {
-    await mongoose.connect(process.env.MONGOURL);
+    await odm.connect();
 
     // Ensure ApiSettings has RegCheck username from env
     let doc = await ApiSettings.findOne({ key: "default" });
@@ -37,7 +37,7 @@ const { lookupVehicleRc } = require("../services/rcLookup.service");
         console.error("FAIL", e.status, e.message);
     }
 
-    await mongoose.disconnect();
+    await odm.disconnect();
 })().catch((e) => {
     console.error(e);
     process.exit(1);

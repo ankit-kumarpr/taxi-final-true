@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const User = require("../models/User");
 const Designation = require("../models/Designation");
 const Department = require("../models/Department");
@@ -33,10 +33,10 @@ const buildStaffFilter = (query) => {
     if (status && ["ACTIVE", "INACTIVE", "BLOCKED"].includes(status)) {
         filter.status = status;
     }
-    if (department && mongoose.Types.ObjectId.isValid(department)) {
+    if (department && odm.Types.ObjectId.isValid(department)) {
         filter.department = department;
     }
-    if (designation && mongoose.Types.ObjectId.isValid(designation)) {
+    if (designation && odm.Types.ObjectId.isValid(designation)) {
         filter.designation = designation;
     }
     if (city) {
@@ -198,7 +198,7 @@ const listStaff = async (req, res, next) => {
 
 const getStaffById = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid user ID" });
         }
         const user = await User.findById(req.params.id)
@@ -261,13 +261,13 @@ const createStaff = async (req, res, next) => {
             });
         }
 
-        if (!designation || !mongoose.Types.ObjectId.isValid(designation)) {
+        if (!designation || !odm.Types.ObjectId.isValid(designation)) {
             return res.status(400).json({
                 success: false,
                 message: "Designation is required for employees",
             });
         }
-        if (department && mongoose.Types.ObjectId.isValid(department)) {
+        if (department && odm.Types.ObjectId.isValid(department)) {
             const dept = await Department.findById(department);
             if (!dept) return res.status(400).json({ success: false, message: "Department not found" });
         }
@@ -330,7 +330,7 @@ const createStaff = async (req, res, next) => {
 
 const updateStaff = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid user ID" });
         }
 
@@ -440,7 +440,7 @@ const updateStaff = async (req, res, next) => {
 
 const deleteStaff = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid user ID" });
         }
         const user = await User.findById(req.params.id);
@@ -466,7 +466,7 @@ const deleteStaff = async (req, res, next) => {
 
 const setStaffPermissions = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid user ID" });
         }
 

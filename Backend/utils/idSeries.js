@@ -1,5 +1,7 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const ApiSettings = require("../models/ApiSettings");
+const { getPool } = require("../db/pg");
+const { assertTable } = require("../db/sqlFilter");
 
 const SERIES_KINDS = [
     "employee",
@@ -25,7 +27,7 @@ const DEFAULTS = {
     invoice: { prefix: "TW", middle: "INV", nextNumber: 1, padLength: 4 },
 };
 
-/** Map series kind → mongoose model name that stores uniqueId */
+/** Map series kind → model name that stores uniqueId */
 const MODEL_BY_KIND = {
     employee: "User",
     vendor: "Vendor",
@@ -106,7 +108,7 @@ const getModelForKind = (kind) => {
     const name = MODEL_BY_KIND[kind];
     if (!name) return null;
     try {
-        return mongoose.model(name);
+        return odm.model(name);
     } catch {
         return null;
     }
@@ -118,23 +120,15 @@ const findMaxUsedNumber = async (kind, middle, padLength) => {
     if (!Model) return 0;
 
     const prefix = `TW${middle}`;
-    const escape = prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const rows = await Model.find({
-        uniqueId: { $regex: `^${escape}\\d+$`, $options: "i" },
-    })
-        .select("uniqueId")
-        .lean()
-        .limit(5000);
-
-    let max = 0;
-    for (const row of rows) {
-        const m = String(row.uniqueId || "").match(/(\d+)$/);
-        if (m) max = Math.max(max, parseInt(m[1], 10));
-    }
-
-    // Also probe exact next candidates via exists if collection huge — keep max from scan
+    const table = assertTable(Model.collectionName);
+    const { rows } = await getPool().query(
+        `SELECT COALESCE(MAX(CAST(substring(data->>'uniqueId' from '([0-9]+)$') AS integer)), 0) AS max
+         FROM ${table}
+         WHERE data->>'uniqueId' ~* $1`,
+        [`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[0-9]+$`]
+    );
     void padLength;
-    return max;
+    return Number(rows[0]?.max) || 0;
 };
 
 const uniqueIdExists = async (kind, uniqueId) => {
@@ -145,7 +139,7 @@ const uniqueIdExists = async (kind, uniqueId) => {
 };
 
 /**
- * Make sure nested series object exists in Mongo before $inc,
+ * Make sure nested series object exists in PostgreSQL before $inc,
  * and bump nextNumber past any IDs already in the collection.
  */
 const prepareSeriesCounter = async (kind) => {

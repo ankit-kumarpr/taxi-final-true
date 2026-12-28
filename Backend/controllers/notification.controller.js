@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Notification = require("../models/Notification");
 const {
     getOrCreatePrefs,
@@ -70,7 +70,7 @@ const getUnreadCount = async (req, res, next) => {
 const markRead = async (req, res, next) => {
     try {
         const id = req.params.id;
-        if (!mongoose.Types.ObjectId.isValid(id)) {
+        if (!odm.Types.ObjectId.isValid(id)) {
             return res.status(400).json({ success: false, message: "Invalid id" });
         }
         const row = await Notification.findOne({ _id: id, user: req.user._id });
@@ -109,7 +109,7 @@ const markAllRead = async (req, res, next) => {
 const deleteNotification = async (req, res, next) => {
     try {
         const id = req.params.id;
-        if (!mongoose.Types.ObjectId.isValid(id)) {
+        if (!odm.Types.ObjectId.isValid(id)) {
             return res.status(400).json({ success: false, message: "Invalid id" });
         }
         const result = await Notification.deleteOne({ _id: id, user: req.user._id });

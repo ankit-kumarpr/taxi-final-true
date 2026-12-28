@@ -1,5 +1,5 @@
 const crypto = require("crypto");
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Driver = require("../models/Driver");
 const Vendor = require("../models/Vendor");
 const { removeLocalFile } = require("../config/upload");
@@ -376,24 +376,24 @@ const createDriver = async (req, res, next) => {
         const setVendor = Object.prototype.hasOwnProperty.call(body, "vendor");
         const vendorDoc = setVendor ? await resolveVendorRef(body.vendor) : null;
 
-        const doc = new Driver();
+        const doc = {};
         applyPayload(doc, body, core, { vendorDoc, setVendor: true });
         doc.uniqueId = uniqueId;
         doc.verificationStatus = "UNVERIFIED";
         doc.documents = uploaded;
         doc.createdBy = req.user?._id || null;
-        await doc.save();
-        await doc.populate("vendor", "code name uniqueId");
+        const saved = await Driver.create(doc);
+        await saved.populate("vendor", "code name uniqueId");
 
         await notifyAdmins("DRIVERS", {
             title: "New driver",
-            message: `${doc.uniqueId || doc.code || ""} — ${doc.name || ""}`,
-            link: `/drivers/${doc.code}`,
-            meta: { driverCode: doc.code },
+            message: `${saved.uniqueId || saved.code || ""} — ${saved.name || ""}`,
+            link: `/drivers/${saved.code}`,
+            meta: { driverCode: saved.code },
             excludeUserId: req.user?._id,
         });
 
-        res.status(201).json({ success: true, data: toPublic(doc) });
+        res.status(201).json({ success: true, data: toPublic(saved) });
     } catch (error) {
         next(error);
     }

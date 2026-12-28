@@ -1,0 +1,45 @@
+$kind: http-request
+name: POST /admin/drivers/:code/convert
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: drivers.convert,vendors.create
+  This endpoint accepts multipart form-data. Attach files in: cancelledCheque, aadhaar, pan, companyRegistration, gstCertificate, others.
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/drivers/{{driverCode}}/convert"
+method: POST
+headers:
+  Accept: application/json
+body:
+  type: formdata
+  content:
+    - type: text
+      key: name
+      value: Driver One
+    - type: text
+      key: phone
+      value: "9876543212"
+    - type: text
+      key: vendorType
+      value: "{{vendorTypeId}}"
+    - type: text
+      key: address
+      value: '{"line1":"Rajpur Road","city":"Dehradun","state":"Uttarakhand","pincode":"248001"}'
+    - type: file
+      key: cancelledCheque
+      src: []
+    - type: file
+      key: aadhaar
+      src: []
+    - type: file
+      key: pan
+      src: []
+    - type: file
+      key: companyRegistration
+      src: []
+    - type: file
+      key: gstCertificate
+      src: []
+    - type: file
+      key: others
+      src: []
+order: 22000

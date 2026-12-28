@@ -1,0 +1,19 @@
+$kind: http-request
+name: PATCH /admin/car-categories/update/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: car_categories.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/car-categories/update/{{carCategoryId}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "SUV",
+      "description": "Updated"
+    }
+order: 27000

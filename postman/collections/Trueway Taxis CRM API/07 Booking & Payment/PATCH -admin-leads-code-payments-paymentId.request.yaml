@@ -1,0 +1,18 @@
+$kind: http-request
+name: PATCH /admin/leads/:code/payments/:paymentId
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.payments
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/payments/{{paymentId}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "notes": "Reference corrected"
+    }
+order: 6000

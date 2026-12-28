@@ -1,0 +1,19 @@
+$kind: http-request
+name: POST /admin/trip-types/create
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: trip_types.create
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/trip-types/create"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Outstation",
+      "requiresEndDate": true
+    }
+order: 1000

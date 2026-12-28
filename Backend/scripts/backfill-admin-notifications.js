@@ -1,10 +1,10 @@
 require("dotenv").config();
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
 (async () => {
-    await mongoose.connect(process.env.MONGOURL);
-    const N = mongoose.connection.collection("notifications");
-    const adminId = new mongoose.Types.ObjectId("6b16d58c8a5da64a88d3f19a");
+    await odm.connect();
+    const N = odm.connection.collection("notifications");
+    const adminId = new odm.Types.ObjectId("6b16d58c8a5da64a88d3f19a");
     const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
     const rows = await N.aggregate([
@@ -64,7 +64,7 @@ const mongoose = require("mongoose");
 
     const unread = await N.countDocuments({ user: adminId, read: false });
     console.log(JSON.stringify({ inserted, unread }));
-    await mongoose.disconnect();
+    await odm.disconnect();
 })().catch((e) => {
     console.error(e);
     process.exit(1);

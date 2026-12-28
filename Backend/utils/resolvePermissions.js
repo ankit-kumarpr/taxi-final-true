@@ -1,4 +1,5 @@
 const Designation = require("../models/Designation");
+const cache = require("../db/cache");
 const {
     ALL_PERMISSION_KEYS,
     sanitizePermissionList,
@@ -24,7 +25,9 @@ const resolvePermissionsForUser = async (user) => {
         let allKeys = [...ALL_PERMISSION_KEYS];
         try {
             const Permission = require("../models/Permission");
-            const dbKeys = await Permission.find({ status: "ACTIVE" }).distinct("key");
+            const dbKeys = await cache.wrap("perm:active-keys", 60000, () =>
+                Permission.find({ status: "ACTIVE" }).distinct("key")
+            );
             if (dbKeys?.length) {
                 allKeys = [...new Set([...allKeys, ...dbKeys])];
             }

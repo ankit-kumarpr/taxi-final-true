@@ -1,0 +1,18 @@
+$kind: http-request
+name: PATCH /admin/car-categories/status/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: car_categories.status
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/car-categories/status/{{carCategoryId}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "status": "ACTIVE"
+    }
+order: 28000

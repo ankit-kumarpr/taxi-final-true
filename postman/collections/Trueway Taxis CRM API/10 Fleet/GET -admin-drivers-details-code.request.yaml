@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/drivers/details/:code
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: drivers.view
+url: "{{baseUrl}}/admin/drivers/details/{{driverCode}}"
+method: GET
+headers:
+  Accept: application/json
+order: 18000

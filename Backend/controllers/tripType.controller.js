@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const TripType = require("../models/TripType");
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -79,7 +79,7 @@ const getTripTypes = async (req, res, next) => {
 // GET /admin/trip-types/details/:id
 const getTripTypeById = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid trip type ID format" });
         }
 
@@ -97,7 +97,7 @@ const getTripTypeById = async (req, res, next) => {
 // PATCH /admin/trip-types/update/:id
 const updateTripType = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid trip type ID format" });
         }
 
@@ -132,7 +132,7 @@ const updateTripType = async (req, res, next) => {
 // PATCH /admin/trip-types/status/:id
 const changeTripTypeStatus = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid trip type ID format" });
         }
 
@@ -158,7 +158,7 @@ const changeTripTypeStatus = async (req, res, next) => {
 // DELETE /admin/trip-types/:id
 const deleteTripType = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid trip type ID format" });
         }
 

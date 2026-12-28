@@ -1,11 +1,11 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const crypto = require("crypto");
 
 const makeInvoiceCode = () => `inv_${crypto.randomBytes(10).toString("hex")}`;
 
 const INVOICE_STATUSES = ["DRAFT", "FINALIZED", "SENT", "VOID"];
 
-const lineItemSchema = new mongoose.Schema(
+const lineItemSchema = new odm.Schema(
     {
         description: { type: String, required: true, trim: true },
         quantity: { type: Number, default: 1, min: 0 },
@@ -15,7 +15,7 @@ const lineItemSchema = new mongoose.Schema(
     { _id: true }
 );
 
-const invoiceSchema = new mongoose.Schema(
+const invoiceSchema = new odm.Schema(
     {
         code: {
             type: String,
@@ -32,13 +32,13 @@ const invoiceSchema = new mongoose.Schema(
             uppercase: true,
         },
         lead: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Lead",
             required: true,
             index: true,
         },
         booking: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Booking",
             required: true,
             index: true,
@@ -116,17 +116,17 @@ const invoiceSchema = new mongoose.Schema(
         isDeleted: { type: Boolean, default: false },
         deletedAt: { type: Date, default: null },
         deletedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
         updatedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -142,6 +142,6 @@ invoiceSchema.pre("validate", function () {
     if (!this.code) this.code = makeInvoiceCode();
 });
 
-module.exports = mongoose.model("Invoice", invoiceSchema);
+module.exports = odm.model("Invoice", invoiceSchema);
 module.exports.makeInvoiceCode = makeInvoiceCode;
 module.exports.INVOICE_STATUSES = INVOICE_STATUSES;

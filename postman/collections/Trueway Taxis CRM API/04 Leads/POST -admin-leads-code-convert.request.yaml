@@ -1,0 +1,18 @@
+$kind: http-request
+name: POST /admin/leads/:code/convert
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.convert,customers.create
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/convert"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "customerType": "UNVERIFIED"
+    }
+order: 12000

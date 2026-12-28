@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/leads/:code/booking
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.view,leads.bookings_confirm
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/booking"
+method: GET
+headers:
+  Accept: application/json
+order: 15000

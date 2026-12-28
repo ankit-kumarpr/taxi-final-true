@@ -1,0 +1,13 @@
+$kind: http-request
+name: GET /admin/quotations
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.view,leads.quotations
+url: "{{baseUrl}}/admin/quotations?page=1&limit=10"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  page: "1"
+  limit: "10"
+order: 1000

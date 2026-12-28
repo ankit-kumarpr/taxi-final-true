@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Lead = require("../models/Lead");
 const TripType = require("../models/TripType");
 const CarCategory = require("../models/CarCategory");
@@ -303,7 +303,7 @@ const findLeadByCode = async (code) => {
 
 const resolveTripType = async (raw) => {
     const ref = String(raw || "").trim();
-    if (!ref || !mongoose.Types.ObjectId.isValid(ref)) {
+    if (!ref || !odm.Types.ObjectId.isValid(ref)) {
         const err = new Error("Trip type is required");
         err.status = 400;
         throw err;
@@ -496,7 +496,7 @@ const parseLeadPayload = async (body, { partial = false, existing = null } = {})
             out.vehicleCategory = null;
         } else {
             const ref = String(raw).trim();
-            if (!mongoose.Types.ObjectId.isValid(ref)) {
+            if (!odm.Types.ObjectId.isValid(ref)) {
                 const err = new Error("Invalid vehicle type");
                 err.status = 400;
                 throw err;
@@ -565,7 +565,7 @@ const parseLeadPayload = async (body, { partial = false, existing = null } = {})
     return out;
 };
 
-/** Geocode pickup and set zone / lat / lng on a plain object or mongoose doc fields. */
+/** Geocode pickup and set zone / lat / lng on a plain object or document fields. */
 const applyPickupZone = async (pickupLocation, target) => {
     if (!pickupLocation || !target) return target;
     try {
@@ -686,7 +686,7 @@ const findDuplicateLeads = async ({ name, phone, email, excludeId } = {}) => {
     if (!clauses.length) return [];
 
     const filter = { $or: clauses.map((c) => c.filter) };
-    if (excludeId && mongoose.Types.ObjectId.isValid(excludeId)) {
+    if (excludeId && odm.Types.ObjectId.isValid(excludeId)) {
         filter._id = { $ne: excludeId };
     }
 
@@ -958,7 +958,7 @@ const getLeads = async (req, res, next) => {
         }
 
         if (tripType) {
-            if (!mongoose.Types.ObjectId.isValid(tripType)) {
+            if (!odm.Types.ObjectId.isValid(tripType)) {
                 return res.status(400).json({ success: false, message: "Invalid trip type" });
             }
             filter.tripType = tripType;
@@ -979,7 +979,7 @@ const getLeads = async (req, res, next) => {
                 { code: { $regex: escapeRegex(lid), $options: "i" } },
             ];
         }
-        if (assignedTo && mongoose.Types.ObjectId.isValid(assignedTo)) {
+        if (assignedTo && odm.Types.ObjectId.isValid(assignedTo)) {
             filter.assignedTo = assignedTo;
         }
         if (paymentMode) {
@@ -1035,22 +1035,21 @@ const getLeads = async (req, res, next) => {
         if (bookingNumber) {
             const bks = await Booking.find({
                 uniqueId: { $regex: escapeRegex(String(bookingNumber)), $options: "i" },
-            }).select("_id");
-            filter.booking = { $in: bks.map((b) => b._id) };
+            }).distinct("_id");
+            filter.booking = { $in: bks };
         }
         if (quotationNumber) {
-            const qs = await Quotation.find({
+            const leadIds = await Quotation.find({
                 uniqueId: { $regex: escapeRegex(String(quotationNumber)), $options: "i" },
                 isDeleted: false,
-            }).select("lead");
-            filter._id = { $in: qs.map((q) => q.lead) };
+            }).distinct("lead");
+            filter._id = { $in: leadIds };
         }
         if (quotationStatus) {
-            const qs = await Quotation.find({
+            const ids = await Quotation.find({
                 status: String(quotationStatus).toUpperCase(),
                 isDeleted: false,
-            }).select("lead");
-            const ids = qs.map((q) => q.lead);
+            }).distinct("lead");
             if (filter._id?.$in) {
                 const allow = new Set(filter._id.$in.map(String));
                 filter._id = { $in: ids.filter((id) => allow.has(String(id))) };
@@ -1059,17 +1058,17 @@ const getLeads = async (req, res, next) => {
             }
         }
         if (followUpStatus) {
-            const fus = await LeadFollowUp.find({
+            const leadIds = await LeadFollowUp.find({
                 status: String(followUpStatus).toUpperCase(),
                 isDeleted: false,
-            }).select("lead");
-            filter._id = { $in: fus.map((f) => f.lead) };
+            }).distinct("lead");
+            filter._id = { $in: leadIds };
         }
         if (paymentStatus) {
-            const bks = await Booking.find({
+            const leadIds = await Booking.find({
                 paymentStatus: String(paymentStatus).toUpperCase(),
-            }).select("lead");
-            filter._id = { $in: bks.map((b) => b.lead) };
+            }).distinct("lead");
+            filter._id = { $in: leadIds };
         }
         if (vehicleType) {
             const rx = { $regex: escapeRegex(String(vehicleType)), $options: "i" };
@@ -1580,8 +1579,7 @@ const getLeadStats = async (req, res, next) => {
         // Follow-ups: for non-admins, only count those on zone-visible leads
         let followLeadIds = null;
         if (!canViewAllLeads(req.user)) {
-            const ids = await Lead.find(zoneFilter).select("_id").lean();
-            followLeadIds = ids.map((d) => d._id);
+            followLeadIds = await Lead.find(zoneFilter).distinct("_id");
         }
         const followBase = {
             isDeleted: false,

@@ -1,9 +1,9 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const crypto = require("crypto");
 
 const makeVehicleCode = () => `veh_${crypto.randomBytes(10).toString("hex")}`;
 
-const mediaSchema = new mongoose.Schema(
+const mediaSchema = new odm.Schema(
     {
         key: { type: String, required: true, trim: true },
         name: { type: String, default: "", trim: true },
@@ -18,7 +18,7 @@ const mediaSchema = new mongoose.Schema(
     { _id: true }
 );
 
-const vehicleSchema = new mongoose.Schema(
+const vehicleSchema = new odm.Schema(
     {
         code: {
             type: String,
@@ -43,26 +43,26 @@ const vehicleSchema = new mongoose.Schema(
             uppercase: true,
         },
         category: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "CarCategory",
             required: true,
         },
         /** Optional — any vendor, or none */
         vendor: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Vendor",
             default: null,
         },
         /** Optional — any vendor's driver, or unassigned ("Other") driver */
         driver: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Driver",
             default: null,
         },
         /** Gallery — max 5 images (enforced in controller) */
         images: { type: [mediaSchema], default: [] },
         /** Full dynamic RC payload (IDfy fields) */
-        rcData: { type: mongoose.Schema.Types.Mixed, default: {} },
+        rcData: { type: odm.Schema.Types.Mixed, default: {} },
         rcDisplayRows: {
             type: [
                 {
@@ -102,7 +102,7 @@ const vehicleSchema = new mongoose.Schema(
             default: "FREE",
         },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -127,6 +127,6 @@ vehicleSchema.pre("validate", function () {
     }
 });
 
-module.exports = mongoose.model("Vehicle", vehicleSchema);
+module.exports = odm.model("Vehicle", vehicleSchema);
 module.exports.makeVehicleCode = makeVehicleCode;
 module.exports.VEHICLE_AVAILABILITY = ["FREE", "BUSY"];

@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/vendors/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vendors.delete
+url: "{{baseUrl}}/admin/vendors/{{vendorId}}"
+method: DELETE
+headers:
+  Accept: application/json
+order: 13000

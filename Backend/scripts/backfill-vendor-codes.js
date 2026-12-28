@@ -1,12 +1,12 @@
 require("dotenv").config();
 const crypto = require("crypto");
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Vendor = require("../models/Vendor");
 
 const makeVendorCode = () => `vnd_${crypto.randomBytes(10).toString("hex")}`;
 
 (async () => {
-    await mongoose.connect(process.env.MONGOURL);
+    await odm.connect();
     const missing = await Vendor.find({
         $or: [{ code: { $exists: false } }, { code: null }, { code: "" }],
     }).select("_id name");
@@ -20,7 +20,7 @@ const makeVendorCode = () => `vnd_${crypto.randomBytes(10).toString("hex")}`;
 
     const rows = await Vendor.find({}).select("name code").lean();
     console.log(JSON.stringify(rows, null, 2));
-    await mongoose.disconnect();
+    await odm.disconnect();
 })().catch((e) => {
     console.error(e);
     process.exit(1);

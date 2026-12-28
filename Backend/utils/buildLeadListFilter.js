@@ -2,7 +2,7 @@
  * Shared lead list filter (same query params as GET /admin/leads/list).
  * Throws Error with .status for validation failures.
  */
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Customer = require("../models/Customer");
 const LeadFollowUp = require("../models/LeadFollowUp");
 const Quotation = require("../models/Quotation");
@@ -93,7 +93,7 @@ const buildLeadListFilter = async (req) => {
     }
 
     if (tripType) {
-        if (!mongoose.Types.ObjectId.isValid(tripType)) throw bad("Invalid trip type");
+        if (!odm.Types.ObjectId.isValid(tripType)) throw bad("Invalid trip type");
         filter.tripType = tripType;
     }
 
@@ -112,7 +112,7 @@ const buildLeadListFilter = async (req) => {
             { code: { $regex: escapeRegex(lid), $options: "i" } },
         ];
     }
-    if (assignedTo && mongoose.Types.ObjectId.isValid(assignedTo)) {
+    if (assignedTo && odm.Types.ObjectId.isValid(assignedTo)) {
         filter.assignedTo = assignedTo;
     }
     if (paymentMode) {
@@ -158,22 +158,21 @@ const buildLeadListFilter = async (req) => {
     if (bookingNumber) {
         const bks = await Booking.find({
             uniqueId: { $regex: escapeRegex(String(bookingNumber)), $options: "i" },
-        }).select("_id");
-        filter.booking = { $in: bks.map((b) => b._id) };
+        }).distinct("_id");
+        filter.booking = { $in: bks };
     }
     if (quotationNumber) {
-        const qs = await Quotation.find({
+        const leadIds = await Quotation.find({
             uniqueId: { $regex: escapeRegex(String(quotationNumber)), $options: "i" },
             isDeleted: false,
-        }).select("lead");
-        filter._id = { $in: qs.map((q) => q.lead) };
+        }).distinct("lead");
+        filter._id = { $in: leadIds };
     }
     if (quotationStatus) {
-        const qs = await Quotation.find({
+        const ids = await Quotation.find({
             status: String(quotationStatus).toUpperCase(),
             isDeleted: false,
-        }).select("lead");
-        const ids = qs.map((q) => q.lead);
+        }).distinct("lead");
         if (filter._id?.$in) {
             const allow = new Set(filter._id.$in.map(String));
             filter._id = { $in: ids.filter((id) => allow.has(String(id))) };
@@ -182,17 +181,17 @@ const buildLeadListFilter = async (req) => {
         }
     }
     if (followUpStatus) {
-        const fus = await LeadFollowUp.find({
+        const leadIds = await LeadFollowUp.find({
             status: String(followUpStatus).toUpperCase(),
             isDeleted: false,
-        }).select("lead");
-        filter._id = { $in: fus.map((f) => f.lead) };
+        }).distinct("lead");
+        filter._id = { $in: leadIds };
     }
     if (paymentStatus) {
-        const bks = await Booking.find({
+        const leadIds = await Booking.find({
             paymentStatus: String(paymentStatus).toUpperCase(),
-        }).select("lead");
-        filter._id = { $in: bks.map((b) => b.lead) };
+        }).distinct("lead");
+        filter._id = { $in: leadIds };
     }
     if (vehicleType) {
         const rx = { $regex: escapeRegex(String(vehicleType)), $options: "i" };

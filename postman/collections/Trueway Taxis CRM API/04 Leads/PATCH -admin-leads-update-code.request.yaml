@@ -1,0 +1,18 @@
+$kind: http-request
+name: PATCH /admin/leads/update/:code
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/update/{{leadCode}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "remark": "Updated requirement"
+    }
+order: 9000

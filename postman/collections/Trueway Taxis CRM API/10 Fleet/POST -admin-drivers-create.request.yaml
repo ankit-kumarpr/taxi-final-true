@@ -1,0 +1,42 @@
+$kind: http-request
+name: POST /admin/drivers/create
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: drivers.create
+  This endpoint accepts multipart form-data. Attach files in: aadhaar, drivingLicence, others.
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/drivers/create"
+method: POST
+headers:
+  Accept: application/json
+body:
+  type: formdata
+  content:
+    - type: text
+      key: name
+      value: Driver One
+    - type: text
+      key: phone
+      value: "9876543212"
+    - type: text
+      key: licenseNumber
+      value: UK0720260001234
+    - type: text
+      key: aadhaarNumber
+      value: "123412341234"
+    - type: text
+      key: vendor
+      value: "{{vendorId}}"
+    - type: text
+      key: address
+      value: '{"street":"Rajpur Road","locality":"Jakhan","city":"Dehradun","state":"Uttarakhand","pincode":"248001"}'
+    - type: file
+      key: aadhaar
+      src: []
+    - type: file
+      key: drivingLicence
+      src: []
+    - type: file
+      key: others
+      src: []
+order: 14000

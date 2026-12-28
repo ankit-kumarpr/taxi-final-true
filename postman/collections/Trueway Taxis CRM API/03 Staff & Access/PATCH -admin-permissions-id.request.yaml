@@ -1,0 +1,19 @@
+$kind: http-request
+name: PATCH /admin/permissions/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: permissions.manage
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/permissions/{{permissionId}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "label": "View reports",
+      "status": "ACTIVE"
+    }
+order: 29000

@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/vendors/export
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vendors.view
+url: "{{baseUrl}}/admin/vendors/export"
+method: GET
+headers:
+  Accept: application/json
+order: 9000

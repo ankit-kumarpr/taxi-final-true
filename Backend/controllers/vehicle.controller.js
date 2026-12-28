@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Vehicle = require("../models/Vehicle");
 const CarCategory = require("../models/CarCategory");
 const Vendor = require("../models/Vendor");
@@ -130,10 +130,10 @@ const VEHICLE_POPULATE = [
     },
 ];
 
-/** Attach populates to a Mongoose Query (chainable). */
+/** Attach populates to a query (chainable). */
 const withVehiclePopulate = (query) => query.populate(VEHICLE_POPULATE);
 
-/** Populate a loaded Document (Mongoose 9: returns Promise — do not chain). */
+/** Populate a loaded document (returns Promise — do not chain). */
 const populateVehicleDoc = async (doc) => {
     if (!doc) return doc;
     await doc.populate(VEHICLE_POPULATE);
@@ -221,7 +221,7 @@ const uploadOne = async (file, key, displayName) => {
 
 const resolveCategory = async (raw) => {
     const ref = String(raw || "").trim();
-    if (!ref || !mongoose.Types.ObjectId.isValid(ref)) {
+    if (!ref || !odm.Types.ObjectId.isValid(ref)) {
         const err = new Error("Car category is required");
         err.status = 400;
         throw err;
@@ -317,7 +317,7 @@ const createVehicle = async (req, res, next) => {
         }
 
         const uniqueId = await allocateUniqueId("vehicle");
-        const doc = new Vehicle({
+        const doc = {
             uniqueId,
             vehicleNumber,
             category: category._id,
@@ -326,24 +326,24 @@ const createVehicle = async (req, res, next) => {
             images: uploadedFiles,
             status: ["ACTIVE", "INACTIVE"].includes(body.status) ? body.status : "ACTIVE",
             createdBy: req.user?._id || null,
-        });
+        };
 
         if (lookup) applyRcToDoc(doc, lookup);
 
-        await doc.save();
-        await populateVehicleDoc(doc);
+        const saved = await Vehicle.create(doc);
+        await populateVehicleDoc(saved);
 
         await notifyAdmins("VEHICLES", {
             title: "New vehicle",
-            message: `${doc.uniqueId || doc.vehicleNumber || doc.code || ""} — ${
-                doc.vehicleNumber || ""
+            message: `${saved.uniqueId || saved.vehicleNumber || saved.code || ""} — ${
+                saved.vehicleNumber || ""
             }`,
-            link: `/vehicles/${doc.code}`,
-            meta: { vehicleCode: doc.code },
+            link: `/vehicles/${saved.code}`,
+            meta: { vehicleCode: saved.code },
             excludeUserId: req.user?._id,
         });
 
-        res.status(201).json({ success: true, data: toPublic(doc), message: "Vehicle created" });
+        res.status(201).json({ success: true, data: toPublic(saved), message: "Vehicle created" });
     } catch (error) {
         for (const img of uploadedFiles) {
             await removeStoredImage(img).catch(() => {});
@@ -381,7 +381,7 @@ const buildVehicleFilter = async (query) => {
             filter.availability = { $ne: "BUSY" };
         }
     }
-    if (category && mongoose.Types.ObjectId.isValid(category)) {
+    if (category && odm.Types.ObjectId.isValid(category)) {
         filter.category = category;
     }
     if (vendor) {

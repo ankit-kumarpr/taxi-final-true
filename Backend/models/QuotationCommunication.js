@@ -1,18 +1,18 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
 const CHANNELS = ["WHATSAPP", "EMAIL", "SMS"];
 const DELIVERY_STATUSES = ["PENDING", "SENT", "DELIVERED", "FAILED"];
 
-const quotationCommunicationSchema = new mongoose.Schema(
+const quotationCommunicationSchema = new odm.Schema(
     {
         quotation: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Quotation",
             required: true,
             index: true,
         },
         lead: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Lead",
             required: true,
             index: true,
@@ -35,7 +35,7 @@ const quotationCommunicationSchema = new mongoose.Schema(
         /** For WhatsApp manual share / wa.me deep link */
         shareUrl: { type: String, default: "", trim: true },
         initiatedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -46,6 +46,6 @@ const quotationCommunicationSchema = new mongoose.Schema(
 
 quotationCommunicationSchema.index({ quotation: 1, createdAt: -1 });
 
-module.exports = mongoose.model("QuotationCommunication", quotationCommunicationSchema);
+module.exports = odm.model("QuotationCommunication", quotationCommunicationSchema);
 module.exports.CHANNELS = CHANNELS;
 module.exports.DELIVERY_STATUSES = DELIVERY_STATUSES;

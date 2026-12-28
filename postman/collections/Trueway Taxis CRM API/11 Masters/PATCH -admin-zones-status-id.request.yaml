@@ -1,0 +1,18 @@
+$kind: http-request
+name: PATCH /admin/zones/status/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: zones.status
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/zones/status/{{zoneId}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "status": "ACTIVE"
+    }
+order: 12000

@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/zones/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: zones.delete
+url: "{{baseUrl}}/admin/zones/{{zoneId}}"
+method: DELETE
+headers:
+  Accept: application/json
+order: 13000

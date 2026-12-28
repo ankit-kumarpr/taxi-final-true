@@ -1,0 +1,11 @@
+$kind: http-request
+name: GET /admin/notifications
+description: "Auth: Bearer {{accessToken}}"
+url: "{{baseUrl}}/admin/notifications?page=1&limit=10"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  page: "1"
+  limit: "10"
+order: 1000

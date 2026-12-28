@@ -1,0 +1,12 @@
+$kind: http-request
+name: GET /admin/leads/check-duplicates
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.create,leads.view
+url: "{{baseUrl}}/admin/leads/check-duplicates?phone=9876543210"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  phone: "9876543210"
+order: 2000

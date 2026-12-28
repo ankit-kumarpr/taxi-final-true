@@ -1,6 +1,6 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
-const permissionSchema = new mongoose.Schema(
+const permissionSchema = new odm.Schema(
     {
         key: {
             type: String,
@@ -42,7 +42,7 @@ const permissionSchema = new mongoose.Schema(
             default: 0,
         },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -52,4 +52,4 @@ const permissionSchema = new mongoose.Schema(
 
 permissionSchema.index({ groupKey: 1, sortOrder: 1 });
 
-module.exports = mongoose.model("Permission", permissionSchema);
+module.exports = odm.model("Permission", permissionSchema);

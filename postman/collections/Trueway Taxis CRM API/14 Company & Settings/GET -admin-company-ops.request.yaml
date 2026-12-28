@@ -1,0 +1,8 @@
+$kind: http-request
+name: GET /admin/company/ops
+description: "Auth: Bearer {{accessToken}}"
+url: "{{baseUrl}}/admin/company/ops"
+method: GET
+headers:
+  Accept: application/json
+order: 2000

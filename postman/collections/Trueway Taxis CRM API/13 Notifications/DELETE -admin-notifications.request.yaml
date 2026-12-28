@@ -1,0 +1,8 @@
+$kind: http-request
+name: DELETE /admin/notifications
+description: "Auth: Bearer {{accessToken}}"
+url: "{{baseUrl}}/admin/notifications"
+method: DELETE
+headers:
+  Accept: application/json
+order: 6000

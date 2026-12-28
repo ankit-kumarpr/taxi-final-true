@@ -1,0 +1,36 @@
+$kind: http-request
+name: POST /admin/accounts/driver-payout
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: accounts.view,leads.payments
+  This endpoint accepts multipart form-data. Attach files in: proof.
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/accounts/driver-payout"
+method: POST
+headers:
+  Accept: application/json
+body:
+  type: formdata
+  content:
+    - type: text
+      key: leadCode
+      value: "{{leadCode}}"
+    - type: text
+      key: amount
+      value: "1500"
+    - type: text
+      key: method
+      value: UPI
+    - type: text
+      key: reference
+      value: UTR123
+    - type: text
+      key: paymentDate
+      value: 2026-12-21
+    - type: text
+      key: payoutType
+      value: PARTIAL
+    - type: file
+      key: proof
+      src: []
+order: 10000

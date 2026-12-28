@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/permissions
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: permissions.manage,staff.permissions
+url: "{{baseUrl}}/admin/permissions"
+method: GET
+headers:
+  Accept: application/json
+order: 25000

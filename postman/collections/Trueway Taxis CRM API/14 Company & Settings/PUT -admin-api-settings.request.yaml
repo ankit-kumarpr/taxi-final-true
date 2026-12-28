@@ -1,0 +1,33 @@
+$kind: http-request
+name: PUT /admin/api-settings
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: api_keys.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/api-settings"
+method: PUT
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "email": {
+        "senderEmail": "office@example.com",
+        "senderPassword": ""
+      },
+      "razorpay": {
+        "keyId": "",
+        "keySecret": ""
+      },
+      "regCheck": {
+        "username": "",
+        "baseUrl": "https://www.regcheck.org.uk/api/reg.asmx"
+      },
+      "maps": {
+        "googleMapsApiKey": "",
+        "geoapifyApiKey": ""
+      }
+    }
+order: 8000

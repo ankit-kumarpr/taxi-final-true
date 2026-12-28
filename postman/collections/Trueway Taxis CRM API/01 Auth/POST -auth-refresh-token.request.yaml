@@ -1,0 +1,28 @@
+$kind: http-request
+name: POST /auth/refresh-token
+description: |-
+  Auth: none
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/auth/refresh-token"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "refreshToken": "{{refreshToken}}"
+    }
+auth:
+  type: noauth
+scripts:
+  - type: afterResponse
+    code: |-
+      const json = pm.response.json();
+      if (json && json.data && json.data.accessToken) {
+        pm.environment.set('accessToken', json.data.accessToken);
+        pm.environment.set('refreshToken', json.data.refreshToken || '');
+      }
+    language: text/javascript
+order: 4000

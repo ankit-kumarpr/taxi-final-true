@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /></head>
+  <body>
+    <div id="root"></div>
+    <script>
+      window.__errs = []
+      const oe = console.error
+      console.error = (...a) => { window.__errs.push(a.map((x) => (x && x.stack) || String(x)).join(' ')); oe(...a) }
+      window.addEventListener('error', (e) => window.__errs.push(String(e.error?.stack || e.message)))
+      sessionStorage.setItem('trueway_access_token', 'harness')
+      const realFetch = window.fetch.bind(window)
+      window.fetch = async (url, opts = {}) => {
+        const u = String(url)
+        const i = u.indexOf('/api/v1')
+        if (i < 0) return realFetch(url, opts)
+        const base = u.slice(0, i + 7)
+        const p = u.slice(i + 7)
+        const json = (b) => new Response(JSON.stringify(b), { status: 200, headers: { 'Content-Type': 'application/json' } })
+        if (p.startsWith('/auth/me')) return json({ success: true, data: { _id: '1', name: 'Tester', isSuperAdmin: true, permissions: [] } })
+        const m = p.match(/^\/admin\/(blogs|packages)\/(list|details\/(\w+))/)
+        if (m) {
+          const list = await (await realFetch(`${base}/${m[1]}/list?limit=50`)).json()
+          if (m[2] === 'list') return json(list)
+          const row = list.data.find((r) => r._id === m[3])
+          const d = await (await realFetch(`${base}/${m[1]}/slug/${row.slug}`)).json()
+          return json({ success: true, data: { ...d.data, status: 'ACTIVE' } })
+        }
+        return json({ success: true, data: [] })
+      }
+      history.replaceState(null, '', '/website/blogs')
+    </script>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

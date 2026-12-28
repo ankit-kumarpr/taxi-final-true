@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/zones/details/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: zones.view
+url: "{{baseUrl}}/admin/zones/details/{{zoneId}}"
+method: GET
+headers:
+  Accept: application/json
+order: 10000

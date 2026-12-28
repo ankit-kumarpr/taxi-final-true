@@ -1,13 +1,13 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
-const designationSchema = new mongoose.Schema({
+const designationSchema = new odm.Schema({
     name: { 
         type: String, 
         required: true, 
         trim: true 
     },
     department: { 
-        type: mongoose.Schema.Types.ObjectId, 
+        type: odm.Schema.Types.ObjectId, 
         ref: "Department", 
         required: true 
     },
@@ -22,7 +22,7 @@ const designationSchema = new mongoose.Schema({
         default: [],
     },
     createdBy: { 
-        type: mongoose.Schema.Types.ObjectId, 
+        type: odm.Schema.Types.ObjectId, 
         ref: "User" 
     }
 }, { timestamps: true });
@@ -30,4 +30,4 @@ const designationSchema = new mongoose.Schema({
 // A Designation name should be unique within a specific department
 designationSchema.index({ name: 1, department: 1 }, { unique: true });
 
-module.exports = mongoose.model("Designation", designationSchema);
+module.exports = odm.model("Designation", designationSchema);

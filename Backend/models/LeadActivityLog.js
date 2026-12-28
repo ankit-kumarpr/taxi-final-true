@@ -1,9 +1,9 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
-const leadActivityLogSchema = new mongoose.Schema(
+const leadActivityLogSchema = new odm.Schema(
     {
         lead: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Lead",
             required: true,
             index: true,
@@ -20,6 +20,7 @@ const leadActivityLogSchema = new mongoose.Schema(
                 "BOOKING",
                 "INVOICE",
                 "NOTE",
+                "FEEDBACK",
                 "SYSTEM",
             ],
             default: "SYSTEM",
@@ -29,9 +30,9 @@ const leadActivityLogSchema = new mongoose.Schema(
         previousStatus: { type: String, default: null },
         newStatus: { type: String, default: null },
         reason: { type: String, default: "", trim: true },
-        meta: { type: mongoose.Schema.Types.Mixed, default: {} },
+        meta: { type: odm.Schema.Types.Mixed, default: {} },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -41,4 +42,4 @@ const leadActivityLogSchema = new mongoose.Schema(
 
 leadActivityLogSchema.index({ lead: 1, createdAt: -1 });
 
-module.exports = mongoose.model("LeadActivityLog", leadActivityLogSchema);
+module.exports = odm.model("LeadActivityLog", leadActivityLogSchema);

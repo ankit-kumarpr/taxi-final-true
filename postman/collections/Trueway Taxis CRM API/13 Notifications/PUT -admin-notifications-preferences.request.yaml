@@ -1,0 +1,19 @@
+$kind: http-request
+name: PUT /admin/notifications/preferences
+description: |-
+  Auth: Bearer {{accessToken}}
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/notifications/preferences"
+method: PUT
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "leads": true,
+      "payments": true,
+      "bookings": true
+    }
+order: 4000

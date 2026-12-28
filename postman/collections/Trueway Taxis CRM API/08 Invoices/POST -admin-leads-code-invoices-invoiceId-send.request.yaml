@@ -1,0 +1,21 @@
+$kind: http-request
+name: POST /admin/leads/:code/invoices/:invoiceId/send
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.bookings_confirm,leads.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/invoices/{{invoiceId}}/send"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "channels": [
+        "EMAIL"
+      ],
+      "emailTo": "rahul@example.com"
+    }
+order: 8000

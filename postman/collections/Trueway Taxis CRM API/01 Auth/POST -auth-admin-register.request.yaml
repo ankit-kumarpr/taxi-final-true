@@ -1,0 +1,27 @@
+$kind: http-request
+name: POST /auth/admin/register
+description: |-
+  Auth: none
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/auth/admin/register"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "admin_secret": "{{adminSecret}}",
+      "name": "Admin User",
+      "email": "admin@example.com",
+      "phone": "9876543210",
+      "password": "{{password}}",
+      "address": {
+        "city": "Dehradun",
+        "state": "Uttarakhand"
+      }
+    }
+auth:
+  type: noauth
+order: 2000

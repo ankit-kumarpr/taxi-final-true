@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/leads/stats
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.view
+url: "{{baseUrl}}/admin/leads/stats"
+method: GET
+headers:
+  Accept: application/json
+order: 3000

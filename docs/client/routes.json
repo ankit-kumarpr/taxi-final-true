@@ -1,0 +1,927 @@
+[
+  {
+    "method": "GET",
+    "path": "/health",
+    "auth": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/admin/register",
+    "auth": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/login",
+    "auth": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/refresh-token",
+    "auth": false
+  },
+  {
+    "method": "POST",
+    "path": "/auth/logout",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/auth/me",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/auth/profile",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/dashboard",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/departments/create",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/departments/list",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/departments/details/:id",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/departments/update/:id",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/departments/status/:id",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/departments/:id",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/designations/create",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/designations/list",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/designations/details/:id",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/designations/list/department/:departmentId",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/designations/update/:id",
+    "auth": true
+  },
+  {
+    "method": "PUT",
+    "path": "/admin/designations/:id/permissions",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/designations/status/:id",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/designations/:id",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/vendor-types/create",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/vendor-types/list",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/vendor-types/details/:id",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/vendor-types/update/:id",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/vendor-types/status/:id",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/vendor-types/:id",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/vendors/create",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/vendors/list",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/vendors/export",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/vendors/details/:id",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/vendors/update/:id",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/vendors/status/:id",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/vendors/:id",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/drivers/create",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/drivers/list",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/drivers/export.xlsx",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/drivers/export.pdf",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/drivers/details/:code",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/drivers/update/:code",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/drivers/status/:code",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/drivers/verification/:code",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/drivers/:code/convert",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/drivers/:code",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/car-categories/create",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/car-categories/list",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/car-categories/details/:id",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/car-categories/update/:id",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/car-categories/status/:id",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/car-categories/:id",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/vehicles/lookup-rc",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/vehicles/create",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/vehicles/list",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/vehicles/export.xlsx",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/vehicles/export.pdf",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/vehicles/details/:code",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/vehicles/update/:code",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/vehicles/status/:code",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/vehicles/:code",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/trip-types/create",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/trip-types/list",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/trip-types/details/:id",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/trip-types/update/:id",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/trip-types/status/:id",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/trip-types/:id",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/zones/geocode",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/zones/create",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/zones/list",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/zones/details/:id",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/zones/update/:id",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/zones/status/:id",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/zones/:id",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/create",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/check-duplicates",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/stats",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/reports/summary",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/follow-ups/upcoming",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/follow-ups/overdue",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/list",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/export.xlsx",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/export.pdf",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/details/:code",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/leads/update/:code",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/leads/:code/status",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/activity",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/convert",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/leads/:code",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/follow-ups",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/follow-ups",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/leads/:code/follow-ups/:followUpId",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/leads/:code/follow-ups/:followUpId",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/follow-ups/:followUpId/complete",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/follow-ups/:followUpId/reschedule",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/quotations",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/invoices",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/payments",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/payments/:id/void",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/accounts/payment-details",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/accounts/payment-details/export.xlsx",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/accounts/payment-details/export.pdf",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/accounts/trips/search",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/accounts/driver-payments",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/accounts/complete-report",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/accounts/complete-report/export.xlsx",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/accounts/driver-payout",
+    "auth": true
+  },
+  {
+    "method": "PUT",
+    "path": "/admin/accounts/driver-payout/:bookingId/entries/:entryId",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/accounts/driver-payout/:bookingId/unlock",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/notifications",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/notifications/unread-count",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/notifications/preferences",
+    "auth": true
+  },
+  {
+    "method": "PUT",
+    "path": "/admin/notifications/preferences",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/notifications/read-all",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/notifications",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/notifications/:id/read",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/notifications/:id",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/quotations",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/quotations",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/quotations/:quotationId",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/leads/:code/quotations/:quotationId",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/leads/:code/quotations/:quotationId",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/quotations/:quotationId/duplicate",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/quotations/:quotationId/pdf",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/quotations/:quotationId/pdf",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/quotations/:quotationId/send",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/quotations/:quotationId/accept",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/quotations/:quotationId/reject",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/quotations/:quotationId/communications",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/approve-customer",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/final-trip",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/documents",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/payment-config",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/payments",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/leads/:code/payments/:paymentId",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/payments/summary",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/confirm-booking",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/assign-fleet",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/leads/:code/fleet-fare",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/start-trip",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/complete-trip",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/invoices",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/invoices",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/invoices/:invoiceId/pdf",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/invoices/:invoiceId",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/leads/:code/invoices/:invoiceId",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/leads/:code/invoices/:invoiceId",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/invoices/:invoiceId/send",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/razorpay/status",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/razorpay/order",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/razorpay/verify",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/leads/:code/payment-qr/send",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/payment-qr/status",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/leads/:code/booking",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/customers/create",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/customers/list",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/customers/export.xlsx",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/customers/export.pdf",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/customers/details/:code",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/customers/update/:code",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/customers/status/:code",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/customers/:code",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/staff/permissions/catalog",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/staff",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/staff/export.xlsx",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/staff/export.pdf",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/staff/:id",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/staff",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/staff/:id",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/staff/:id",
+    "auth": true
+  },
+  {
+    "method": "PUT",
+    "path": "/admin/staff/:id/permissions",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/permissions/catalog",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/permissions",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/permissions/seed",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/permissions/:id",
+    "auth": true
+  },
+  {
+    "method": "POST",
+    "path": "/admin/permissions",
+    "auth": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/admin/permissions/:id",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/permissions/:id",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/company/brand",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/company/ops",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/company",
+    "auth": true
+  },
+  {
+    "method": "PUT",
+    "path": "/admin/company",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/company/logo",
+    "auth": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/admin/company/qr-code",
+    "auth": true
+  },
+  {
+    "method": "GET",
+    "path": "/admin/api-settings",
+    "auth": true
+  },
+  {
+    "method": "PUT",
+    "path": "/admin/api-settings",
+    "auth": true
+  }
+]

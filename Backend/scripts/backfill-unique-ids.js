@@ -1,11 +1,11 @@
 require("dotenv").config();
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const User = require("../models/User");
 const Vendor = require("../models/Vendor");
 const { allocateUniqueId } = require("../utils/idSeries");
 
 (async () => {
-    await mongoose.connect(process.env.MONGOURL);
+    await odm.connect();
 
     const employees = await User.find({
         userType: "ADMIN",
@@ -31,7 +31,7 @@ const { allocateUniqueId } = require("../utils/idSeries");
     }
 
     console.log("Done");
-    await mongoose.disconnect();
+    await odm.disconnect();
 })().catch((e) => {
     console.error(e);
     process.exit(1);

@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/leads/:code/follow-ups/:followUpId
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.followups,leads.edit
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/follow-ups/{{followUpId}}"
+method: DELETE
+headers:
+  Accept: application/json
+order: 6000

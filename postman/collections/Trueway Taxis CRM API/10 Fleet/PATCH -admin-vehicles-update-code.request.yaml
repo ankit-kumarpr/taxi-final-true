@@ -1,0 +1,21 @@
+$kind: http-request
+name: PATCH /admin/vehicles/update/:code
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vehicles.edit
+  This endpoint accepts multipart form-data. Attach files in: images.
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/vehicles/update/{{vehicleCode}}"
+method: PATCH
+headers:
+  Accept: application/json
+body:
+  type: formdata
+  content:
+    - type: text
+      key: makerModel
+      value: Innova Crysta
+    - type: file
+      key: images
+      src: []
+order: 36000

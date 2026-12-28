@@ -1,12 +1,12 @@
 /* One-off: mark drivers/vehicles on active bookings as BUSY, others FREE */
 require("dotenv").config({ path: require("path").join(__dirname, "..", ".env") });
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Driver = require("../models/Driver");
 const Vehicle = require("../models/Vehicle");
 const Booking = require("../models/Booking");
 
 (async () => {
-    await mongoose.connect(process.env.MONGOURL);
+    await odm.connect();
     const active = await Booking.find({
         assignmentStatus: "ASSIGNED",
         status: { $nin: ["COMPLETED", "CANCELLED"] },
@@ -56,7 +56,7 @@ const Booking = require("../models/Booking");
             2
         )
     );
-    await mongoose.disconnect();
+    await odm.disconnect();
 })().catch((e) => {
     console.error(e);
     process.exit(1);

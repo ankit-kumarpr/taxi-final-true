@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const { PAYMENT_METHODS } = require("./PaymentRecord");
 
 /**
@@ -7,7 +7,7 @@ const { PAYMENT_METHODS } = require("./PaymentRecord");
  *   - if row exists for D → use amount
  *   - else → latest opening before D + net ledger entries from that date through D-1
  */
-const cashBookOpeningSchema = new mongoose.Schema(
+const cashBookOpeningSchema = new odm.Schema(
     {
         asOfDate: { type: Date, required: true, index: true },
         method: {
@@ -19,7 +19,7 @@ const cashBookOpeningSchema = new mongoose.Schema(
         amount: { type: Number, required: true, min: 0 },
         notes: { type: String, default: "", trim: true },
         setBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -29,4 +29,4 @@ const cashBookOpeningSchema = new mongoose.Schema(
 
 cashBookOpeningSchema.index({ asOfDate: 1, method: 1 }, { unique: true });
 
-module.exports = mongoose.model("CashBookOpening", cashBookOpeningSchema);
+module.exports = odm.model("CashBookOpening", cashBookOpeningSchema);

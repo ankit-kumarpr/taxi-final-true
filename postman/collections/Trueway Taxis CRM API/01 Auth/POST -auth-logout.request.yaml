@@ -1,0 +1,10 @@
+$kind: http-request
+name: POST /auth/logout
+description: |-
+  Auth: Bearer {{accessToken}}
+  No body required.
+url: "{{baseUrl}}/auth/logout"
+method: POST
+headers:
+  Accept: application/json
+order: 5000

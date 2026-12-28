@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/drivers/export.xlsx
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: drivers.view
+url: "{{baseUrl}}/admin/drivers/export.xlsx"
+method: GET
+headers:
+  Accept: application/json
+order: 16000

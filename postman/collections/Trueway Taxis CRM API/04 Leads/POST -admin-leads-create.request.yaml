@@ -1,0 +1,27 @@
+$kind: http-request
+name: POST /admin/leads/create
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.create
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/create"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Rahul Sharma",
+      "phone": "9876543210",
+      "email": "rahul@example.com",
+      "tripType": "{{tripTypeId}}",
+      "pickupLocation": "Dehradun Railway Station",
+      "dropLocation": "Mussoorie",
+      "travelDate": "2026-12-25",
+      "travelTime": "09:00 AM",
+      "leadSource": "CALL",
+      "remark": "Need SUV"
+    }
+order: 1000

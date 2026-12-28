@@ -210,6 +210,30 @@ const receiveLeadDocument = wrapUpload(
     "5 MB"
 );
 
+const blogMediaMime = new Set([
+    ...imageOnlyMime,
+    "image/gif",
+    "application/pdf",
+    "video/mp4",
+    "video/webm",
+]);
+
+const blogMediaUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 20 * 1024 * 1024, files: 1 },
+    fileFilter: (req, file, cb) => {
+        if (!blogMediaMime.has(file.mimetype)) {
+            const error = new Error("Only jpg, png, gif, webp, avif, pdf, mp4 or webm files are allowed");
+            error.status = 400;
+            return cb(error);
+        }
+        cb(null, true);
+    },
+});
+
+/** Blog content editor media — one file per request */
+const receiveBlogMedia = wrapUpload(blogMediaUpload, [{ name: "file", maxCount: 1 }], "20 MB");
+
 const toDocumentMeta = (file, folder = "employees") => {
     if (!file) return null;
     return {
@@ -240,6 +264,7 @@ module.exports = {
     receiveVehicleImages,
     receiveCustomerDocuments,
     receiveLeadDocument,
+    receiveBlogMedia,
     toDocumentMeta,
     removeLocalFile,
     employeeUploadRoot,

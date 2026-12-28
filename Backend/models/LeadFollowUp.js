@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
 const FOLLOW_UP_TYPES = [
     "PHONE_CALL",
@@ -20,10 +20,10 @@ const CUSTOMER_RESPONSES = [
 
 const FOLLOW_UP_STATUSES = ["PENDING", "COMPLETED", "MISSED", "RESCHEDULED"];
 
-const leadFollowUpSchema = new mongoose.Schema(
+const leadFollowUpSchema = new odm.Schema(
     {
         lead: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Lead",
             required: true,
             index: true,
@@ -52,19 +52,19 @@ const leadFollowUpSchema = new mongoose.Schema(
         },
         completedAt: { type: Date, default: null },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
         updatedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
         isDeleted: { type: Boolean, default: false },
         deletedAt: { type: Date, default: null },
         deletedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -76,7 +76,7 @@ leadFollowUpSchema.index({ lead: 1, followUpDate: -1 });
 leadFollowUpSchema.index({ status: 1, followUpDate: 1 });
 leadFollowUpSchema.index({ nextFollowUpDate: 1 });
 
-module.exports = mongoose.model("LeadFollowUp", leadFollowUpSchema);
+module.exports = odm.model("LeadFollowUp", leadFollowUpSchema);
 module.exports.FOLLOW_UP_TYPES = FOLLOW_UP_TYPES;
 module.exports.CUSTOMER_RESPONSES = CUSTOMER_RESPONSES;
 module.exports.FOLLOW_UP_STATUSES = FOLLOW_UP_STATUSES;

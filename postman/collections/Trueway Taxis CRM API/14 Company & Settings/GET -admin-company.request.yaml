@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/company
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: company.view,company.edit
+url: "{{baseUrl}}/admin/company"
+method: GET
+headers:
+  Accept: application/json
+order: 3000

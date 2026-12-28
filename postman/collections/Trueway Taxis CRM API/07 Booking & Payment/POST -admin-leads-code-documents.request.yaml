@@ -1,0 +1,21 @@
+$kind: http-request
+name: POST /admin/leads/:code/documents
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.edit,leads.bookings_confirm
+  This endpoint accepts multipart form-data. Attach files in: document.
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/documents"
+method: POST
+headers:
+  Accept: application/json
+body:
+  type: formdata
+  content:
+    - type: text
+      key: documentName
+      value: Customer ID proof
+    - type: file
+      key: document
+      src: []
+order: 3000

@@ -1,0 +1,13 @@
+$kind: http-request
+name: GET /admin/vendor-types/list
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vendor_types.view,vendors.view,vendors.create,vendors.edit
+url: "{{baseUrl}}/admin/vendor-types/list?page=1&limit=10"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  page: "1"
+  limit: "10"
+order: 2000

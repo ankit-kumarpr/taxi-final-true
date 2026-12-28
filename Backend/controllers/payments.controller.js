@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const PaymentRecord = require("../models/PaymentRecord");
 const { PAID_TO, PAYMENT_METHODS } = require("../models/PaymentRecord");
 const Booking = require("../models/Booking");
@@ -195,7 +195,7 @@ const listAllPayments = async (req, res, next) => {
             filter.paidTo = pt;
         }
         if (driver) {
-            if (mongoose.Types.ObjectId.isValid(driver)) {
+            if (odm.Types.ObjectId.isValid(driver)) {
                 filter.driver = driver;
             } else {
                 filter.driverName = { $regex: escapeRegex(driver), $options: "i" };
@@ -282,7 +282,7 @@ const listAllPayments = async (req, res, next) => {
 const voidPayment = async (req, res, next) => {
     try {
         const id = req.params.id;
-        if (!mongoose.Types.ObjectId.isValid(id)) {
+        if (!odm.Types.ObjectId.isValid(id)) {
             return res.status(400).json({ success: false, message: "Invalid payment id" });
         }
         const reason = String(req.body?.reason || req.body?.voidReason || "").trim();

@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const crypto = require("crypto");
 
 const makeCustomerCode = () => `cus_${crypto.randomBytes(10).toString("hex")}`;
@@ -6,7 +6,7 @@ const makeCustomerCode = () => `cus_${crypto.randomBytes(10).toString("hex")}`;
 const CUSTOMER_TYPES = ["UNVERIFIED", "VERIFIED", "B2B"];
 const CUSTOMER_STATUSES = ["ACTIVE", "INACTIVE"];
 
-const mediaSchema = new mongoose.Schema(
+const mediaSchema = new odm.Schema(
     {
         key: { type: String, required: true, trim: true, default: "document" },
         name: { type: String, default: "", trim: true },
@@ -21,7 +21,7 @@ const mediaSchema = new mongoose.Schema(
     { _id: true }
 );
 
-const customerSchema = new mongoose.Schema(
+const customerSchema = new odm.Schema(
     {
         code: {
             type: String,
@@ -73,12 +73,12 @@ const customerSchema = new mongoose.Schema(
         /** Named docs — PDF / image */
         documents: { type: [mediaSchema], default: [] },
         convertedFromLead: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Lead",
             default: null,
         },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -97,7 +97,7 @@ customerSchema.pre("validate", function () {
     if (!this.code) this.code = makeCustomerCode();
 });
 
-module.exports = mongoose.model("Customer", customerSchema);
+module.exports = odm.model("Customer", customerSchema);
 module.exports.makeCustomerCode = makeCustomerCode;
 module.exports.CUSTOMER_TYPES = CUSTOMER_TYPES;
 module.exports.CUSTOMER_STATUSES = CUSTOMER_STATUSES;

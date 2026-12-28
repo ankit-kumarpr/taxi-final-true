@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const { PAYMENT_METHODS } = require("./PaymentRecord");
 
 const DIRECTIONS = ["IN", "OUT"];
@@ -15,7 +15,7 @@ const EXPENSE_CATEGORIES = [
     "OTHER",
 ];
 
-const ledgerEntrySchema = new mongoose.Schema(
+const ledgerEntrySchema = new odm.Schema(
     {
         entryDate: { type: Date, required: true, index: true },
         direction: { type: String, enum: DIRECTIONS, required: true, index: true },
@@ -38,23 +38,23 @@ const ledgerEntrySchema = new mongoose.Schema(
         transactionReference: { type: String, default: "", trim: true },
         /** Link to customer PaymentRecord when auto-posted */
         paymentRecord: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "PaymentRecord",
             default: null,
         },
         lead: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Lead",
             default: null,
             index: true,
         },
         booking: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Booking",
             default: null,
         },
         recordedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -62,7 +62,7 @@ const ledgerEntrySchema = new mongoose.Schema(
         voidReason: { type: String, default: "", trim: true },
         voidedAt: { type: Date, default: null },
         voidedBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -83,7 +83,7 @@ ledgerEntrySchema.index(
     }
 );
 
-module.exports = mongoose.model("LedgerEntry", ledgerEntrySchema);
+module.exports = odm.model("LedgerEntry", ledgerEntrySchema);
 module.exports.DIRECTIONS = DIRECTIONS;
 module.exports.SOURCES = SOURCES;
 module.exports.PARTY_TYPES = PARTY_TYPES;

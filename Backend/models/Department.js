@@ -1,6 +1,6 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
-const departmentSchema = new mongoose.Schema({
+const departmentSchema = new odm.Schema({
     name: {
         type: String,
         required: true,
@@ -13,9 +13,9 @@ const departmentSchema = new mongoose.Schema({
         default: "ACTIVE"
     },
     createdBy: {
-        type: mongoose.Schema.Types.ObjectId,
+        type: odm.Schema.Types.ObjectId,
         ref: "User"
     }
 }, { timestamps: true });
 
-module.exports = mongoose.model("Department", departmentSchema);
+module.exports = odm.model("Department", departmentSchema);

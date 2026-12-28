@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/trip-types/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: trip_types.delete
+url: "{{baseUrl}}/admin/trip-types/{{tripTypeId}}"
+method: DELETE
+headers:
+  Accept: application/json
+order: 6000

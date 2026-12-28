@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/leads/:code/invoices/:invoiceId
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.bookings_confirm,leads.edit
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/invoices/{{invoiceId}}"
+method: DELETE
+headers:
+  Accept: application/json
+order: 7000

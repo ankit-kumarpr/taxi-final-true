@@ -1,0 +1,13 @@
+$kind: http-request
+name: GET /admin/invoices
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.view,leads.bookings_confirm,invoices.view
+url: "{{baseUrl}}/admin/invoices?page=1&limit=10"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  page: "1"
+  limit: "10"
+order: 1000

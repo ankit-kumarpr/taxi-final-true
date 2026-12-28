@@ -1,4 +1,4 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const Zone = require("../models/Zone");
 const User = require("../models/User");
 const ApiSettings = require("../models/ApiSettings");
@@ -48,7 +48,7 @@ const normalizeEmployeeIds = async (raw) => {
     const seen = new Set();
     for (const id of list) {
         const s = String(id || "").trim();
-        if (!s || !mongoose.Types.ObjectId.isValid(s) || seen.has(s)) continue;
+        if (!s || !odm.Types.ObjectId.isValid(s) || seen.has(s)) continue;
         seen.add(s);
         ids.push(s);
     }
@@ -115,7 +115,7 @@ const getZones = async (req, res, next) => {
             filter.status = status;
         }
         if (employeeId) {
-            if (!mongoose.Types.ObjectId.isValid(String(employeeId))) {
+            if (!odm.Types.ObjectId.isValid(String(employeeId))) {
                 return res
                     .status(400)
                     .json({ success: false, message: "Invalid employee ID format" });
@@ -152,7 +152,7 @@ const getZones = async (req, res, next) => {
 // GET /admin/zones/details/:id
 const getZoneById = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid zone ID format" });
         }
 
@@ -170,7 +170,7 @@ const getZoneById = async (req, res, next) => {
 // PATCH /admin/zones/update/:id
 const updateZone = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid zone ID format" });
         }
 
@@ -221,7 +221,7 @@ const updateZone = async (req, res, next) => {
 // PATCH /admin/zones/status/:id
 const changeZoneStatus = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid zone ID format" });
         }
 
@@ -253,7 +253,7 @@ const changeZoneStatus = async (req, res, next) => {
 // DELETE /admin/zones/:id
 const deleteZone = async (req, res, next) => {
     try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid zone ID format" });
         }
 

@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/vehicles/export.pdf
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vehicles.view
+url: "{{baseUrl}}/admin/vehicles/export.pdf"
+method: GET
+headers:
+  Accept: application/json
+order: 34000

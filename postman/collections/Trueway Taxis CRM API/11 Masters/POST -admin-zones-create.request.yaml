@@ -1,0 +1,32 @@
+$kind: http-request
+name: POST /admin/zones/create
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: zones.create
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/zones/create"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "Dehradun",
+      "polygon": [
+        {
+          "lat": 30.32,
+          "lng": 78.03
+        },
+        {
+          "lat": 30.33,
+          "lng": 78.05
+        },
+        {
+          "lat": 30.31,
+          "lng": 78.06
+        }
+      ]
+    }
+order: 8000

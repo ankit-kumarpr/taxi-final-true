@@ -1,0 +1,13 @@
+$kind: http-request
+name: GET /admin/zones/list
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: zones.view,leads.view,leads.create,leads.edit,staff.view
+url: "{{baseUrl}}/admin/zones/list?page=1&limit=10"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  page: "1"
+  limit: "10"
+order: 9000

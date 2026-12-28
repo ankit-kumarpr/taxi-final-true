@@ -1,0 +1,10 @@
+$kind: http-request
+name: GET /admin/leads/:code/quotations/:quotationId/communications
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.view,leads.quotations
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}/communications"
+method: GET
+headers:
+  Accept: application/json
+order: 13000

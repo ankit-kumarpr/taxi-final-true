@@ -1,0 +1,14 @@
+$kind: http-request
+name: GET /admin/accounts/trips/search
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: accounts.view,leads.payments,leads.view
+url: "{{baseUrl}}/admin/accounts/trips/search?search=Rahul&page=1&limit=20"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  search: Rahul
+  page: "1"
+  limit: "20"
+order: 6000

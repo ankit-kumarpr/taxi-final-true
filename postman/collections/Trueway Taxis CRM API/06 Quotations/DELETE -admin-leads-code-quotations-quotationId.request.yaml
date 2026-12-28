@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/leads/:code/quotations/:quotationId
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.quotations_delete,leads.quotations,leads.edit
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/quotations/{{quotationId}}"
+method: DELETE
+headers:
+  Accept: application/json
+order: 6000

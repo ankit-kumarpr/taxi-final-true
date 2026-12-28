@@ -65,6 +65,23 @@ const {
     deleteTripType,
 } = require("../controllers/tripType.controller");
 const {
+    createFeedbackType,
+    getFeedbackTypes,
+    getFeedbackTypeById,
+    updateFeedbackType,
+    changeFeedbackTypeStatus,
+    deleteFeedbackType,
+} = require("../controllers/feedbackType.controller");
+const {
+    listFeedback,
+    getFeedbackSummary,
+    getFeedbackById,
+    lookupLead,
+    createLeadFeedback,
+    updateLeadFeedback,
+    deleteLeadFeedback,
+} = require("../controllers/leadFeedback.controller");
+const {
     createZone,
     getZones,
     getZoneById,
@@ -128,6 +145,8 @@ const {
     getRazorpayStatus,
     createRazorpayOrder,
     verifyRazorpayPayment,
+    sendPaymentQr,
+    getPaymentQrStatus,
 } = require("../controllers/bookingWorkflow.controller");
 const {
     createInvoice,
@@ -189,6 +208,25 @@ const {
     exportVehiclesPdf,
 } = require("../controllers/vehicle.controller");
 const {
+    createBlog,
+    getBlogs,
+    getBlogById,
+    updateBlog,
+    changeBlogStatus,
+    deleteBlog,
+    uploadBlogMedia,
+} = require("../controllers/blog.controller");
+const {
+    createPackage,
+    getPackages,
+    getPackageById,
+    updatePackage,
+    changePackageStatus,
+    deletePackage,
+    uploadPackageMedia,
+} = require("../controllers/package.controller");
+const {
+    receiveBlogMedia,
     receiveVendorDocuments,
     receiveDriverDocuments,
     receiveVehicleImages,
@@ -403,6 +441,29 @@ router.patch("/trip-types/update/:id", requirePermission("trip_types.edit"), upd
 router.patch("/trip-types/status/:id", requirePermission("trip_types.status"), changeTripTypeStatus);
 router.delete("/trip-types/:id", requirePermission("trip_types.delete"), deleteTripType);
 
+// ─── Feedback types ──────────────────────────────────────────────────────────
+
+router.post("/feedback-types/create", requirePermission("feedback_types.create"), createFeedbackType);
+router.get(
+    "/feedback-types/list",
+    requirePermission("feedback_types.view", "leads.view", "leads.feedback", "leads.edit"),
+    getFeedbackTypes
+);
+router.get("/feedback-types/details/:id", requirePermission("feedback_types.view"), getFeedbackTypeById);
+router.patch("/feedback-types/update/:id", requirePermission("feedback_types.edit"), updateFeedbackType);
+router.patch("/feedback-types/status/:id", requirePermission("feedback_types.status"), changeFeedbackTypeStatus);
+router.delete("/feedback-types/:id", requirePermission("feedback_types.delete"), deleteFeedbackType);
+
+// ─── Lead feedback ───────────────────────────────────────────────────────────
+
+router.get("/feedback/summary", requirePermission("leads.view", "leads.feedback"), getFeedbackSummary);
+router.get("/feedback/list", requirePermission("leads.view", "leads.feedback"), listFeedback);
+router.get("/feedback/lead-lookup", requirePermission("leads.feedback", "leads.edit", "leads.view"), lookupLead);
+router.post("/feedback/create", requirePermission("leads.feedback", "leads.edit"), createLeadFeedback);
+router.get("/feedback/details/:id", requirePermission("leads.view", "leads.feedback"), getFeedbackById);
+router.patch("/feedback/update/:id", requirePermission("leads.feedback", "leads.edit"), updateLeadFeedback);
+router.delete("/feedback/:id", requirePermission("leads.feedback", "leads.edit"), deleteLeadFeedback);
+
 // ─── Zones (map polygons + employee assignment) ───────────────────────────────
 
 router.get(
@@ -426,6 +487,36 @@ router.get("/zones/details/:id", requirePermission("zones.view"), getZoneById);
 router.patch("/zones/update/:id", requirePermission("zones.edit"), updateZone);
 router.patch("/zones/status/:id", requirePermission("zones.status"), changeZoneStatus);
 router.delete("/zones/:id", requirePermission("zones.delete"), deleteZone);
+
+// ─── Website: Blogs ──────────────────────────────────────────────────────────
+
+router.post("/blogs/create", requirePermission("blogs.create"), createBlog);
+router.post(
+    "/blogs/upload",
+    requirePermission("blogs.create", "blogs.edit"),
+    receiveBlogMedia,
+    uploadBlogMedia
+);
+router.get("/blogs/list", requirePermission("blogs.view"), getBlogs);
+router.get("/blogs/details/:id", requirePermission("blogs.view", "blogs.edit"), getBlogById);
+router.patch("/blogs/update/:id", requirePermission("blogs.edit"), updateBlog);
+router.patch("/blogs/status/:id", requirePermission("blogs.status"), changeBlogStatus);
+router.delete("/blogs/:id", requirePermission("blogs.delete"), deleteBlog);
+
+// ─── Website: Packages ───────────────────────────────────────────────────────
+
+router.post("/packages/create", requirePermission("packages.create"), createPackage);
+router.post(
+    "/packages/upload",
+    requirePermission("packages.create", "packages.edit"),
+    receiveBlogMedia,
+    uploadPackageMedia
+);
+router.get("/packages/list", requirePermission("packages.view"), getPackages);
+router.get("/packages/details/:id", requirePermission("packages.view", "packages.edit"), getPackageById);
+router.patch("/packages/update/:id", requirePermission("packages.edit"), updatePackage);
+router.patch("/packages/status/:id", requirePermission("packages.status"), changePackageStatus);
+router.delete("/packages/:id", requirePermission("packages.delete"), deletePackage);
 
 // ─── Leads ───────────────────────────────────────────────────────────────────
 
@@ -458,6 +549,8 @@ router.post(
 router.delete("/leads/:code", requirePermission("leads.delete"), deleteLead);
 
 // Follow-ups
+router.get("/leads/:code/feedback", requirePermission("leads.view", "leads.feedback"), listFeedback);
+router.post("/leads/:code/feedback", requirePermission("leads.feedback", "leads.edit"), createLeadFeedback);
 router.get("/leads/:code/follow-ups", requirePermission("leads.view", "leads.followups"), listFollowUps);
 router.post("/leads/:code/follow-ups", requirePermission("leads.followups", "leads.edit"), createFollowUp);
 router.patch(
@@ -738,6 +831,16 @@ router.post(
     "/leads/:code/razorpay/verify",
     requirePermission("leads.payments", "leads.bookings_confirm"),
     verifyRazorpayPayment
+);
+router.post(
+    "/leads/:code/payment-qr/send",
+    requirePermission("leads.payments", "leads.bookings_confirm"),
+    sendPaymentQr
+);
+router.get(
+    "/leads/:code/payment-qr/status",
+    requirePermission("leads.payments", "leads.bookings_confirm", "leads.view"),
+    getPaymentQrStatus
 );
 router.get(
     "/leads/:code/booking",

@@ -1,10 +1,10 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 const crypto = require("crypto");
 const bcrypt = require("bcryptjs");
 
 const makeVendorCode = () => `vnd_${crypto.randomBytes(10).toString("hex")}`;
 
-const mediaSchema = new mongoose.Schema(
+const mediaSchema = new odm.Schema(
     {
         key: { type: String, required: true, trim: true },
         name: { type: String, default: "", trim: true },
@@ -19,9 +19,9 @@ const mediaSchema = new mongoose.Schema(
     { _id: true }
 );
 
-const vendorSchema = new mongoose.Schema(
+const vendorSchema = new odm.Schema(
     {
-        /** Opaque public ref — used in URLs instead of Mongo _id */
+        /** Opaque public ref — used in URLs instead of record id */
         code: {
             type: String,
             unique: true,
@@ -41,7 +41,7 @@ const vendorSchema = new mongoose.Schema(
         // Company details
         name: { type: String, required: true, trim: true },
         vendorType: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "VendorType",
             required: true,
         },
@@ -118,12 +118,12 @@ const vendorSchema = new mongoose.Schema(
             max: 100,
         },
         convertedFromDriver: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "Driver",
             default: null,
         },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
             default: null,
         },
@@ -149,8 +149,9 @@ vendorSchema.pre("save", async function () {
 });
 
 vendorSchema.methods.matchPassword = async function (enteredPassword) {
-    return bcrypt.compare(enteredPassword, this.password);
+    if (!this.password || enteredPassword == null) return false;
+    return bcrypt.compare(String(enteredPassword), this.password);
 };
 
-module.exports = mongoose.model("Vendor", vendorSchema);
+module.exports = odm.model("Vendor", vendorSchema);
 module.exports.makeVendorCode = makeVendorCode;

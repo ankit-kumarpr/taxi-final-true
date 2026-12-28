@@ -1,0 +1,19 @@
+$kind: http-request
+name: PATCH /admin/leads/:code/follow-ups/:followUpId
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: leads.followups,leads.edit
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/leads/{{leadCode}}/follow-ups/{{followUpId}}"
+method: PATCH
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "followUpTime": "12:00 PM",
+      "discussionNotes": "Updated discussion"
+    }
+order: 5000

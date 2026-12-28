@@ -1,0 +1,10 @@
+$kind: http-request
+name: POST /admin/notifications/read-all
+description: |-
+  Auth: Bearer {{accessToken}}
+  No body required.
+url: "{{baseUrl}}/admin/notifications/read-all"
+method: POST
+headers:
+  Accept: application/json
+order: 5000

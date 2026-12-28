@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/vehicles/:code
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: vehicles.delete
+url: "{{baseUrl}}/admin/vehicles/{{vehicleCode}}"
+method: DELETE
+headers:
+  Accept: application/json
+order: 38000

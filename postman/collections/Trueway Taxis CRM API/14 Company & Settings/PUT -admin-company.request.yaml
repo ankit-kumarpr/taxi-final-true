@@ -1,0 +1,30 @@
+$kind: http-request
+name: PUT /admin/company
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: company.edit
+  This endpoint accepts multipart form-data. Attach files in: logo, qrCode.
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/company"
+method: PUT
+headers:
+  Accept: application/json
+body:
+  type: formdata
+  content:
+    - type: text
+      key: name
+      value: Trueway Taxis
+    - type: text
+      key: phone
+      value: "9876543210"
+    - type: text
+      key: email
+      value: office@example.com
+    - type: file
+      key: logo
+      src: []
+    - type: file
+      key: qrCode
+      src: []
+order: 4000

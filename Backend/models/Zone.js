@@ -1,6 +1,6 @@
-const mongoose = require("mongoose");
+const odm = require("../db/odm");
 
-const latLngSchema = new mongoose.Schema(
+const latLngSchema = new odm.Schema(
     {
         lat: { type: Number, required: true },
         lng: { type: Number, required: true },
@@ -8,7 +8,7 @@ const latLngSchema = new mongoose.Schema(
     { _id: false }
 );
 
-const zoneSchema = new mongoose.Schema(
+const zoneSchema = new odm.Schema(
     {
         name: {
             type: String,
@@ -44,7 +44,7 @@ const zoneSchema = new mongoose.Schema(
         /** Employees who handle leads / bookings in this zone */
         assignedEmployees: [
             {
-                type: mongoose.Schema.Types.ObjectId,
+                type: odm.Schema.Types.ObjectId,
                 ref: "User",
             },
         ],
@@ -54,7 +54,7 @@ const zoneSchema = new mongoose.Schema(
             default: "ACTIVE",
         },
         createdBy: {
-            type: mongoose.Schema.Types.ObjectId,
+            type: odm.Schema.Types.ObjectId,
             ref: "User",
         },
     },
@@ -63,4 +63,4 @@ const zoneSchema = new mongoose.Schema(
 
 zoneSchema.index({ status: 1, name: 1 });
 
-module.exports = mongoose.model("Zone", zoneSchema);
+module.exports = odm.model("Zone", zoneSchema);

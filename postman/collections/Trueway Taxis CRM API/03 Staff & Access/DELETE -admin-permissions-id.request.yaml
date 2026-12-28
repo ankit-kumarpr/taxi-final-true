@@ -1,0 +1,10 @@
+$kind: http-request
+name: DELETE /admin/permissions/:id
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: permissions.manage
+url: "{{baseUrl}}/admin/permissions/{{permissionId}}"
+method: DELETE
+headers:
+  Accept: application/json
+order: 30000

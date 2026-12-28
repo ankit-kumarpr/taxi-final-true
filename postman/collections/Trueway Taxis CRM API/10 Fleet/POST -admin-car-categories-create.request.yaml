@@ -1,0 +1,18 @@
+$kind: http-request
+name: POST /admin/car-categories/create
+description: |-
+  Auth: Bearer {{accessToken}}
+  Permission: car_categories.create
+  Example body is a starting sample. Replace ids and dates before sending.
+url: "{{baseUrl}}/admin/car-categories/create"
+method: POST
+headers:
+  Accept: application/json
+  Content-Type: application/json
+body:
+  type: json
+  content: |-
+    {
+      "name": "SUV"
+    }
+order: 24000

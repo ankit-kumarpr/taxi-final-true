@@ -7,6 +7,7 @@ const Vehicle = require("../models/Vehicle");
 const Customer = require("../models/Customer");
 const Vendor = require("../models/Vendor");
 const { LEAD_STATUSES } = require("../models/Lead");
+const cache = require("../db/cache");
 
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
@@ -39,6 +40,11 @@ const rangeFromPreset = (preset) => {
 const getDashboard = async (req, res, next) => {
     try {
         const { start, end, preset } = rangeFromPreset(req.query.range);
+        const cacheKey = `dashboard:${preset}`;
+        const cached = cache.get(cacheKey);
+        if (cached) {
+            return res.status(200).json(cached);
+        }
         const todayStart = new Date();
         todayStart.setHours(0, 0, 0, 0);
         const todayEnd = new Date();
@@ -178,7 +184,7 @@ const getDashboard = async (req, res, next) => {
         const collectedTotal = round2(companyCollected + driverCollected);
         const outstanding = outstandingAgg[0] || { pendingAmount: 0, count: 0 };
 
-        res.status(200).json({
+        const payload = {
             success: true,
             data: {
                 range: {
@@ -260,7 +266,9 @@ const getDashboard = async (req, res, next) => {
                         : null,
                 })),
             },
-        });
+        };
+        cache.set(cacheKey, payload, 8000);
+        res.status(200).json(payload);
     } catch (error) {
         next(error);
     }

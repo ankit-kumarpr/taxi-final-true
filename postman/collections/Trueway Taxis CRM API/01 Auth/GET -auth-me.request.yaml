@@ -1,0 +1,8 @@
+$kind: http-request
+name: GET /auth/me
+description: "Auth: Bearer {{accessToken}}"
+url: "{{baseUrl}}/auth/me"
+method: GET
+headers:
+  Accept: application/json
+order: 6000
