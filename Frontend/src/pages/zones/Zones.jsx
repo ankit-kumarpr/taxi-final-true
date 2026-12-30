@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Plus, Pencil, Trash2, MapPinned, Eye, UserPlus } from 'lucide-react'
+import { Plus, Pencil, Trash2, UserPlus, Eye } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import SearchInput from '../../components/ui/SearchInput'
 import StatusToggle from '../../components/ui/StatusToggle'
@@ -7,15 +7,21 @@ import ActionMenu from '../../components/ui/ActionMenu'
 import ConfirmationDialog from '../../components/ui/ConfirmationDialog'
 import EmptyState from '../../components/ui/EmptyState'
 import Modal from '../../components/ui/Modal'
-import FormField from '../../components/ui/FormField'
+import {
+  ZoneForm,
+  ZoneDetailsModal,
+  ZoneLogo,
+  zoneToForm,
+  zonePayload,
+  validateZoneForm,
+} from '../../components/zones/ZoneDetails'
 import Pagination from '../../components/ui/Pagination'
-import ZoneMapDraw from '../../components/zones/ZoneMapDraw'
-import ZoneMapPreview from '../../components/zones/ZoneMapPreview'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { useListQuery } from '../../hooks/useListQuery'
 import {
   listZones,
+  buildZoneFormData,
   createZone,
   updateZone,
   deleteZone,
@@ -23,14 +29,6 @@ import {
   assignZoneEmployees,
 } from '../../api/zones'
 import { listStaff } from '../../api/staff'
-
-const emptyForm = {
-  name: '',
-  description: '',
-  color: '#2563EB',
-  polygon: [],
-  assignedEmployees: [],
-}
 
 function empIdsFromZone(row) {
   return (row?.assignedEmployees || [])
@@ -119,12 +117,13 @@ export default function Zones() {
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
-  const [form, setForm] = useState(emptyForm)
+  const [form, setForm] = useState(() => zoneToForm(null))
+  const [errors, setErrors] = useState({})
+  const [viewing, setViewing] = useState(null)
   const [saving, setSaving] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [employees, setEmployees] = useState([])
 
-  const [viewZone, setViewZone] = useState(null)
   const [assignZone, setAssignZone] = useState(null)
   const [assignIds, setAssignIds] = useState([])
   const [assignSaving, setAssignSaving] = useState(false)
@@ -175,44 +174,21 @@ export default function Zones() {
     }
   }, [])
 
-  const openCreate = () => {
-    setEditing(null)
-    setForm({ ...emptyForm })
-    setModalOpen(true)
-  }
-
-  const openEdit = (row) => {
+  const openForm = (row) => {
+    setViewing(null)
     setEditing(row)
-    setForm({
-      name: row.name || '',
-      description: row.description || '',
-      color: row.color || '#2563EB',
-      polygon: Array.isArray(row.polygon)
-        ? row.polygon.map((p) => ({ lat: p.lat, lng: p.lng }))
-        : [],
-      assignedEmployees: empIdsFromZone(row),
-    })
+    setForm(zoneToForm(row))
+    setErrors({})
     setModalOpen(true)
   }
 
-  const openView = (row) => setViewZone(row)
+  const closeForm = useCallback(() => {
+    if (!saving) setModalOpen(false)
+  }, [saving])
 
   const openAssign = (row) => {
     setAssignZone(row)
     setAssignIds(empIdsFromZone(row))
-  }
-
-  const toggleFormEmployee = (id) => {
-    const sid = String(id)
-    setForm((f) => {
-      const has = f.assignedEmployees.includes(sid)
-      return {
-        ...f,
-        assignedEmployees: has
-          ? f.assignedEmployees.filter((x) => x !== sid)
-          : [...f.assignedEmployees, sid],
-      }
-    })
   }
 
   const toggleAssignEmployee = (id) => {
@@ -222,32 +198,25 @@ export default function Zones() {
     )
   }
 
-  const handleSave = async () => {
-    if (!form.name.trim()) {
-      addToast('Zone name is required', 'error')
+  const handleSave = async (e) => {
+    e?.preventDefault?.()
+    if (saving) return
+    const nextErrors = validateZoneForm(form)
+    setErrors(nextErrors)
+    const firstError = Object.keys(nextErrors)[0]
+    if (firstError) {
+      const el = document.getElementById(firstError === 'name' ? 'zone-name' : firstError)
+      el?.focus()
       return
     }
-    if (!Array.isArray(form.polygon) || form.polygon.length < 3) {
-      addToast(
-        'Finish the zone first: draw 3+ corners, then click Finish shape',
-        'error'
-      )
-      return
-    }
+    const body = buildZoneFormData(zonePayload(form))
     setSaving(true)
     try {
-      const payload = {
-        name: form.name.trim(),
-        description: form.description.trim(),
-        color: form.color || '#2563EB',
-        polygon: form.polygon,
-        assignedEmployees: form.assignedEmployees,
-      }
       if (editing) {
-        await updateZone(editing._id || editing.id, payload)
+        await updateZone(editing._id || editing.id, body)
         addToast('Zone updated', 'success')
       } else {
-        await createZone(payload)
+        await createZone(body)
         addToast('Zone created', 'success')
       }
       setModalOpen(false)
@@ -263,12 +232,9 @@ export default function Zones() {
     if (!assignZone) return
     setAssignSaving(true)
     try {
-      const json = await assignZoneEmployees(assignZone._id || assignZone.id, assignIds)
+      await assignZoneEmployees(assignZone._id || assignZone.id, assignIds)
       addToast('Employees assigned', 'success')
       setAssignZone(null)
-      if (viewZone && String(viewZone._id || viewZone.id) === String(assignZone._id || assignZone.id)) {
-        setViewZone(json.data || { ...assignZone, assignedEmployees: json.data?.assignedEmployees })
-      }
       load()
     } catch (err) {
       addToast(err.message || 'Assign failed', 'error')
@@ -277,16 +243,14 @@ export default function Zones() {
     }
   }
 
-  const viewEmps = Array.isArray(viewZone?.assignedEmployees) ? viewZone.assignedEmployees : []
-
   return (
     <div>
       <PageHeader
         title="Zones"
-        subtitle="Draw service areas, view them on the map, and assign employees per zone."
+        subtitle="Manage zones with their company and bank details, and assign employees to each zone."
         actions={
           can('zones.create') ? (
-            <button type="button" className="btn btn-primary" onClick={openCreate}>
+            <button type="button" className="btn btn-primary" onClick={() => openForm(null)}>
               <Plus size={15} /> Add Zone
             </button>
           ) : null
@@ -294,7 +258,7 @@ export default function Zones() {
       />
 
       <div className="mb-4 max-w-sm">
-        <SearchInput value={searchInput} onChange={setSearchInput} placeholder="Search zones..." />
+        <SearchInput value={searchInput} onChange={setSearchInput} placeholder="Search zone, company or GST..." />
       </div>
 
       <div className="card overflow-hidden">
@@ -303,27 +267,21 @@ export default function Zones() {
         ) : rows.length === 0 ? (
           <EmptyState
             title={search ? 'No matches' : 'No zones'}
-            description={
-              search
-                ? `No zones found for “${search}”.`
-                : 'Create a zone and draw its boundary on the map.'
-            }
+            description={search ? `No zones found for “${search}”.` : 'Create your first zone.'}
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px]">
+            <table className="w-full min-w-[860px]">
               <thead>
                 <tr className="border-b border-border bg-surface-muted">
-                  {['Sr. No.', 'Zone', 'Assigned employees', 'Points', 'Status', 'Actions'].map(
-                    (h) => (
-                      <th
-                        key={h}
-                        className="px-4 py-2.5 text-left text-[11px] font-semibold text-text-secondary uppercase tracking-wide"
-                      >
-                        {h}
-                      </th>
-                    )
-                  )}
+                  {['Sr. No.', 'Zone', 'Company', 'Bank', 'Assigned employees', 'Status', 'Actions'].map((h) => (
+                    <th
+                      key={h}
+                      className="px-4 py-2.5 text-left text-[11px] font-semibold text-text-secondary uppercase tracking-wide"
+                    >
+                      {h}
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
@@ -337,27 +295,31 @@ export default function Zones() {
                       <td className="px-4 py-3 text-[12px] font-medium text-text-secondary w-16">
                         {(page - 1) * limit + index + 1}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="px-4 py-3 text-[13px] font-medium text-text">
                         <button
                           type="button"
-                          className="flex items-center gap-2 text-left"
-                          onClick={() => openView(row)}
+                          className="flex items-center gap-2.5 text-left hover:text-primary"
+                          onClick={() => setViewing(row)}
                         >
-                          <span
-                            className="inline-block h-3 w-3 rounded-sm shrink-0 ring-1 ring-black/10"
-                            style={{ background: row.color || '#2563EB' }}
-                          />
-                          <div>
-                            <p className="text-[13px] font-medium text-primary hover:underline">
-                              {row.name}
-                            </p>
-                            {row.description ? (
-                              <p className="text-[11px] text-text-secondary truncate max-w-[220px]">
-                                {row.description}
-                              </p>
-                            ) : null}
-                          </div>
+                          <ZoneLogo src={row.logo?.url} />
+                          <span>{row.name}</span>
                         </button>
+                      </td>
+                      <td className="px-4 py-3 text-[12px] text-text max-w-[220px]">
+                        <p className="truncate">{row.companyDetails?.name || row.name || '—'}</p>
+                        {row.companyDetails?.gstNumber ? (
+                          <p className="text-[11px] text-text-secondary">GST: {row.companyDetails.gstNumber}</p>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 text-[12px] text-text max-w-[200px]">
+                        <p className="truncate">
+                          {row.bankDetails?.bankName || row.bankDetails?.accountHolder || '—'}
+                        </p>
+                        {row.bankDetails?.accountNumber ? (
+                          <p className="text-[11px] text-text-secondary">
+                            A/c •••• {row.bankDetails.accountNumber.slice(-4)}
+                          </p>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3 text-[12px] text-text-secondary">
                         {emps.length === 0 ? (
@@ -380,9 +342,6 @@ export default function Zones() {
                           </div>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-[12px] text-text-secondary">
-                        {Array.isArray(row.polygon) ? row.polygon.length : 0}
-                      </td>
                       <td className="px-4 py-3">
                         <StatusToggle
                           status={row.status || 'ACTIVE'}
@@ -403,10 +362,17 @@ export default function Zones() {
                           items={[
                             {
                               key: 'view',
-                              label: 'View',
+                              label: 'View details',
                               icon: Eye,
+                              onClick: () => setViewing(row),
+                            },
+                            {
+                              key: 'edit',
+                              label: 'Edit',
+                              icon: Pencil,
                               tone: 'primary',
-                              onClick: () => openView(row),
+                              hidden: !can('zones.edit'),
+                              onClick: () => openForm(row),
                             },
                             {
                               key: 'assign',
@@ -415,14 +381,6 @@ export default function Zones() {
                               tone: 'primary',
                               hidden: !can('zones.edit'),
                               onClick: () => openAssign(row),
-                            },
-                            {
-                              key: 'edit',
-                              label: 'Edit',
-                              icon: Pencil,
-                              tone: 'primary',
-                              hidden: !can('zones.edit'),
-                              onClick: () => openEdit(row),
                             },
                             {
                               key: 'delete',
@@ -452,179 +410,40 @@ export default function Zones() {
         />
       </div>
 
-      {/* Create / Edit */}
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={closeForm}
         title={editing ? 'Edit Zone' : 'Add Zone'}
         size="xl"
         footer={
           <>
-            <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>
+            <button type="button" className="btn btn-secondary" onClick={closeForm} disabled={saving}>
               Cancel
             </button>
-            <button type="button" className="btn btn-primary" disabled={saving} onClick={handleSave}>
+            <button type="submit" form="zone-form" className="btn btn-primary" disabled={saving}>
               {saving ? 'Saving…' : 'Save zone'}
             </button>
           </>
         }
       >
-        <div className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <FormField label="Zone name" required>
-              <input
-                className="form-input"
-                value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                placeholder="e.g. Dehradun North"
-              />
-            </FormField>
-            <FormField label="Color on map">
-              <div className="flex items-center gap-2">
-                <input
-                  type="color"
-                  className="h-10 w-12 rounded border border-border cursor-pointer bg-white p-1"
-                  value={form.color || '#2563EB'}
-                  onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}
-                />
-                <input
-                  className="form-input font-mono text-[12px]"
-                  value={form.color || '#2563EB'}
-                  onChange={(e) => setForm((f) => ({ ...f, color: e.target.value }))}
-                />
-              </div>
-            </FormField>
-          </div>
-
-          <FormField label="Description (optional)">
-            <textarea
-              className="form-input min-h-[64px]"
-              value={form.description}
-              onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-              placeholder="Optional note for this service area"
-            />
-          </FormField>
-
-          <FormField label="Map boundary" required>
-            {modalOpen ? (
-              <ZoneMapDraw
-                key={editing?._id || editing?.id || 'new'}
-                polygon={form.polygon}
-                color={form.color || '#2563EB'}
-                onChange={(polygon) => setForm((f) => ({ ...f, polygon }))}
-                height={340}
-              />
-            ) : null}
-            <p className="text-[11px] text-text-secondary mt-1.5 flex items-center gap-1">
-              <MapPinned size={12} />
-              {form.polygon?.length >= 3
-                ? `${form.polygon.length} points — ready to save`
-                : 'Not finished yet — need 3+ points + Finish shape'}
-            </p>
-          </FormField>
-
-          <FormField label="Assigned employees (multiple OK)">
-            <EmployeeChecklist
-              employees={employees}
-              selectedIds={form.assignedEmployees}
-              onToggle={toggleFormEmployee}
-              onSelectAll={(ids) => setForm((f) => ({ ...f, assignedEmployees: ids }))}
-              onClearAll={() => setForm((f) => ({ ...f, assignedEmployees: [] }))}
-            />
-          </FormField>
-        </div>
+        <ZoneForm
+          form={form}
+          setForm={setForm}
+          errors={errors}
+          setErrors={setErrors}
+          existingLogo={editing?.logo?.url || ''}
+          existingQuotationHeader={editing?.quotationHeader?.url || ''}
+          disabled={saving}
+          onSubmit={handleSave}
+        />
       </Modal>
 
-      {/* View */}
-      <Modal
-        open={!!viewZone}
-        onClose={() => setViewZone(null)}
-        title={viewZone ? `Zone: ${viewZone.name}` : 'Zone'}
-        size="xl"
-        footer={
-          <>
-            <button type="button" className="btn btn-secondary" onClick={() => setViewZone(null)}>
-              Close
-            </button>
-            {can('zones.edit') && viewZone ? (
-              <>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => {
-                    const z = viewZone
-                    setViewZone(null)
-                    openAssign(z)
-                  }}
-                >
-                  <UserPlus size={14} /> Assign employees
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => {
-                    const z = viewZone
-                    setViewZone(null)
-                    openEdit(z)
-                  }}
-                >
-                  <Pencil size={14} /> Edit
-                </button>
-              </>
-            ) : null}
-          </>
-        }
-      >
-        {viewZone ? (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <span
-                className="inline-block h-3.5 w-3.5 rounded-sm ring-1 ring-black/10"
-                style={{ background: viewZone.color || '#2563EB' }}
-              />
-              <StatusToggle status={viewZone.status || 'ACTIVE'} disabled />
-              <span className="text-[12px] text-text-secondary">
-                {Array.isArray(viewZone.polygon) ? viewZone.polygon.length : 0} map points
-              </span>
-            </div>
-            {viewZone.description ? (
-              <p className="text-[13px] text-text-secondary">{viewZone.description}</p>
-            ) : null}
+      <ZoneDetailsModal
+        zone={viewing}
+        onClose={() => setViewing(null)}
+        onEdit={can('zones.edit') ? openForm : null}
+      />
 
-            <ZoneMapPreview
-              key={viewZone._id || viewZone.id}
-              polygon={viewZone.polygon}
-              color={viewZone.color || '#2563EB'}
-              height={300}
-            />
-
-            <div>
-              <h4 className="text-[13px] font-semibold text-text mb-2">Assigned employees</h4>
-              {viewEmps.length === 0 ? (
-                <p className="text-[12px] text-text-secondary">
-                  No employees assigned yet. Use Assign employees.
-                </p>
-              ) : (
-                <ul className="rounded-lg border border-border divide-y divide-border">
-                  {viewEmps.map((e) => (
-                    <li
-                      key={e._id || e.id}
-                      className="px-3 py-2.5 text-[13px] flex items-center justify-between gap-2"
-                    >
-                      <span className="font-medium text-text">{e.name || e.email}</span>
-                      <span className="text-[11px] text-text-secondary">
-                        {e.uniqueId || e.code || e.email || ''}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
-        ) : null}
-      </Modal>
-
-      {/* Assign employees */}
       <Modal
         open={!!assignZone}
         onClose={() => setAssignZone(null)}

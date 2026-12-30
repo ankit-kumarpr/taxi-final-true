@@ -90,7 +90,7 @@ const UNIQUE = [
 ];
 
 const TRIGRAM = {
-    leads: ["name", "phone", "email", "uniqueId", "code", "pickupLocation", "dropLocation"],
+    leads: ["name", "phone", "email", "uniqueId", "code", "pickupLocation", "dropLocation", "bookingReference"],
     customers: ["name", "phone", "altPhone", "email", "uniqueId"],
     bookings: ["uniqueId", "code", "customerName", "customerPhone"],
     quotations: ["uniqueId", "code"],

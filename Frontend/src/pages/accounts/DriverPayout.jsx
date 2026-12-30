@@ -459,7 +459,7 @@ export default function DriverPayout() {
                   )}
                 </p>
                 <p className="text-[10px] text-text-secondary tabular-nums mt-0.5">
-                  Base {formatCurrency(payout?.baseFare)}
+                  Driver fare {formatCurrency(payout?.baseFare)}
                   {(Number(payout?.extras) || 0) > 0
                     ? ` + extras ${formatCurrency(payout?.extras)}`
                     : ''}

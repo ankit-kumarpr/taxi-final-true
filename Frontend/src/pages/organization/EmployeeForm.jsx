@@ -4,6 +4,7 @@ import { ArrowLeft, Eye, EyeOff, Plus, Trash2 } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import FormField from '../../components/ui/FormField'
 import { useToast } from '../../context/ToastContext'
+import withFormReset from '../../components/ui/withFormReset'
 import { createStaff, updateStaff, getStaff, buildStaffFormData } from '../../api/staff'
 import { listDepartments } from '../../api/departments'
 import { listDesignationsByDepartment } from '../../api/designations'
@@ -38,7 +39,7 @@ function newDocRow() {
   return { id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, name: '', file: null }
 }
 
-export default function EmployeeForm() {
+function EmployeeForm({ resetForm }) {
   const { id } = useParams()
   const isEdit = Boolean(id)
   const navigate = useNavigate()
@@ -234,11 +235,11 @@ export default function EmployeeForm() {
       if (isEdit) {
         await updateStaff(id, payload)
         addToast('Employee updated', 'success')
-        navigate(`/employees/${id}`)
+        resetForm()
       } else {
         await createStaff(payload)
         addToast('Employee registered successfully', 'success')
-        navigate('/employees')
+        resetForm()
       }
     } catch (err) {
       addToast(err.message || (isEdit ? 'Update failed' : 'Registration failed'), 'error')
@@ -520,3 +521,5 @@ export default function EmployeeForm() {
     </div>
   )
 }
+
+export default withFormReset(EmployeeForm)

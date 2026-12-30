@@ -5,6 +5,7 @@ import PageHeader from '../../components/ui/PageHeader'
 import FormSection from '../../components/ui/FormSection'
 import FormField from '../../components/ui/FormField'
 import { useToast } from '../../context/ToastContext'
+import withFormReset from '../../components/ui/withFormReset'
 import {
   createCustomer,
   getCustomer,
@@ -54,7 +55,7 @@ function docKey(d) {
   return d?.id || d?._id || ''
 }
 
-export default function CustomerForm() {
+function CustomerForm({ resetForm }) {
   const { code } = useParams()
   const isEdit = Boolean(code)
   const navigate = useNavigate()
@@ -168,13 +169,13 @@ export default function CustomerForm() {
         removeDocumentIds,
       })
       if (isEdit) {
-        const json = await updateCustomer(code, fd)
+        await updateCustomer(code, fd)
         addToast('Customer updated', 'success')
-        navigate(`/customers/${json.data?.code || code}`)
+        resetForm()
       } else {
-        const json = await createCustomer(fd)
+        await createCustomer(fd)
         addToast('Customer created', 'success')
-        navigate(`/customers/${json.data?.code}`)
+        resetForm()
       }
     } catch (err) {
       addToast(err.message || 'Save failed', 'error')
@@ -462,3 +463,5 @@ export default function CustomerForm() {
     </div>
   )
 }
+
+export default withFormReset(CustomerForm)

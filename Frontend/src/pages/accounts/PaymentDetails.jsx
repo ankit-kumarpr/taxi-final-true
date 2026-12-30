@@ -200,7 +200,7 @@ export default function PaymentDetails() {
     try {
       if (kind === 'excel') await exportPaymentDetailsExcel(queryParams)
       else await exportPaymentDetailsPdf(queryParams)
-      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success')
+      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success', { toast: true })
     } catch (err) {
       addToast(err.message || 'Export failed', 'error')
     } finally {

@@ -19,8 +19,6 @@
   "dependencies": {
     "dompurify": "^3.5.1",
     "jodit": "^4.22.5",
-    "leaflet": "^1.9.4",
-    "leaflet-draw": "^1.0.4",
     "lucide-react": "^1.88.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

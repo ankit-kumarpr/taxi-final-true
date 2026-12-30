@@ -19,6 +19,13 @@ body:
       "tripType": "{{tripTypeId}}",
       "pickupLocation": "Dehradun Railway Station",
       "dropLocation": "Mussoorie",
+      "zone": "{{zoneId}}",
+      "stoppages": [
+        "Kempty Falls"
+      ],
+      "passengers": 4,
+      "luggage": 2,
+      "bookingReference": "REF-1001",
       "travelDate": "2026-12-25",
       "travelTime": "09:00 AM",
       "leadSource": "CALL",

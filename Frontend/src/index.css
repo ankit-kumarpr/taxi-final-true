@@ -232,6 +232,42 @@ table thead th {
   color: var(--color-text-secondary);
   font-weight: 600;
 }
+
+/* List tables stay readable: bump inherited type and the small utility sizes used in cells */
+table {
+  font-size: 14px;
+}
+table:is(.text-\[9px\]),
+table :is(.text-\[9px\]) {
+  font-size: 11px;
+}
+/* Important Tailwind sizes sit in the utilities layer, so the bump must too */
+@layer utilities {
+  table:is(.text-\[10px\], .\!text-\[10px\]),
+  table :is(.text-\[10px\], .\!text-\[10px\]) {
+    font-size: 12px !important;
+  }
+  table:is(.text-\[11px\], .\!text-\[11px\]),
+  table :is(.text-\[11px\], .\!text-\[11px\]) {
+    font-size: 13px !important;
+  }
+  table:is(.text-\[12px\], .\!text-\[12px\]),
+  table :is(.text-\[12px\], .\!text-\[12px\]) {
+    font-size: 14px !important;
+  }
+  table:is(.text-\[13px\], .\!text-\[13px\]),
+  table :is(.text-\[13px\], .\!text-\[13px\]) {
+    font-size: 15px !important;
+  }
+}
+
+/* Tight status badges wrap so the larger label stays fully readable */
+table span.rounded-full .truncate {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: unset;
+  line-height: 1.2;
+}
 .rich-text-editor .ql-container.ql-snow {
   border: none;
   font-family: var(--font-sans);

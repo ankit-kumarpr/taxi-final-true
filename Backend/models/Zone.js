@@ -1,9 +1,40 @@
 const odm = require("../db/odm");
 
-const latLngSchema = new odm.Schema(
+const str = (extra = {}) => ({ type: String, default: "", trim: true, ...extra });
+
+const companyDetailsSchema = new odm.Schema(
     {
-        lat: { type: Number, required: true },
-        lng: { type: Number, required: true },
+        name: str(),
+        address: str(),
+        gstNumber: str({ uppercase: true }),
+        phone: str(),
+        email: str({ lowercase: true }),
+        website: str(),
+    },
+    { _id: false }
+);
+
+const bankDetailsSchema = new odm.Schema(
+    {
+        bankName: str(),
+        accountHolder: str(),
+        accountNumber: str(),
+        ifscCode: str({ uppercase: true }),
+        branch: str(),
+        upiId: str({ lowercase: true }),
+    },
+    { _id: false }
+);
+
+const mediaSchema = new odm.Schema(
+    {
+        url: { type: String, default: "" },
+        publicId: { type: String, default: "" },
+        resourceType: { type: String, default: "image" },
+        originalName: { type: String, default: "" },
+        mimeType: { type: String, default: "" },
+        size: { type: Number, default: 0 },
+        uploadedAt: { type: Date },
     },
     { _id: false }
 );
@@ -16,31 +47,11 @@ const zoneSchema = new odm.Schema(
             unique: true,
             trim: true,
         },
-        description: {
-            type: String,
-            default: "",
-            trim: true,
-        },
-        /** Hex color for map polygon fill/stroke */
-        color: {
-            type: String,
-            default: "#2563EB",
-            trim: true,
-        },
-        /**
-         * Closed polygon ring as ordered points (min 3).
-         * First point is not required to equal last — we close it in logic.
-         */
-        polygon: {
-            type: [latLngSchema],
-            default: [],
-            validate: {
-                validator(v) {
-                    return Array.isArray(v) && v.length >= 3;
-                },
-                message: "Zone polygon must have at least 3 points",
-            },
-        },
+        companyDetails: { type: companyDetailsSchema, default: () => ({}) },
+        bankDetails: { type: bankDetailsSchema, default: () => ({}) },
+        logo: { type: mediaSchema, default: () => ({}) },
+        /** Wide letterhead image printed at the top of quotations. */
+        quotationHeader: { type: mediaSchema, default: () => ({}) },
         /** Employees who handle leads / bookings in this zone */
         assignedEmployees: [
             {

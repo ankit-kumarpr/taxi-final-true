@@ -1,3 +1,4 @@
+import { BookingRefHint, StoppagesHint, TripExtrasHint, ZoneHint } from '../../components/ui/TripExtras'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, RefreshCw } from 'lucide-react'
@@ -212,14 +213,18 @@ export default function QuotationsList() {
                         ) : (
                           '—'
                         )}
+                        <BookingRefHint value={r.lead?.bookingReference} />
                       </td>
                       <td className="px-4 py-3 text-[12px]">
                         {formatTravelRange(r.travelDate, r.travelEndDate)}
+                        <TripExtrasHint lead={r.lead} />
                       </td>
                       <td className="px-4 py-3 text-[12px] max-w-[160px]">
                         <p className="truncate" title={`${r.pickupAddress || ''} → ${r.dropAddress || ''}`}>
                           {r.pickupAddress || '—'} → {r.dropAddress || '—'}
                         </p>
+                        <StoppagesHint items={r.lead?.stoppages} />
+                        <ZoneHint value={r.lead?.zoneName} />
                         {r.vehicleType ? (
                           <p className="text-[11px] text-text-secondary">{r.vehicleType}</p>
                         ) : null}

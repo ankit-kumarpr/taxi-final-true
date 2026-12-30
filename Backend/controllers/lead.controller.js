@@ -21,11 +21,16 @@ const { computePaymentPlan, round2 } = require("../utils/paymentPlan");
 const PaymentRecord = require("../models/PaymentRecord");
 const { PAID_TO, PAYMENT_METHODS } = require("../models/PaymentRecord");
 const { postFromPayment } = require("../services/ledger.service");
+const Zone = require("../models/Zone");
+const { getZoneIdsForEmployee, canViewAllLeads } = require("../utils/zoneAccess");
+const { getLeadCompany } = require("../utils/leadCompany");
+const { logSms, sendBookingCancellationSms } = require("../utils/bookingSms");
 const {
-    resolveZoneFromPickup,
-    getZoneIdsForEmployee,
-    canViewAllLeads,
-} = require("../utils/geoZone");
+    queueBookingCancelledWhatsApp,
+    queueTripCancelledWhatsApp,
+} = require("../utils/bookingWhatsApp");
+const Driver = require("../models/Driver");
+const { cleanStoppages } = require("../utils/tripExtras");
 const { calcTotalDays } = require("../utils/travelDates");
 const {
     applyOtherChargesFromBody,
@@ -157,10 +162,9 @@ const toPublic = (doc) => {
         obj.zone = {
             id: String(obj.zone._id || obj.zone.id || ""),
             name: obj.zone.name || "",
-            color: obj.zone.color || "#2563EB",
         };
     } else if (obj.zone) {
-        obj.zone = { id: String(obj.zone), name: "", color: "#2563EB" };
+        obj.zone = { id: String(obj.zone), name: "" };
     } else {
         obj.zone = null;
     }
@@ -268,6 +272,10 @@ const toPublic = (doc) => {
         obj.cancelledAt = null;
     }
 
+    obj.passengers = obj.passengers ?? null;
+    obj.luggage = obj.luggage ?? null;
+    obj.bookingReference = obj.bookingReference || "";
+    obj.stoppages = cleanStoppages(obj.stoppages);
     obj.otherChargeItems = Array.isArray(obj.otherChargeItems)
         ? obj.otherChargeItems
               .map((row) => ({
@@ -392,6 +400,68 @@ const parseLeadPayload = async (body, { partial = false, existing = null } = {})
             throw err;
         }
         out.dropLocation = dropLocation;
+    }
+
+    if (body.zone !== undefined) {
+        const raw = body.zone && typeof body.zone === "object" ? body.zone._id || body.zone.id : body.zone;
+        const ref = String(raw || "").trim();
+        const current = existing?.zone ? String(existing.zone._id || existing.zone) : "";
+        if (!ref) {
+            out.zone = null;
+        } else if (ref !== current) {
+            if (!odm.Types.ObjectId.isValid(ref)) {
+                const err = new Error("Invalid zone");
+                err.status = 400;
+                throw err;
+            }
+            const zone = await Zone.findById(ref).select("_id status");
+            if (!zone) {
+                const err = new Error("Zone not found");
+                err.status = 400;
+                throw err;
+            }
+            if (zone.status === "INACTIVE") {
+                const err = new Error("Selected zone is inactive");
+                err.status = 400;
+                throw err;
+            }
+            out.zone = zone._id;
+        }
+    }
+
+    const parseCount = (key, label, min) => {
+        if (body[key] === undefined) return;
+        if (body[key] === "" || body[key] == null) {
+            out[key] = null;
+            return;
+        }
+        const n = Number(body[key]);
+        if (!Number.isInteger(n) || n < min) {
+            const err = new Error(`${label} must be a whole number of at least ${min}`);
+            err.status = 400;
+            throw err;
+        }
+        out[key] = n;
+    };
+    parseCount("passengers", "Number of passengers", 1);
+    parseCount("luggage", "Number of luggage", 0);
+
+    if (body.bookingReference !== undefined) {
+        out.bookingReference = String(body.bookingReference ?? "").trim();
+    }
+
+    if (body.stoppages !== undefined) {
+        if (body.stoppages != null && !Array.isArray(body.stoppages)) {
+            const err = new Error("Stoppages must be a list");
+            err.status = 400;
+            throw err;
+        }
+        if ((body.stoppages || []).some((s) => s != null && typeof s !== "string")) {
+            const err = new Error("Each stoppage must be text");
+            err.status = 400;
+            throw err;
+        }
+        out.stoppages = cleanStoppages(body.stoppages);
     }
 
     if (!partial || body.travelDate != null) {
@@ -565,20 +635,29 @@ const parseLeadPayload = async (body, { partial = false, existing = null } = {})
     return out;
 };
 
-/** Geocode pickup and set zone / lat / lng on a plain object or document fields. */
-const applyPickupZone = async (pickupLocation, target) => {
-    if (!pickupLocation || !target) return target;
-    try {
-        const resolved = await resolveZoneFromPickup(pickupLocation);
-        target.zone = resolved.zoneId || null;
-        target.pickupLat = resolved.lat;
-        target.pickupLng = resolved.lng;
-    } catch {
-        target.zone = null;
-        target.pickupLat = null;
-        target.pickupLng = null;
+/**
+ * Staff only see leads in their assigned zones, so a lead they save must stay in one.
+ * Defaults to their only zone when none is chosen on create.
+ */
+const applyStaffZone = async (req, payload, { isCreate = false } = {}) => {
+    if (canViewAllLeads(req.user)) return;
+    if (!isCreate && payload.zone === undefined) return;
+    const zoneIds = await getZoneIdsForEmployee(req.user?._id);
+    if (!zoneIds.length) return;
+    if (!payload.zone && isCreate && zoneIds.length === 1) {
+        payload.zone = zoneIds[0];
+        return;
     }
-    return target;
+    if (!payload.zone) {
+        const err = new Error("Select a zone for this lead");
+        err.status = 400;
+        throw err;
+    }
+    if (!zoneIds.some((id) => String(id) === String(payload.zone))) {
+        const err = new Error("You can only select a zone assigned to you");
+        err.status = 403;
+        throw err;
+    }
 };
 
 /** Zone visibility filter for non–super-admin staff. */
@@ -614,7 +693,7 @@ const populateLead = async (doc) => {
         { path: "tripType", select: "name description status requiresEndDate" },
         { path: "vehicleCategory", select: "name" },
         { path: "assignedTo", select: "name email" },
-        { path: "zone", select: "name color status" },
+        { path: "zone", select: "name status" },
         {
             path: "acceptedQuotation",
             select:
@@ -733,7 +812,7 @@ const checkLeadDuplicates = async (req, res, next) => {
 const createLead = async (req, res, next) => {
     try {
         const payload = await parseLeadPayload(req.body || {}, { partial: false });
-        await applyPickupZone(payload.pickupLocation, payload);
+        await applyStaffZone(req, payload, { isCreate: true });
         await assertTravelNotTooSoon({
             travelDate: payload.travelDate,
             travelTime: payload.travelTime,
@@ -1087,6 +1166,7 @@ const getLeads = async (req, res, next) => {
                 { phone: digits ? { $regex: escapeRegex(digits) } : rx },
                 { pickupLocation: rx },
                 { dropLocation: rx },
+                { bookingReference: rx },
                 { remark: rx },
                 { code: rx },
                 { uniqueId: rx },
@@ -1199,7 +1279,7 @@ const getLeads = async (req, res, next) => {
                 .populate("tripType", "name description status requiresEndDate")
                 .populate("vehicleCategory", "name")
                 .populate("assignedTo", "name email")
-                .populate("zone", "name color status")
+                .populate("zone", "name status")
                 .populate("convertedCustomer", "code uniqueId name customerType status")
                 .populate({
                     path: "booking",
@@ -1335,7 +1415,18 @@ const getLeadById = async (req, res, next) => {
         }
         await assertLeadZoneAccess(req, doc);
         await populateLead(doc);
-        res.status(200).json({ success: true, data: toPublic(doc) });
+        const company = await getLeadCompany(doc._id);
+        res.status(200).json({
+            success: true,
+            data: {
+                ...toPublic(doc),
+                documentCompany: {
+                    name: company.name || "",
+                    phone: company.phone || "",
+                    email: company.email || "",
+                },
+            },
+        });
     } catch (error) {
         if (error.status) {
             return res.status(error.status).json({ success: false, message: error.message });
@@ -1356,9 +1447,7 @@ const updateLead = async (req, res, next) => {
             partial: true,
             existing: doc,
         });
-        if (payload.pickupLocation != null) {
-            await applyPickupZone(payload.pickupLocation, payload);
-        }
+        await applyStaffZone(req, payload);
         await assertTravelNotTooSoon({
             travelDate: payload.travelDate != null ? payload.travelDate : doc.travelDate,
             travelTime: payload.travelTime != null ? payload.travelTime : doc.travelTime,
@@ -1479,6 +1568,9 @@ const changeLeadStatusEndpoint = async (req, res, next) => {
         });
 
         // Cancel / lost → close booking and free assigned driver & vehicle
+        let cancelSms = null;
+        let cancelWhatsApp = null;
+        let driverCancelWhatsApp = null;
         if ((status === "CANCELLED" || status === "LOST") && doc.booking) {
             const booking = await Booking.findById(doc.booking);
             if (booking && booking.status !== "COMPLETED" && booking.status !== "CANCELLED") {
@@ -1488,6 +1580,48 @@ const changeLeadStatusEndpoint = async (req, res, next) => {
                 await booking.save();
                 if (prevDriver || prevVehicle) {
                     await releaseFleetIfIdle(prevDriver, prevVehicle, booking._id);
+                }
+                if (status === "CANCELLED") {
+                    try {
+                        cancelSms = await sendBookingCancellationSms({
+                            lead: doc,
+                            booking,
+                            userId: req.user?._id,
+                        });
+                    } catch (smsErr) {
+                        cancelSms = { sent: false, queued: false, reason: smsErr.message || "SMS failed" };
+                    }
+                    await logSms(doc._id, "Booking cancellation SMS", cancelSms, req.user?._id);
+                    try {
+                        cancelWhatsApp = await queueBookingCancelledWhatsApp({
+                            lead: doc,
+                            booking,
+                            userId: req.user?._id,
+                        });
+                    } catch (waErr) {
+                        cancelWhatsApp = { sent: false, queued: false, reason: waErr.message || "WhatsApp failed" };
+                    }
+                    await logSms(doc._id, "Booking cancellation WhatsApp", cancelWhatsApp, req.user?._id);
+                    if (prevDriver) {
+                        const driver = await Driver.findById(prevDriver).select("name phone").lean();
+                        if (driver) {
+                            try {
+                                driverCancelWhatsApp = await queueTripCancelledWhatsApp({
+                                    lead: doc,
+                                    booking,
+                                    driver,
+                                    userId: req.user?._id,
+                                });
+                            } catch (waErr) {
+                                driverCancelWhatsApp = {
+                                    sent: false,
+                                    queued: false,
+                                    reason: waErr.message || "WhatsApp failed",
+                                };
+                            }
+                            await logSms(doc._id, "Trip cancellation WhatsApp", driverCancelWhatsApp, req.user?._id);
+                        }
+                    }
                 }
             }
         }
@@ -1508,6 +1642,9 @@ const changeLeadStatusEndpoint = async (req, res, next) => {
             data: toPublic(doc),
             message: `Lead status updated to ${status}`,
             allowedTransitions: LEAD_STATUS_TRANSITIONS[doc.status] || [],
+            ...(cancelSms ? { sms: cancelSms } : {}),
+            ...(cancelWhatsApp ? { whatsapp: cancelWhatsApp } : {}),
+            ...(driverCancelWhatsApp ? { driverWhatsapp: driverCancelWhatsApp } : {}),
         });
     } catch (error) {
         if (error.status) {
@@ -1641,7 +1778,11 @@ const leadExportRows = (rows) =>
         Source: l.leadSource || "",
         "Trip Type": l.tripType?.name || "",
         "Vehicle Category": l.vehicleCategory?.name || "",
+        "Booking Reference": l.bookingReference || "",
+        Passengers: l.passengers ?? "",
+        Luggage: l.luggage ?? "",
         Pickup: l.pickupLocation || "",
+        Stoppages: cleanStoppages(l.stoppages).join(", "),
         Drop: l.dropLocation || "",
         "Travel Date": l.travelDate ? new Date(l.travelDate).toISOString().slice(0, 10) : "",
         "Travel Time": l.travelTime || "",

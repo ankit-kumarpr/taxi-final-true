@@ -4,6 +4,7 @@ import { ArrowLeft, Eye, EyeOff } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import FormField from '../../components/ui/FormField'
 import { useToast } from '../../context/ToastContext'
+import withFormReset from '../../components/ui/withFormReset'
 import { createVendor, getVendor, updateVendor } from '../../api/vendors'
 import { convertDriverToVendor, getDriver } from '../../api/drivers'
 import { listVendorTypes } from '../../api/vendorTypes'
@@ -87,7 +88,7 @@ function validateFile(file) {
   return null
 }
 
-export default function VendorForm() {
+function VendorForm({ resetForm }) {
   const { code, driverCode } = useParams()
   const isConvert = Boolean(driverCode)
   const isEdit = Boolean(code) && !isConvert
@@ -109,6 +110,7 @@ export default function VendorForm() {
   const [loading, setLoading] = useState(isEdit || isConvert)
   const [errors, setErrors] = useState({})
   const [sourceDriverLabel, setSourceDriverLabel] = useState('')
+  const [convertedVendor, setConvertedVendor] = useState(null)
 
   useEffect(() => {
     listVendorTypes({ status: 'ACTIVE', limit: 100, page: 1 })
@@ -453,23 +455,46 @@ export default function VendorForm() {
       if (isConvert) {
         const json = await convertDriverToVendor(driverCode, payload)
         addToast('Driver converted to vendor', 'success')
-        const nextCode = json.data?.code
-        navigate(nextCode ? `/vendors/${nextCode}` : '/vendors')
+        setConvertedVendor({ code: json.data?.code || '' })
+        window.requestAnimationFrame
       } else if (isEdit) {
         await updateVendor(code, payload)
         addToast('Vendor updated', 'success')
-        navigate(`/vendors/${code}`)
+        resetForm()
       } else {
-        const json = await createVendor(payload)
+        await createVendor(payload)
         addToast('Vendor registered', 'success')
-        const nextCode = json.data?.code
-        navigate(nextCode ? `/vendors/${nextCode}` : '/vendors')
+        resetForm()
       }
     } catch (err) {
       addToast(err.message || 'Save failed', 'error')
     } finally {
       setSaving(false)
     }
+  }
+
+  if (convertedVendor) {
+    return (
+      <div>
+        <PageHeader title="Become Vendor" subtitle={sourceDriverLabel || undefined} />
+        <div className="card p-8 text-center">
+          <h2 className="text-[16px] font-semibold text-text mb-1.5">Driver converted to vendor</h2>
+          <p className="text-[13px] text-text-secondary mb-5">The vendor account has been created for this driver.</p>
+          <div className="flex flex-wrap justify-center gap-2">
+            <button type="button" className="btn btn-secondary" onClick={() => navigate('/drivers')}>
+              Back to drivers
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => navigate(convertedVendor.code ? `/vendors/${convertedVendor.code}` : '/vendors')}
+            >
+              View vendor
+            </button>
+          </div>
+        </div>
+      </div>
+    )
   }
 
   if (loading) {
@@ -974,3 +999,5 @@ export default function VendorForm() {
     </div>
   )
 }
+
+export default withFormReset(VendorForm)

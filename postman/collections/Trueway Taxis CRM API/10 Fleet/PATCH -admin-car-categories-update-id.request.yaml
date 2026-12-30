@@ -14,6 +14,7 @@ body:
   content: |-
     {
       "name": "SUV",
-      "description": "Updated"
+      "description": "Updated",
+      "image": null
     }
 order: 27000

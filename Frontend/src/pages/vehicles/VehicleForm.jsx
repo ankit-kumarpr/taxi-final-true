@@ -5,6 +5,7 @@ import PageHeader from '../../components/ui/PageHeader'
 import FormSection from '../../components/ui/FormSection'
 import FormField from '../../components/ui/FormField'
 import { useToast } from '../../context/ToastContext'
+import withFormReset from '../../components/ui/withFormReset'
 import { listCarCategories } from '../../api/carCategories'
 import { listVendors } from '../../api/vendors'
 import { listDrivers } from '../../api/drivers'
@@ -22,7 +23,7 @@ const normalizeNumber = (v) =>
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '')
 
-export default function VehicleForm() {
+function VehicleForm({ resetForm }) {
   const { code } = useParams()
   const isEdit = Boolean(code)
   const navigate = useNavigate()
@@ -154,7 +155,7 @@ export default function VehicleForm() {
       try {
         const json = await lookupVehicleRc(num)
         applyLookup(json.data || {})
-        addToast('RC details fetched', 'success')
+        addToast('RC details fetched', 'success', { toast: true })
       } catch (err) {
         addToast(err.message || 'RC lookup failed', 'error')
       } finally {
@@ -216,13 +217,13 @@ export default function VehicleForm() {
       }
       const body = buildVehicleFormData(payload)
       if (isEdit) {
-        const json = await updateVehicle(code, body)
+        await updateVehicle(code, body)
         addToast('Vehicle updated', 'success')
-        navigate(`/vehicles/${json.data?.code || code}`)
+        resetForm()
       } else {
-        const json = await createVehicle(body)
+        await createVehicle(body)
         addToast('Vehicle created', 'success')
-        navigate(`/vehicles/${json.data?.code}`)
+        resetForm()
       }
     } catch (err) {
       addToast(err.message || 'Save failed', 'error')
@@ -489,3 +490,5 @@ export default function VehicleForm() {
     </div>
   )
 }
+
+export default withFormReset(VehicleForm)

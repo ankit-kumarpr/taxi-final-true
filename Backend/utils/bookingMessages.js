@@ -1,5 +1,13 @@
 const { formatInr } = require("./leadWorkflow");
 const { formatTravelDateRange } = require("./travelDates");
+const { cleanStoppages, tripExtraRows } = require("./tripExtras");
+
+const stoppageLines = (tripExtras) =>
+    cleanStoppages(tripExtras?.stoppages).map(
+        (stop, i) => `${`Stop ${i + 1}`.padEnd(15)}: ${stop}`
+    );
+const tripExtraLines = (tripExtras) =>
+    tripExtraRows(tripExtras).map(([k, v]) => `${k.padEnd(15)}: ${v}`);
 
 const buildBookingConfirmMessages = ({
     companyName = "",
@@ -11,6 +19,7 @@ const buildBookingConfirmMessages = ({
     travelEndDate = null,
     pickupAddress = "",
     dropAddress = "",
+    tripExtras = null,
     vehicleType = "",
     totalAmount = 0,
     totalReceived = 0,
@@ -49,7 +58,9 @@ const buildBookingConfirmMessages = ({
         `Booking ID     : ${booking}`,
         `Travel date    : ${travelLabel}`,
         `Pickup         : ${pickupAddress || "—"}`,
+        ...stoppageLines(tripExtras),
         `Drop           : ${dropAddress || "—"}`,
+        ...tripExtraLines(tripExtras),
         `Vehicle type   : ${vehicleType || "—"}`,
         ``,
         `Payment summary`,
@@ -87,6 +98,7 @@ const buildAssignmentMessages = ({
     pickupAddress = "",
     pickupTime = "",
     dropAddress = "",
+    tripExtras = null,
     driverName = "",
     driverPhone = "",
     vehicleNumber = "",
@@ -112,7 +124,9 @@ const buildAssignmentMessages = ({
         ``,
         `Travel date    : ${travelLabel}${pickupTime ? ` · ${pickupTime}` : ""}`,
         `Pickup         : ${pickupAddress || "—"}`,
+        ...stoppageLines(tripExtras),
         `Drop           : ${dropAddress || "—"}`,
+        ...tripExtraLines(tripExtras),
         ``,
         `Driver         : ${driver}`,
         `Driver mobile  : ${dPhone}`,
@@ -137,6 +151,10 @@ const buildAssignmentMessages = ({
         `Driver: ${driver} (${dPhone})`,
         `Vehicle: ${vehNo}${vType && vType !== "—" ? ` · ${vType}` : ""}`,
         `Pickup: ${pickupAddress || "—"}`,
+        ...(cleanStoppages(tripExtras?.stoppages).length
+            ? [`Stops: ${cleanStoppages(tripExtras.stoppages).join(" → ")}`]
+            : []),
+        ...tripExtraRows(tripExtras).map(([k, v]) => `${k}: ${v}`),
         `Date: ${travelLabel}${pickupTime ? ` ${pickupTime}` : ""}`,
         ``,
         `— ${brand}`,
@@ -161,6 +179,7 @@ const buildInvoiceMessages = ({
     travelEndDate = null,
     pickupAddress = "",
     dropAddress = "",
+    tripExtras = null,
     grandTotal = 0,
     amountPaid = 0,
     amountDue = 0,
@@ -183,7 +202,9 @@ const buildInvoiceMessages = ({
         `Booking ID     : ${bkg}`,
         `Travel date    : ${travelLabel}`,
         `Pickup         : ${pickupAddress || "—"}`,
+        ...stoppageLines(tripExtras),
         `Drop           : ${dropAddress || "—"}`,
+        ...tripExtraLines(tripExtras),
         driverName ? `Driver         : ${driverName}` : null,
         vehicleNumber ? `Vehicle        : ${vehicleNumber}` : null,
         ``,
@@ -205,6 +226,7 @@ const buildInvoiceMessages = ({
         `Hi ${name}, here is your invoice ✅`,
         `Invoice: ${inv}`,
         `Booking: ${bkg}`,
+        ...tripExtraRows(tripExtras).map(([k, v]) => `${k}: ${v}`),
         `Travel: ${travelLabel}`,
         `Total: ${formatInr(grandTotal)} · Paid: ${formatInr(amountPaid)}`,
         amountDue > 0.001 ? `Due: ${formatInr(amountDue)}` : `Fully paid`,

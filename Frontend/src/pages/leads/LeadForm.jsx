@@ -6,8 +6,10 @@ import FormSection from '../../components/ui/FormSection'
 import FormField from '../../components/ui/FormField'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
+import withFormReset from '../../components/ui/withFormReset'
 import { listTripTypes } from '../../api/tripTypes'
 import { listCarCategories } from '../../api/carCategories'
+import { listZones } from '../../api/zones'
 import { getCompanyOps } from '../../api/company'
 import {
   acceptQuotation,
@@ -38,6 +40,8 @@ import {
 } from '../../utils/travelTimePolicy'
 import { calcTotalDays, formatCurrency } from '../../utils/format'
 import OtherChargesEditor from '../../components/ui/OtherChargesEditor'
+import { StoppagesEditor } from '../../components/ui/TripExtras'
+import { hydrateStoppages, stoppagesPayload } from '../../utils/tripExtras'
 import {
   hydrateOtherChargeItems,
   otherChargeItemsPayload,
@@ -78,6 +82,11 @@ function blankForm() {
     otherChargeItems: [],
     pickupLocation: '',
     dropLocation: '',
+    zone: '',
+    stoppages: [],
+    passengers: '',
+    luggage: '',
+    bookingReference: '',
     travelDate: '',
     travelEndDate: '',
     ...nowTravelTimeParts(),
@@ -123,6 +132,11 @@ function leadToForm(l) {
     otherChargeItems: hydrateOtherChargeItems(l.otherChargeItems, l.otherCharges),
     pickupLocation: l.pickupLocation || '',
     dropLocation: l.dropLocation || '',
+    zone: l.zone?.name ? l.zone.id || l.zone._id || '' : '',
+    stoppages: hydrateStoppages(l.stoppages),
+    passengers: moneyStr(l.passengers),
+    luggage: moneyStr(l.luggage),
+    bookingReference: l.bookingReference || '',
     travelDate: l.travelDate || '',
     travelEndDate: l.travelEndDate || '',
     timeHour: t.timeHour,
@@ -133,18 +147,23 @@ function leadToForm(l) {
   }
 }
 
-export default function LeadForm() {
+function LeadForm({ resetForm, wasReset }) {
   const { code } = useParams()
   const [searchParams] = useSearchParams()
-  const repeatFrom = searchParams.get('repeatFrom') || ''
+  const repeatParam = searchParams.get('repeatFrom') || ''
+  const repeatFrom = wasReset ? '' : repeatParam
   const isEdit = Boolean(code)
   const navigate = useNavigate()
-  const { can } = useAuth()
+  const { can, user, isSuperAdmin } = useAuth()
   const { addToast } = useToast()
+  const myId = String(user?.id || user?._id || '')
 
   const [form, setForm] = useState(blankForm)
   const [tripTypes, setTripTypes] = useState([])
   const [carCategories, setCarCategories] = useState([])
+  const [zones, setZones] = useState([])
+  const [zonesLoaded, setZonesLoaded] = useState(false)
+  const [existingZone, setExistingZone] = useState(null)
   const [travelPolicy, setTravelPolicy] = useState({
     blockPastTravelTime: true,
     leadTimeBufferMinutes: 5,
@@ -447,6 +466,35 @@ export default function LeadForm() {
       })
   }, [])
 
+  useEffect(() => {
+    listZones({
+      limit: 100,
+      page: 1,
+      status: 'ACTIVE',
+      employeeId: isSuperAdmin ? undefined : myId,
+    })
+      .then((json) => setZones(Array.isArray(json.data) ? json.data : []))
+      .catch(() => setZones([]))
+      .finally(() => setZonesLoaded(true))
+  }, [isSuperAdmin, myId])
+
+  const zoneRequired = !isSuperAdmin && zones.length > 0
+  const zoneOptions =
+    isEdit && existingZone && !zones.some((z) => String(z._id) === String(existingZone._id))
+      ? [existingZone, ...zones]
+      : zones
+
+  // New / repeat leads: drop unavailable zones and preselect a staff member's only zone
+  useEffect(() => {
+    if (isEdit || !zonesLoaded) return
+    setForm((f) => {
+      const valid = zones.some((z) => String(z._id) === String(f.zone))
+      if (valid) return f
+      const next = zoneRequired && zones.length === 1 ? String(zones[0]._id) : ''
+      return next === f.zone ? f : { ...f, zone: next }
+    })
+  }, [isEdit, zonesLoaded, zones, zoneRequired, form.zone])
+
   // Clear end date only after trip types load and selected type does not need it
   useEffect(() => {
     if (!tripTypes.length || !form.tripType) return
@@ -469,6 +517,7 @@ export default function LeadForm() {
         const json = await getLead(code)
         const l = json.data
         setFallbackNeedsEndDate(Boolean(l.tripType?.requiresEndDate))
+        setExistingZone(l.zone?.name ? { _id: l.zone.id || l.zone._id, name: l.zone.name } : null)
         setForm(leadToForm(l))
         if (l.convertedCustomer?.customerType || l.convertedCustomer?.code) {
           setLinkedCustomer({
@@ -503,7 +552,7 @@ export default function LeadForm() {
         const json = await getLead(repeatFrom)
         const l = json.data
         setFallbackNeedsEndDate(Boolean(l.tripType?.requiresEndDate))
-        setForm(leadToForm(l))
+        setForm({ ...leadToForm(l), bookingReference: '' })
         setRepeatSourceLabel(l.uniqueId || l.code || repeatFrom)
         if (l.convertedCustomer?.customerType || l.convertedCustomer?.code) {
           setLinkedCustomer({
@@ -515,7 +564,8 @@ export default function LeadForm() {
         }
         addToast(
           `Repeat trip from ${l.uniqueId || 'lead'} — update pickup / date / time as needed`,
-          'success'
+          'success',
+          { toast: true }
         )
       } catch (err) {
         addToast(err.message || 'Could not load lead to repeat', 'error')
@@ -659,7 +709,8 @@ export default function LeadForm() {
     }
     addToast(
       `${customerTypeLabel(c.customerType || 'UNVERIFIED')} contact filled — enter trip details`,
-      'success'
+      'success',
+      { toast: true }
     )
   }
 
@@ -711,7 +762,7 @@ export default function LeadForm() {
       if (String(window.location.pathname).includes('/leads/new')) {
         navigate('/leads/new', { replace: true })
       }
-      addToast('New number — phone filled; continue new lead', 'success')
+      addToast('New number — phone filled; continue new lead', 'success', { toast: true })
     } catch (err) {
       // Still fill phone so Contact lookup / typing flow works
       setForm((f) => ({ ...f, phone: digits }))
@@ -782,6 +833,8 @@ export default function LeadForm() {
     if (!form.tripType) e.tripType = 'Select trip type'
     if (!form.pickupLocation.trim()) e.pickupLocation = 'Required'
     if (!form.dropLocation.trim()) e.dropLocation = 'Required'
+    if (zoneRequired && !form.zone) e.zone = 'Select zone'
+    if (form.passengers !== '' && Number(form.passengers) < 1) e.passengers = 'Must be ≥ 1'
     if (!form.travelDate) e.travelDate = 'Required'
     if (needsEndDate) {
       if (!form.travelEndDate) e.travelEndDate = 'Required for this trip type'
@@ -837,6 +890,11 @@ export default function LeadForm() {
     otherChargeItems: otherChargeItemsPayload(form.otherChargeItems),
     pickupLocation: form.pickupLocation.trim(),
     dropLocation: form.dropLocation.trim(),
+    zone: form.zone || null,
+    stoppages: stoppagesPayload(form.stoppages),
+    passengers: optionalMoney(form.passengers),
+    luggage: optionalMoney(form.luggage),
+    bookingReference: form.bookingReference.trim(),
     travelDate: form.travelDate,
     travelEndDate: needsEndDate ? form.travelEndDate : null,
     totalDays: calcTotalDays(
@@ -853,6 +911,11 @@ export default function LeadForm() {
     (Number(form.tollCharges) || 0) +
     (Number(form.parkingCharges) || 0) +
     sumOtherChargeItems(otherChargeItemsPayload(form.otherChargeItems))
+
+  const finishCreate = () => {
+    if (repeatParam) navigate('/leads/new', { replace: true })
+    resetForm()
+  }
 
   const handleSubmit = async (ev) => {
     ev.preventDefault()
@@ -871,7 +934,7 @@ export default function LeadForm() {
         zoneName ? `Lead updated · zone ${zoneName}` : 'Lead updated',
         'success'
       )
-      navigate(`/leads/${json.data?.code || code}`)
+      resetForm()
     } catch (err) {
       addToast(err.message || 'Save failed', 'error')
     } finally {
@@ -957,7 +1020,8 @@ export default function LeadForm() {
         cerr.message
           ? `Lead saved, but customer create failed: ${cerr.message}`
           : 'Lead saved, but customer create failed',
-        'warning'
+        'warning',
+        { dialog: true }
       )
     }
 
@@ -994,7 +1058,7 @@ export default function LeadForm() {
         `Lead created · quotation marked as sent${zoneNote}${paidNote}${customerNote}`,
         'success'
       )
-      navigate('/bookings/quotation-sent')
+      finishCreate()
       return
     }
 
@@ -1002,7 +1066,7 @@ export default function LeadForm() {
       `${repeatSourceLabel ? 'Repeat trip lead created' : 'Lead created'}${zoneNote}${paidNote}${customerNote}`,
       'success'
     )
-    navigate('/leads')
+    finishCreate()
   }
 
   /**
@@ -1028,9 +1092,10 @@ export default function LeadForm() {
           err.message
             ? `Lead saved, but quotation/email failed: ${err.message}`
             : 'Lead saved, but quotation/email failed — open lead to retry',
-          'warning'
+          'warning',
+          { dialog: true }
         )
-        navigate('/leads')
+        finishCreate()
       } else {
         addToast(err.message || 'Create lead failed', 'error')
       }
@@ -1106,7 +1171,13 @@ export default function LeadForm() {
         driverPercent: payConfig.driverPercent,
         paymentTotalAmount: estimatedFare,
       })
-      await confirmBooking(leadCode)
+      const confirmed = await confirmBooking(leadCode)
+      if (confirmed?.data?.confirmSms && !confirmed.data.confirmSms.queued) {
+        addToast(confirmed.data.confirmSms.reason || 'Confirmation SMS was not queued', 'warning')
+      }
+      if (confirmed?.data?.confirmWhatsApp && !confirmed.data.confirmWhatsApp.queued) {
+        addToast(confirmed.data.confirmWhatsApp.reason || 'Confirmation WhatsApp was not queued', 'warning')
+      }
 
       let customerNote = ''
       try {
@@ -1123,19 +1194,24 @@ export default function LeadForm() {
           cerr.message
             ? `Booking confirmed, but customer create failed: ${cerr.message}`
             : 'Booking confirmed, but customer create failed',
-          'warning'
+          'warning',
+          { dialog: true }
         )
       }
 
-      addToast(`Lead confirmed · moved to Unassigned${customerNote}`, 'success')
-      navigate('/bookings/unassigned')
+      addToast(
+        `Lead confirmed · moved to Unassigned${confirmed?.data?.confirmSms?.queued ? ' · SMS queued' : ''}${confirmed?.data?.confirmWhatsApp?.queued ? ' · WhatsApp queued' : ''}${customerNote}`,
+        'success'
+      )
+      finishCreate()
     } catch (err) {
       if (leadCode) {
         addToast(
-          err.message || 'Lead created — confirm failed; open lead to finish',
-          'warning'
+          `Lead created — confirm failed${err.message ? `: ${err.message}` : ''}. Open the lead to finish.`,
+          'warning',
+          { dialog: true }
         )
-        navigate(`/leads/${leadCode}`)
+        finishCreate()
       } else {
         addToast(err.message || 'Create / confirm failed', 'error')
       }
@@ -1231,23 +1307,24 @@ export default function LeadForm() {
           cerr.message
             ? `Payment ok, but customer create failed: ${cerr.message}`
             : 'Payment ok, but customer create failed',
-          'warning'
+          'warning',
+          { dialog: true }
         )
       }
       addToast(
         `Lead created · Razorpay payment successful${quoteSent ? ' · quotation marked sent' : ''}${customerNote}`,
         'success'
       )
-      navigate(quoteSent ? '/bookings/quotation-sent' : '/leads')
+      finishCreate()
     } catch (err) {
       if (err.message === 'Razorpay checkout closed') {
         if (leadCode) {
-          addToast('Lead created — Razorpay closed without payment', 'warning')
-          navigate('/leads')
+          addToast('Lead created — Razorpay closed without payment', 'warning', { dialog: true })
+          finishCreate()
         }
       } else if (leadCode) {
-        addToast(err.message || 'Lead created, payment failed', 'warning')
-        navigate('/leads')
+        addToast(`Lead created — ${err.message || 'payment failed'}`, 'warning', { dialog: true })
+        finishCreate()
       } else {
         addToast(err.message || 'Create / Razorpay failed', 'error')
       }
@@ -1328,7 +1405,7 @@ export default function LeadForm() {
     }
     setPayBusy(true)
     try {
-      await confirmBooking(qrLeadCode)
+      const confirmed = await confirmBooking(qrLeadCode)
       try {
         await maybeCreateCustomer(qrLeadCode)
       } catch (cerr) {
@@ -1336,11 +1413,27 @@ export default function LeadForm() {
           cerr.message
             ? `Booking confirmed, but customer create failed: ${cerr.message}`
             : 'Booking confirmed, but customer create failed',
-          'warning'
+          'warning',
+          { dialog: true }
         )
       }
-      addToast('Booking confirmed — moved to Unassigned', 'success')
-      navigate('/bookings/unassigned')
+      if (confirmed?.data?.confirmSms && !confirmed.data.confirmSms.queued) {
+        addToast(confirmed.data.confirmSms.reason || 'Confirmation SMS was not queued', 'warning')
+      }
+      if (confirmed?.data?.confirmWhatsApp && !confirmed.data.confirmWhatsApp.queued) {
+        addToast(confirmed.data.confirmWhatsApp.reason || 'Confirmation WhatsApp was not queued', 'warning')
+      }
+      addToast(
+        [
+          'Booking confirmed — moved to Unassigned',
+          confirmed?.data?.confirmSms?.queued ? 'SMS queued' : '',
+          confirmed?.data?.confirmWhatsApp?.queued ? 'WhatsApp queued' : '',
+        ]
+          .filter(Boolean)
+          .join(', '),
+        'success'
+      )
+      finishCreate()
     } catch (err) {
       addToast(err.message || 'Confirm booking failed', 'error')
     } finally {
@@ -1348,26 +1441,21 @@ export default function LeadForm() {
     }
   }
 
-  const resetPaymentFromFare = () => {
-    setPayConfig({
-      paymentMode: 'COMPANY',
-      collectionType: 'FULL',
-      advancePercent: 50,
-      companyPercent: 50,
-      driverPercent: 50,
-    })
-    setPayForm({
-      amount: estimatedFare > 0 ? String(estimatedFare) : '',
-      paidTo: 'COMPANY',
-      paymentMethod: 'RAZORPAY',
-      transactionReference: '',
-    })
-    addToast('Reset from trip fare', 'success')
-  }
 
   if (loading) {
     return <div className="card p-10 text-center text-[13px] text-text-secondary">Loading…</div>
   }
+
+  const cancelButton = (
+    <button
+      type="button"
+      className="btn btn-secondary justify-center"
+      disabled={saving || payBusy}
+      onClick={() => navigate(-1)}
+    >
+      Cancel
+    </button>
+  )
 
   return (
     <div>
@@ -1385,177 +1473,442 @@ export default function LeadForm() {
         }
       />
 
-      <form onSubmit={handleSubmit} className="space-y-4 max-w-6xl mx-auto w-full" noValidate>
-        {!isEdit ? (
-          <div className="card p-4 space-y-2 relative">
-            <div className="flex items-center gap-2 text-[13px] font-semibold">
-              <RotateCcw size={14} className="text-primary" />
-              Find existing contact
-            </div>
-            <p className="text-[12px] text-text-secondary">
-              Search customers by phone / name / ID — only Contact fills (trip stays empty).
-            </p>
-            <div className="relative">
-              <div className="relative">
-                <Search
-                  size={14}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
-                />
-                <input
-                  className="form-input !pl-9"
-                  value={repeatSearch}
-                  onChange={(e) => {
-                    const raw = e.target.value
-                    const noSpace = raw.replace(/[\s+-]/g, '')
-                    if (noSpace === '' || /^\d+$/.test(noSpace)) {
-                      setRepeatSearch(onlyDigits(raw, 10))
-                      return
-                    }
-                    setRepeatSearch(raw.slice(0, 80))
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter') return
-                    e.preventDefault()
-                    e.stopPropagation()
-                    if (!saving) applySearchAsNewLeadPhone()
-                  }}
-                  placeholder="Phone + Enter, or search customer…"
-                  inputMode="search"
-                  maxLength={80}
-                  disabled={saving}
-                />
-              </div>
-              {repeatResults.length > 0 ? (
-                <ul className="absolute z-20 mt-1 w-full rounded-lg border border-border bg-white shadow-md max-h-56 overflow-auto">
-                  {repeatResults.map((r) => {
-                    const ctype = String(r.customerType || 'UNVERIFIED').toUpperCase()
-                    return (
-                      <li key={r.code || r.uniqueId || r.phone}>
-                        <button
-                          type="button"
-                          className="w-full text-left px-3 py-2 text-[12px] hover:bg-surface-muted"
-                          onClick={() => applyContactFromCustomer(r)}
-                        >
-                          <span className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-medium text-primary">{r.uniqueId || '—'}</span>
-                            <span className="text-text-secondary">·</span>
-                            <span>{r.name}</span>
-                            <span className="text-text-secondary">·</span>
-                            <span>{r.phone}</span>
-                            <CustomerTypeBadge
-                              type={ctype}
-                              label={customerTypeLabel(ctype)}
-                              size="xs"
-                            />
-                          </span>
-                          {r.email ? (
-                            <span className="block text-[11px] text-text-secondary truncate mt-0.5">
-                              {r.email}
-                            </span>
-                          ) : null}
-                        </button>
-                      </li>
-                    )
-                  })}
-                </ul>
-              ) : null}
-            </div>
-            {repeatSourceLabel ? (
-              <p className="text-[12px] text-emerald-700">
-                Contact from <strong>{repeatSourceLabel}</strong> — enter trip details below.
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-
-        {duplicates.length > 0 && !isEdit ? (
-          <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900 space-y-1">
-            <p className="font-semibold">Similar lead already exists — create allowed</p>
-            <ul className="space-y-0.5">
-              {duplicates.slice(0, 5).map((d) => (
-                <li key={d.code || d.id}>
-                  <Link to={`/leads/${d.code}`} className="text-primary font-medium">
-                    {d.uniqueId || d.code}
-                  </Link>
-                  {' · '}
-                  {d.name} · {d.phone}
-                  {d.matchOn?.length ? ` (match: ${d.matchOn.join(', ')})` : ''}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        <FormSection
-          title="Contact"
-          columns={1}
-          aside={
-            contactCustomerType ? (
-              <CustomerTypeBadge
-                type={contactCustomerType.type}
-                to={
-                  contactCustomerType.code
-                    ? `/customers/${contactCustomerType.code}`
-                    : undefined
-                }
-                title={
-                  contactCustomerType.uniqueId
-                    ? `${customerTypeLabel(contactCustomerType.type)} · ${contactCustomerType.uniqueId}`
-                    : customerTypeLabel(contactCustomerType.type)
-                }
-              />
-            ) : null
-          }
-        >
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-            <FormField label="Name" required error={errors.name}>
-              <input
-                className="form-input"
-                value={form.name}
-                onChange={(e) => set('name', e.target.value)}
-                placeholder="Customer name"
-                disabled={saving}
-              />
-            </FormField>
-            <FormField label="Phone" required error={errors.phone}>
-              <input
-                className="form-input"
-                value={form.phone}
-                onChange={(e) => set('phone', onlyDigits(e.target.value, 10))}
-                placeholder="10-digit mobile"
-                inputMode="numeric"
-                maxLength={10}
-                disabled={saving}
-              />
-            </FormField>
-            <FormField label="Alternate phone" helper="Optional" error={errors.alternatePhone}>
-              <input
-                className="form-input"
-                value={form.alternatePhone}
-                onChange={(e) => set('alternatePhone', onlyDigits(e.target.value, 10))}
-                placeholder="Optional 10-digit"
-                inputMode="numeric"
-                maxLength={10}
-                disabled={saving}
-              />
-            </FormField>
-            <FormField label="Email" error={errors.email} helper="Optional">
-              <input
-                type="email"
-                className="form-input"
-                value={form.email}
-                onChange={(e) => set('email', e.target.value)}
-                placeholder="optional@email.com"
-                disabled={saving}
-              />
-            </FormField>
-          </div>
-
+      <form
+        onSubmit={handleSubmit}
+        className={`w-full mx-auto ${
+          isEdit
+            ? 'max-w-6xl'
+            : 'grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start'
+        }`}
+        noValidate
+      >
+        <div className="@container min-w-0 space-y-4">
           <div
-            className={`grid grid-cols-1 sm:grid-cols-2 gap-4 ${
-              showCustomerAddress ? 'xl:grid-cols-5' : 'xl:grid-cols-4'
+            className={`card p-4 relative grid gap-4 ${
+              isEdit ? 'grid-cols-1 @md:grid-cols-2' : 'grid-cols-1 @xl:grid-cols-[minmax(0,1fr)_220px] @xl:items-end @3xl:grid-cols-[minmax(0,1fr)_280px]'
             }`}
           >
+            {!isEdit ? (
+              <div className="min-w-0 space-y-2">
+                <div className="flex items-center gap-2 text-[13px] font-semibold">
+                  <RotateCcw size={14} className="text-primary" />
+                  Find existing contact
+                </div>
+                <p className="text-[12px] text-text-secondary">
+                  Search customers by phone / name / ID — only Contact fills (trip stays empty).
+                </p>
+                <div className="relative">
+                  <div className="relative">
+                    <Search
+                      size={14}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 text-text-secondary"
+                    />
+                    <input
+                      className="form-input !pl-9"
+                      value={repeatSearch}
+                      onChange={(e) => {
+                        const raw = e.target.value
+                        const noSpace = raw.replace(/[\s+-]/g, '')
+                        if (noSpace === '' || /^\d+$/.test(noSpace)) {
+                          setRepeatSearch(onlyDigits(raw, 10))
+                          return
+                        }
+                        setRepeatSearch(raw.slice(0, 80))
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter') return
+                        e.preventDefault()
+                        e.stopPropagation()
+                        if (!saving) applySearchAsNewLeadPhone()
+                      }}
+                      placeholder="Phone + Enter, or search customer…"
+                      inputMode="search"
+                      maxLength={80}
+                      disabled={saving}
+                    />
+                  </div>
+                  {repeatResults.length > 0 ? (
+                    <ul className="absolute z-20 mt-1 w-full rounded-lg border border-border bg-white shadow-md max-h-56 overflow-auto">
+                      {repeatResults.map((r) => {
+                        const ctype = String(r.customerType || 'UNVERIFIED').toUpperCase()
+                        return (
+                          <li key={r.code || r.uniqueId || r.phone}>
+                            <button
+                              type="button"
+                              className="w-full text-left px-3 py-2 text-[12px] hover:bg-surface-muted"
+                              onClick={() => applyContactFromCustomer(r)}
+                            >
+                              <span className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-medium text-primary">{r.uniqueId || '—'}</span>
+                                <span className="text-text-secondary">·</span>
+                                <span>{r.name}</span>
+                                <span className="text-text-secondary">·</span>
+                                <span>{r.phone}</span>
+                                <CustomerTypeBadge
+                                  type={ctype}
+                                  label={customerTypeLabel(ctype)}
+                                  size="xs"
+                                />
+                              </span>
+                              {r.email ? (
+                                <span className="block text-[11px] text-text-secondary truncate mt-0.5">
+                                  {r.email}
+                                </span>
+                              ) : null}
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  ) : null}
+                </div>
+                {repeatSourceLabel ? (
+                  <p className="text-[12px] text-emerald-700">
+                    Contact from <strong>{repeatSourceLabel}</strong> — enter trip details below.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            <FormField
+              label={zoneRequired ? 'Zone' : 'Zone (optional)'}
+              required={zoneRequired}
+              error={errors.zone}
+              className="min-w-0"
+            >
+              <select
+                className="form-input"
+                value={form.zone}
+                onChange={(e) => set('zone', e.target.value)}
+                disabled={saving}
+              >
+                <option value="">Select zone</option>
+                {zoneOptions.map((z) => (
+                  <option key={z._id} value={z._id}>
+                    {z.name}
+                  </option>
+                ))}
+              </select>
+              {zonesLoaded && !zoneOptions.length ? (
+                <p className="text-[11px] text-text-secondary mt-1">
+                  {isSuperAdmin ? (
+                    <>
+                      No zones yet.{' '}
+                      <Link to="/zones" className="text-primary">
+                        Add one
+                      </Link>
+                    </>
+                  ) : (
+                    'No zone assigned to you.'
+                  )}
+                </p>
+              ) : null}
+            </FormField>
+          </div>
+
+          {duplicates.length > 0 && !isEdit ? (
+            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] text-amber-900 space-y-1">
+              <p className="font-semibold">Similar lead already exists — create allowed</p>
+              <ul className="space-y-0.5">
+                {duplicates.slice(0, 5).map((d) => (
+                  <li key={d.code || d.id}>
+                    <Link to={`/leads/${d.code}`} className="text-primary font-medium">
+                      {d.uniqueId || d.code}
+                    </Link>
+                    {' · '}
+                    {d.name} · {d.phone}
+                    {d.matchOn?.length ? ` (match: ${d.matchOn.join(', ')})` : ''}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <FormSection
+            title="Contact"
+            columns={1}
+            aside={
+              contactCustomerType ? (
+                <CustomerTypeBadge
+                  type={contactCustomerType.type}
+                  to={
+                    contactCustomerType.code
+                      ? `/customers/${contactCustomerType.code}`
+                      : undefined
+                  }
+                  title={
+                    contactCustomerType.uniqueId
+                      ? `${customerTypeLabel(contactCustomerType.type)} · ${contactCustomerType.uniqueId}`
+                      : customerTypeLabel(contactCustomerType.type)
+                  }
+                />
+              ) : null
+            }
+          >
+            <div className="grid grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-3 gap-4">
+              <FormField label="Name" required error={errors.name}>
+                <input
+                  className="form-input"
+                  value={form.name}
+                  onChange={(e) => set('name', e.target.value)}
+                  placeholder="Customer name"
+                  disabled={saving}
+                />
+              </FormField>
+              <FormField label="Phone" required error={errors.phone}>
+                <input
+                  className="form-input"
+                  value={form.phone}
+                  onChange={(e) => set('phone', onlyDigits(e.target.value, 10))}
+                  placeholder="10-digit mobile"
+                  inputMode="numeric"
+                  maxLength={10}
+                  disabled={saving}
+                />
+              </FormField>
+              <FormField label="Alternate phone" helper="Optional" error={errors.alternatePhone}>
+                <input
+                  className="form-input"
+                  value={form.alternatePhone}
+                  onChange={(e) => set('alternatePhone', onlyDigits(e.target.value, 10))}
+                  placeholder="Optional 10-digit"
+                  inputMode="numeric"
+                  maxLength={10}
+                  disabled={saving}
+                />
+              </FormField>
+              <FormField label="Email" error={errors.email} helper="Optional">
+                <input
+                  type="email"
+                  className="form-input"
+                  value={form.email}
+                  onChange={(e) => set('email', e.target.value)}
+                  placeholder="optional@email.com"
+                  disabled={saving}
+                />
+              </FormField>
+              <FormField label="Booking reference" helper="Optional">
+                <input
+                  className="form-input"
+                  value={form.bookingReference}
+                  onChange={(e) => set('bookingReference', e.target.value)}
+                  placeholder="Reference / PNR / order ID"
+                  disabled={saving}
+                />
+              </FormField>
+              {showCustomerAddress ? (
+                <>
+                  <FormField label="Locality" helper="Area / colony">
+                    <input
+                      className="form-input"
+                      value={custAddr.locality}
+                      onChange={(e) => setCust('locality', e.target.value)}
+                      placeholder="Locality"
+                      disabled={saving || payBusy}
+                    />
+                  </FormField>
+                  <FormField label="City">
+                    <input
+                      className="form-input"
+                      value={custAddr.city}
+                      onChange={(e) => setCust('city', e.target.value)}
+                      placeholder="City"
+                      disabled={saving || payBusy}
+                    />
+                  </FormField>
+                  <FormField label="State">
+                    <input
+                      className="form-input"
+                      value={custAddr.state}
+                      onChange={(e) => setCust('state', e.target.value)}
+                      placeholder="State"
+                      disabled={saving || payBusy}
+                    />
+                  </FormField>
+                  <FormField label="Pincode">
+                    <input
+                      className="form-input"
+                      value={custAddr.pincode}
+                      onChange={(e) => setCust('pincode', onlyDigits(e.target.value, 6))}
+                      placeholder="6-digit"
+                      inputMode="numeric"
+                      maxLength={6}
+                      disabled={saving || payBusy}
+                    />
+                  </FormField>
+                </>
+              ) : null}
+            </div>
+          </FormSection>
+
+          <FormSection
+            title="Trip"
+            grid="grid-cols-1 @md:grid-cols-2 @3xl:grid-cols-3 @5xl:grid-cols-4"
+          >
+            <FormField label="Trip type" required error={errors.tripType}>
+              <select
+                className="form-input"
+                value={form.tripType}
+                onChange={(e) => set('tripType', e.target.value)}
+                disabled={saving}
+              >
+                <option value="">Select trip type</option>
+                {tripTypes.map((t) => (
+                  <option key={t._id} value={t._id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+              {!tripTypes.length && (
+                <p className="text-[11px] text-text-secondary mt-1">
+                  No trip types yet.{' '}
+                  <Link to="/trip-types" className="text-primary">
+                    Add one
+                  </Link>
+                </p>
+              )}
+            </FormField>
+            <FormField label="Pickup location" required error={errors.pickupLocation}>
+              <input
+                className="form-input"
+                value={form.pickupLocation}
+                onChange={(e) => set('pickupLocation', e.target.value)}
+                placeholder="Pickup address / area"
+                disabled={saving}
+              />
+            </FormField>
+            <FormField label="Drop location" required error={errors.dropLocation}>
+              <input
+                className="form-input"
+                value={form.dropLocation}
+                onChange={(e) => set('dropLocation', e.target.value)}
+                placeholder="Drop address / area"
+                disabled={saving}
+              />
+            </FormField>
+            <FormField label="Stoppages" helper="Optional stops between pickup and drop" className="col-span-full">
+              <StoppagesEditor
+                rows={form.stoppages}
+                onChange={(rows) => set('stoppages', rows)}
+                disabled={saving}
+              />
+            </FormField>
+            <FormField label="Travel date" required error={errors.travelDate}>
+              <input
+                type="date"
+                className="form-input"
+                value={form.travelDate}
+                min={
+                  travelPolicy.blockPastTravelTime
+                    ? todayInTimeZone(travelPolicy.timezone)
+                    : undefined
+                }
+                onChange={(e) => setTravel('travelDate', e.target.value)}
+                disabled={saving}
+              />
+            </FormField>
+            {needsEndDate ? (
+              <FormField label="End date" required error={errors.travelEndDate} helper="Multi-day trip">
+                <input
+                  type="date"
+                  className="form-input"
+                  value={form.travelEndDate}
+                  min={form.travelDate || undefined}
+                  onChange={(e) => set('travelEndDate', e.target.value)}
+                  disabled={saving}
+                />
+              </FormField>
+            ) : null}
+            <FormField
+              label="Travel time"
+              required
+              helper={
+                travelPolicy.blockPastTravelTime
+                  ? `12-hour · min ${travelPolicy.leadTimeBufferMinutes} min from now · past times disabled for today`
+                  : '12-hour · AM/PM'
+              }
+              error={errors.travelTime}
+            >
+              <div className="flex flex-nowrap items-center gap-2 min-w-0">
+                <select
+                  className="form-input !w-[4.25rem] !min-w-[4.25rem] shrink-0"
+                  value={form.timeHour}
+                  onChange={(e) => setTravel('timeHour', e.target.value)}
+                  disabled={saving}
+                >
+                  {HOURS.map((h) => {
+                    const disabled = isTimeOptionDisabled(h, form.timeMinute, form.timePeriod)
+                    return (
+                      <option key={h} value={h} disabled={disabled}>
+                        {h}
+                      </option>
+                    )
+                  })}
+                </select>
+                <span className="shrink-0 text-text-secondary">:</span>
+                <select
+                  className="form-input !w-[4.25rem] !min-w-[4.25rem] shrink-0"
+                  value={form.timeMinute}
+                  onChange={(e) => setTravel('timeMinute', e.target.value)}
+                  disabled={saving}
+                >
+                  {MINUTES.map((m) => {
+                    const disabled = isTimeOptionDisabled(form.timeHour, m, form.timePeriod)
+                    return (
+                      <option key={m} value={m} disabled={disabled}>
+                        {m}
+                      </option>
+                    )
+                  })}
+                </select>
+                <select
+                  className="form-input !w-[4.25rem] !min-w-[4.25rem] shrink-0"
+                  value={form.timePeriod}
+                  onChange={(e) => setTravel('timePeriod', e.target.value)}
+                  disabled={saving}
+                >
+                  {['AM', 'PM'].map((p) => (
+                    <option key={p} value={p} disabled={isPeriodDisabled(p)}>
+                      {p}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </FormField>
+            <FormField label="Vehicle type" helper="Optional">
+              <select
+                className="form-input"
+                value={form.vehicleCategory}
+                onChange={(e) => set('vehicleCategory', e.target.value)}
+                disabled={saving}
+              >
+                <option value="">Select vehicle type</option>
+                {carCategories.map((c) => (
+                  <option key={c._id || c.id} value={c._id || c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Number of passengers" helper="Optional" error={errors.passengers}>
+              <input
+                className="form-input"
+                inputMode="numeric"
+                value={form.passengers}
+                onChange={(e) => set('passengers', onlyDigits(e.target.value, 3))}
+                placeholder="e.g. 4"
+                disabled={saving}
+              />
+            </FormField>
+            <FormField label="Number of luggage" helper="Optional">
+              <input
+                className="form-input"
+                inputMode="numeric"
+                value={form.luggage}
+                onChange={(e) => set('luggage', onlyDigits(e.target.value, 3))}
+                placeholder="e.g. 2"
+                disabled={saving}
+              />
+            </FormField>
             <FormField label="Lead source" required error={errors.leadSource}>
               <select
                 className="form-input"
@@ -1570,275 +1923,99 @@ export default function LeadForm() {
                 ))}
               </select>
             </FormField>
-            {showCustomerAddress ? (
-              <>
-                <FormField label="Locality" helper="Area / colony">
-                  <input
-                    className="form-input"
-                    value={custAddr.locality}
-                    onChange={(e) => setCust('locality', e.target.value)}
-                    placeholder="Locality"
-                    disabled={saving || payBusy}
-                  />
-                </FormField>
-                <FormField label="City">
-                  <input
-                    className="form-input"
-                    value={custAddr.city}
-                    onChange={(e) => setCust('city', e.target.value)}
-                    placeholder="City"
-                    disabled={saving || payBusy}
-                  />
-                </FormField>
-                <FormField label="State">
-                  <input
-                    className="form-input"
-                    value={custAddr.state}
-                    onChange={(e) => setCust('state', e.target.value)}
-                    placeholder="State"
-                    disabled={saving || payBusy}
-                  />
-                </FormField>
-                <FormField label="Pincode">
-                  <input
-                    className="form-input"
-                    value={custAddr.pincode}
-                    onChange={(e) => setCust('pincode', onlyDigits(e.target.value, 6))}
-                    placeholder="6-digit"
-                    inputMode="numeric"
-                    maxLength={6}
-                    disabled={saving || payBusy}
-                  />
-                </FormField>
-              </>
-            ) : null}
-          </div>
-        </FormSection>
-
-        <FormSection title="Trip" columns={4}>
-          <FormField label="Trip type" required error={errors.tripType}>
-            <select
-              className="form-input"
-              value={form.tripType}
-              onChange={(e) => set('tripType', e.target.value)}
-              disabled={saving}
-            >
-              <option value="">Select trip type</option>
-              {tripTypes.map((t) => (
-                <option key={t._id} value={t._id}>
-                  {t.name}
-                </option>
-              ))}
-            </select>
-            {!tripTypes.length && (
-              <p className="text-[11px] text-text-secondary mt-1">
-                No trip types yet.{' '}
-                <Link to="/trip-types" className="text-primary">
-                  Add one
-                </Link>
-              </p>
-            )}
-          </FormField>
-          <FormField label="Pickup location" required error={errors.pickupLocation}>
-            <input
-              className="form-input"
-              value={form.pickupLocation}
-              onChange={(e) => set('pickupLocation', e.target.value)}
-              placeholder="Pickup address / area"
-              disabled={saving}
-            />
-            <p className="mt-1 text-[11px] text-text-secondary">
-              Zone is auto-detected from pickup when you save.
-            </p>
-          </FormField>
-          <FormField label="Drop location" required error={errors.dropLocation}>
-            <input
-              className="form-input"
-              value={form.dropLocation}
-              onChange={(e) => set('dropLocation', e.target.value)}
-              placeholder="Drop address / area"
-              disabled={saving}
-            />
-          </FormField>
-          <FormField label="Travel date" required error={errors.travelDate}>
-            <input
-              type="date"
-              className="form-input"
-              value={form.travelDate}
-              min={
-                travelPolicy.blockPastTravelTime
-                  ? todayInTimeZone(travelPolicy.timezone)
-                  : undefined
-              }
-              onChange={(e) => setTravel('travelDate', e.target.value)}
-              disabled={saving}
-            />
-          </FormField>
-          {needsEndDate ? (
-            <FormField label="End date" required error={errors.travelEndDate} helper="Multi-day trip">
+            <FormField label="Trip price" helper="Optional" error={errors.tripPrice}>
               <input
-                type="date"
+                type="number"
+                min="0"
+                step="1"
                 className="form-input"
-                value={form.travelEndDate}
-                min={form.travelDate || undefined}
-                onChange={(e) => set('travelEndDate', e.target.value)}
+                value={form.tripPrice}
+                onChange={(e) => set('tripPrice', e.target.value)}
+                placeholder="Base fare"
                 disabled={saving}
               />
             </FormField>
-          ) : null}
-          <FormField
-            label="Travel time"
-            required
-            helper={
-              travelPolicy.blockPastTravelTime
-                ? `12-hour · min ${travelPolicy.leadTimeBufferMinutes} min from now · past times disabled for today`
-                : '12-hour · AM/PM'
-            }
-            error={errors.travelTime}
-          >
-            <div className="flex flex-nowrap items-center gap-2 min-w-0">
-              <select
-                className="form-input !w-[4.25rem] !min-w-[4.25rem] shrink-0"
-                value={form.timeHour}
-                onChange={(e) => setTravel('timeHour', e.target.value)}
+            <FormField label="GST %" helper="Optional" error={errors.gstPercent}>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                className="form-input"
+                value={form.gstPercent}
+                onChange={(e) => set('gstPercent', e.target.value)}
+                placeholder="e.g. 18"
                 disabled={saving}
-              >
-                {HOURS.map((h) => {
-                  const disabled = isTimeOptionDisabled(h, form.timeMinute, form.timePeriod)
-                  return (
-                    <option key={h} value={h} disabled={disabled}>
-                      {h}
-                    </option>
-                  )
-                })}
-              </select>
-              <span className="shrink-0 text-text-secondary">:</span>
-              <select
-                className="form-input !w-[4.25rem] !min-w-[4.25rem] shrink-0"
-                value={form.timeMinute}
-                onChange={(e) => setTravel('timeMinute', e.target.value)}
+              />
+            </FormField>
+            <FormField label="Toll charges" helper="Optional" error={errors.tollCharges}>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                className="form-input"
+                value={form.tollCharges}
+                onChange={(e) => set('tollCharges', e.target.value)}
+                placeholder="0"
                 disabled={saving}
-              >
-                {MINUTES.map((m) => {
-                  const disabled = isTimeOptionDisabled(form.timeHour, m, form.timePeriod)
-                  return (
-                    <option key={m} value={m} disabled={disabled}>
-                      {m}
-                    </option>
-                  )
-                })}
-              </select>
-              <select
-                className="form-input !w-[4.25rem] !min-w-[4.25rem] shrink-0"
-                value={form.timePeriod}
-                onChange={(e) => setTravel('timePeriod', e.target.value)}
+              />
+            </FormField>
+            <FormField label="Parking charges" helper="Optional" error={errors.parkingCharges}>
+              <input
+                type="number"
+                min="0"
+                step="1"
+                className="form-input"
+                value={form.parkingCharges}
+                onChange={(e) => set('parkingCharges', e.target.value)}
+                placeholder="0"
                 disabled={saving}
-              >
-                {['AM', 'PM'].map((p) => (
-                  <option key={p} value={p} disabled={isPeriodDisabled(p)}>
-                    {p}
-                  </option>
-                ))}
-              </select>
+              />
+            </FormField>
+            <div className="col-span-full">
+              <FormField label="Other charges" helper="Optional" error={errors.otherCharges}>
+                <OtherChargesEditor
+                  showTitle={false}
+                  gridClass="grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3"
+                  items={form.otherChargeItems}
+                  disabled={saving}
+                  onChange={(rows) => {
+                    const total = sumOtherChargeItems(rows)
+                    setForm((f) => ({
+                      ...f,
+                      otherChargeItems: rows,
+                      otherCharges: total > 0 ? String(total) : '',
+                    }))
+                  }}
+                />
+              </FormField>
             </div>
-          </FormField>
-          <FormField label="Vehicle type" helper="Optional">
-            <select
-              className="form-input"
-              value={form.vehicleCategory}
-              onChange={(e) => set('vehicleCategory', e.target.value)}
-              disabled={saving}
-            >
-              <option value="">Select vehicle type</option>
-              {carCategories.map((c) => (
-                <option key={c._id || c.id} value={c._id || c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </FormField>
-          <FormField label="Trip price" helper="Optional" error={errors.tripPrice}>
-            <input
-              type="number"
-              min="0"
-              step="1"
-              className="form-input"
-              value={form.tripPrice}
-              onChange={(e) => set('tripPrice', e.target.value)}
-              placeholder="Base fare"
-              disabled={saving}
-            />
-          </FormField>
-          <FormField label="GST %" helper="Optional" error={errors.gstPercent}>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              className="form-input"
-              value={form.gstPercent}
-              onChange={(e) => set('gstPercent', e.target.value)}
-              placeholder="e.g. 18"
-              disabled={saving}
-            />
-          </FormField>
-          <FormField label="Toll charges" helper="Optional" error={errors.tollCharges}>
-            <input
-              type="number"
-              min="0"
-              step="1"
-              className="form-input"
-              value={form.tollCharges}
-              onChange={(e) => set('tollCharges', e.target.value)}
-              placeholder="0"
-              disabled={saving}
-            />
-          </FormField>
-          <FormField label="Parking charges" helper="Optional" error={errors.parkingCharges}>
-            <input
-              type="number"
-              min="0"
-              step="1"
-              className="form-input"
-              value={form.parkingCharges}
-              onChange={(e) => set('parkingCharges', e.target.value)}
-              placeholder="0"
-              disabled={saving}
-            />
-          </FormField>
-          <div className="col-span-full">
-            <FormField label="Other charges" helper="Optional" error={errors.otherCharges}>
-              <OtherChargesEditor
-                showTitle={false}
-                items={form.otherChargeItems}
+            <FormField label="Remark / requirement" helper="Optional" className="col-span-full">
+              <textarea
+                className="form-input min-h-[72px]"
+                value={form.remark}
+                onChange={(e) => set('remark', e.target.value)}
+                placeholder="Any special request or note"
                 disabled={saving}
-                onChange={(rows) => {
-                  const total = sumOtherChargeItems(rows)
-                  setForm((f) => ({
-                    ...f,
-                    otherChargeItems: rows,
-                    otherCharges: total > 0 ? String(total) : '',
-                  }))
-                }}
               />
             </FormField>
-          </div>
-          <FormField label="Remark / requirement" helper="Optional" className="col-span-full">
-            <textarea
-              className="form-input min-h-[72px]"
-              value={form.remark}
-              onChange={(e) => set('remark', e.target.value)}
-              placeholder="Any special request or note"
-              disabled={saving}
-            />
-          </FormField>
-        </FormSection>
+          </FormSection>
+
+          {isEdit ? (
+            <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2">
+              {cancelButton}
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                {saving && savingMode === 'lead' ? 'Saving…' : 'Update lead'}
+              </button>
+            </div>
+          ) : null}
+        </div>
 
         {!isEdit ? (
-          <div className="card p-5 space-y-3">
+          <aside className="card p-5 space-y-3 min-w-0">
             <h3 className="text-[14px] font-semibold flex items-center gap-2">
               <CreditCard size={15} className="text-primary" /> Payment
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-3">
               <FormField label="Pay to">
                 <select
                   className="form-input"
@@ -2031,7 +2208,7 @@ export default function LeadForm() {
                 />
                 <button
                   type="button"
-                  className="btn btn-primary"
+                  className="btn btn-primary w-full justify-center"
                   disabled={payBusy || saving || qrPayStatus !== 'PAID'}
                   onClick={confirmAfterQrPayment}
                 >
@@ -2040,42 +2217,23 @@ export default function LeadForm() {
               </div>
             ) : null}
 
-            <div className="flex flex-wrap gap-2 pt-1">
+            <div className="grid gap-2 border-t border-border pt-3">
               <button
                 type="submit"
-                className="btn btn-primary"
+                className="btn btn-primary w-full justify-center"
                 disabled={saving || payBusy || !canCreateLead}
               >
                 {saving && savingMode === 'lead' ? 'Creating…' : 'Create lead'}
               </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={saving || payBusy}
-                onClick={resetPaymentFromFare}
-              >
-                Reset from quotation
-              </button>
+              <div className="flex gap-2 [&>button]:flex-1">
+                {cancelButton}
+              </div>
             </div>
-          </div>
+          </aside>
         ) : null}
-
-        <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2">
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={saving || payBusy}
-            onClick={() => navigate(-1)}
-          >
-            Cancel
-          </button>
-          {isEdit ? (
-            <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving && savingMode === 'lead' ? 'Saving…' : 'Update lead'}
-            </button>
-          ) : null}
-        </div>
       </form>
     </div>
   )
 }
+
+export default withFormReset(LeadForm)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Eye, EyeOff, Hash, KeyRound, Mail, Pencil, Shield, Car, MapPinned } from 'lucide-react'
+import { Eye, EyeOff, Hash, KeyRound, Mail, MessageSquare, Pencil, Shield, Car } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import FormField from '../../components/ui/FormField'
 import { useAuth } from '../../context/AuthContext'
@@ -82,12 +82,25 @@ export default function ApiKeys() {
   const [regUsername, setRegUsername] = useState('')
   const [regBaseUrl, setRegBaseUrl] = useState('https://www.regcheck.org.uk/api/reg.asmx')
 
-  const [googleMapsApiKey, setGoogleMapsApiKey] = useState('')
-  const [hasGoogleMapsApiKey, setHasGoogleMapsApiKey] = useState(false)
-  const [googleMapsApiKeyHint, setGoogleMapsApiKeyHint] = useState('')
-  const [geoapifyApiKey, setGeoapifyApiKey] = useState('')
-  const [hasGeoapifyApiKey, setHasGeoapifyApiKey] = useState(false)
-  const [geoapifyApiKeyHint, setGeoapifyApiKeyHint] = useState('')
+  const [msg91AuthKey, setMsg91AuthKey] = useState('')
+  const [hasMsg91AuthKey, setHasMsg91AuthKey] = useState(false)
+  const [msg91AuthKeyHint, setMsg91AuthKeyHint] = useState('')
+  const [bookingConfirmationTemplateId, setBookingConfirmationTemplateId] = useState('6b2cd9e8f5f484915a09b992')
+  const [driverDetailsTemplateId, setDriverDetailsTemplateId] = useState('6b2ce424b0d1c85f8b0ac792')
+  const [customerDetailsTemplateId, setCustomerDetailsTemplateId] = useState('6b2ce500709c61264e02c384')
+  const [bookingCancellationTemplateId, setBookingCancellationTemplateId] = useState('6b2cd05c86244d30dd0ffdc2')
+
+  const [whatsappToken, setWhatsappToken] = useState('')
+  const [hasWhatsappToken, setHasWhatsappToken] = useState(false)
+  const [whatsappTokenHint, setWhatsappTokenHint] = useState('')
+  const [whatsappPhoneNumberId, setWhatsappPhoneNumberId] = useState('')
+  const [whatsappLanguage, setWhatsappLanguage] = useState('en')
+  const [bookingConfirmedTemplate, setBookingConfirmedTemplate] = useState('bkn_msg_confirmation')
+  const [enquiryTemplate, setEnquiryTemplate] = useState('bkn_enquiry_msg')
+  const [whatsappDriverDetailsTemplate, setWhatsappDriverDetailsTemplate] = useState('driver_details')
+  const [bookingCancelledTemplate, setBookingCancelledTemplate] = useState('booking_cancelled')
+  const [tripCancelledTemplate, setTripCancelledTemplate] = useState('trip_cancelled')
+  const [tripCompletedTemplate, setTripCompletedTemplate] = useState('trip_completed')
 
   const [idSeries, setIdSeries] = useState(emptySeries)
   const [snapshot, setSnapshot] = useState(null)
@@ -103,12 +116,24 @@ export default function ApiKeys() {
     setKeySecret('')
     setRegUsername(data?.regCheck?.username || '')
     setRegBaseUrl(data?.regCheck?.baseUrl || 'https://www.regcheck.org.uk/api/reg.asmx')
-    setHasGoogleMapsApiKey(Boolean(data?.maps?.hasGoogleMapsApiKey))
-    setGoogleMapsApiKeyHint(data?.maps?.googleMapsApiKeyHint || '')
-    setGoogleMapsApiKey('')
-    setHasGeoapifyApiKey(Boolean(data?.maps?.hasGeoapifyApiKey))
-    setGeoapifyApiKeyHint(data?.maps?.geoapifyApiKeyHint || '')
-    setGeoapifyApiKey('')
+    setHasMsg91AuthKey(Boolean(data?.msg91?.hasAuthKey))
+    setMsg91AuthKeyHint(data?.msg91?.authKeyHint || '')
+    setMsg91AuthKey('')
+    setBookingConfirmationTemplateId(data?.msg91?.bookingConfirmationTemplateId || '6b2cd9e8f5f484915a09b992')
+    setDriverDetailsTemplateId(data?.msg91?.driverDetailsTemplateId || '6b2ce424b0d1c85f8b0ac792')
+    setCustomerDetailsTemplateId(data?.msg91?.customerDetailsTemplateId || '6b2ce500709c61264e02c384')
+    setBookingCancellationTemplateId(data?.msg91?.bookingCancellationTemplateId || '6b2cd05c86244d30dd0ffdc2')
+    setHasWhatsappToken(Boolean(data?.whatsapp?.hasToken))
+    setWhatsappTokenHint(data?.whatsapp?.tokenHint || '')
+    setWhatsappToken('')
+    setWhatsappPhoneNumberId(data?.whatsapp?.phoneNumberId || '')
+    setWhatsappLanguage(data?.whatsapp?.language || 'en')
+    setBookingConfirmedTemplate(data?.whatsapp?.bookingConfirmedTemplate || 'bkn_msg_confirmation')
+    setEnquiryTemplate(data?.whatsapp?.enquiryTemplate || 'bkn_enquiry_msg')
+    setWhatsappDriverDetailsTemplate(data?.whatsapp?.driverDetailsTemplate || 'driver_details')
+    setBookingCancelledTemplate(data?.whatsapp?.bookingCancelledTemplate || 'booking_cancelled')
+    setTripCancelledTemplate(data?.whatsapp?.tripCancelledTemplate || 'trip_cancelled')
+    setTripCompletedTemplate(data?.whatsapp?.tripCompletedTemplate || 'trip_completed')
     setIdSeries({
       employee: {
         prefix: 'TW',
@@ -208,7 +233,22 @@ export default function ApiKeys() {
           username: regUsername.trim(),
           baseUrl: regBaseUrl.trim() || 'https://www.regcheck.org.uk/api/reg.asmx',
         },
-        maps: {},
+        msg91: {
+          bookingConfirmationTemplateId: bookingConfirmationTemplateId.trim(),
+          driverDetailsTemplateId: driverDetailsTemplateId.trim(),
+          customerDetailsTemplateId: customerDetailsTemplateId.trim(),
+          bookingCancellationTemplateId: bookingCancellationTemplateId.trim(),
+        },
+        whatsapp: {
+          phoneNumberId: whatsappPhoneNumberId.trim(),
+          language: whatsappLanguage.trim() || 'en',
+          bookingConfirmedTemplate: bookingConfirmedTemplate.trim(),
+          enquiryTemplate: enquiryTemplate.trim(),
+          driverDetailsTemplate: whatsappDriverDetailsTemplate.trim(),
+          bookingCancelledTemplate: bookingCancelledTemplate.trim(),
+          tripCancelledTemplate: tripCancelledTemplate.trim(),
+          tripCompletedTemplate: tripCompletedTemplate.trim(),
+        },
         idSeries: {
           employee: {
             middle: idSeries.employee.middle.trim(),
@@ -248,11 +288,11 @@ export default function ApiKeys() {
       if (keySecret.trim()) {
         body.razorpay.keySecret = keySecret.trim()
       }
-      if (googleMapsApiKey.trim()) {
-        body.maps.googleMapsApiKey = googleMapsApiKey.trim()
+      if (msg91AuthKey.trim()) {
+        body.msg91.authKey = msg91AuthKey.trim()
       }
-      if (geoapifyApiKey.trim()) {
-        body.maps.geoapifyApiKey = geoapifyApiKey.trim()
+      if (whatsappToken.trim()) {
+        body.whatsapp.token = whatsappToken.trim()
       }
 
       const json = await updateApiSettings(body)
@@ -311,7 +351,7 @@ export default function ApiKeys() {
     <div>
       <PageHeader
         title="API Keys"
-        subtitle="Email, Razorpay, RegCheck, map geocoding (Geoapify), and unique ID series."
+        subtitle="Email, Razorpay, MSG91 SMS, WhatsApp, RegCheck, and unique ID series."
         actions={
           canEdit && !editing ? (
             <button type="button" className="btn btn-primary" onClick={() => setEditing(true)}>
@@ -361,6 +401,78 @@ export default function ApiKeys() {
 
           <div className="card p-5">
             <h3 className="text-[14px] font-semibold text-text mb-4 flex items-center gap-2">
+              <MessageSquare size={15} className="text-primary" /> MSG91 SMS
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Authkey</p>
+                <p className="text-[13px] font-medium tracking-wider">
+                  {hasMsg91AuthKey ? msg91AuthKeyHint || '••••••••••••' : 'Not set'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Booking confirmation</p>
+                <p className="text-[13px] font-medium break-all">{bookingConfirmationTemplateId || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Driver details</p>
+                <p className="text-[13px] font-medium break-all">{driverDetailsTemplateId || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Customer details</p>
+                <p className="text-[13px] font-medium break-all">{customerDetailsTemplateId || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Booking cancellation</p>
+                <p className="text-[13px] font-medium break-all">{bookingCancellationTemplateId || '—'}</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="card p-5">
+            <h3 className="text-[14px] font-semibold text-text mb-4 flex items-center gap-2">
+              <MessageSquare size={15} className="text-primary" /> WhatsApp
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Access token</p>
+                <p className="text-[13px] font-medium tracking-wider">
+                  {hasWhatsappToken ? whatsappTokenHint || '••••••••••••' : 'Not set'}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Phone number ID</p>
+                <p className="text-[13px] font-medium break-all">{whatsappPhoneNumberId || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Language</p>
+                <p className="text-[13px] font-medium">{whatsappLanguage || 'en'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Booking confirmed</p>
+                <p className="text-[13px] font-medium break-all">{bookingConfirmedTemplate || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Driver details</p>
+                <p className="text-[13px] font-medium break-all">{whatsappDriverDetailsTemplate || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Booking cancelled</p>
+                <p className="text-[13px] font-medium break-all">{bookingCancelledTemplate || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Trip cancelled</p>
+                <p className="text-[13px] font-medium break-all">{tripCancelledTemplate || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-text-secondary mb-0.5">Trip completed</p>
+                <p className="text-[13px] font-medium break-all">{tripCompletedTemplate || '—'}</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="card p-5">
+            <h3 className="text-[14px] font-semibold text-text mb-4 flex items-center gap-2">
               <Car size={15} className="text-primary" /> RegCheck (India RC)
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -371,32 +483,6 @@ export default function ApiKeys() {
               <div>
                 <p className="text-[11px] text-text-secondary mb-0.5">Base URL</p>
                 <p className="text-[13px] font-medium break-all">{regBaseUrl || '—'}</p>
-              </div>
-            </div>
-          </div>
-
-          <div className="card p-5">
-            <h3 className="text-[14px] font-semibold text-text mb-4 flex items-center gap-2">
-              <MapPinned size={15} className="text-primary" /> Maps / Zones
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <p className="text-[11px] text-text-secondary mb-0.5">Google Maps API key</p>
-                <p className="text-[13px] font-medium tracking-wider">
-                  {hasGoogleMapsApiKey
-                    ? googleMapsApiKeyHint || '••••••••••••'
-                    : 'Not set — Google places won’t show'}
-                </p>
-              </div>
-              <div>
-                <p className="text-[11px] text-text-secondary mb-0.5">Geoapify (optional)</p>
-                <p className="text-[13px] font-medium tracking-wider">
-                  {hasGeoapifyApiKey ? geoapifyApiKeyHint || '••••••••••••' : 'Not set'}
-                </p>
-              </div>
-              <div className="sm:col-span-2">
-                <p className="text-[11px] text-text-secondary mb-0.5">Map tiles</p>
-                <p className="text-[13px] font-medium">OpenStreetMap (free)</p>
               </div>
             </div>
           </div>
@@ -456,7 +542,7 @@ export default function ApiKeys() {
 
           <div className="rounded-xl border border-border bg-primary-light/40 px-4 py-3 flex items-start gap-2 text-[12px] text-text-secondary">
             <Shield size={14} className="text-primary mt-0.5 shrink-0" />
-            Secrets are encrypted. Geoapify key (optional) powers zone address search; map drawing works without it. Unique IDs auto-assign on create.
+            Secrets are encrypted. Unique IDs auto-assign on create.
           </div>
         </div>
       )}
@@ -516,6 +602,152 @@ export default function ApiKeys() {
 
           <div className="card p-5">
             <h3 className="text-[15px] font-semibold text-text mb-1 pb-3 border-b border-border flex items-center gap-2">
+              <MessageSquare size={15} className="text-primary" /> MSG91 SMS
+            </h3>
+            <p className="text-[12px] text-text-secondary mt-3 mb-4">
+              Approved template IDs are filled in. Change an ID only when MSG91 shows a different flow ID.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <SecretInput
+                label="MSG91 authkey"
+                value={msg91AuthKey}
+                onChange={setMsg91AuthKey}
+                placeholder={hasMsg91AuthKey ? 'Leave blank to keep current' : 'MSG91 authkey'}
+                helper={hasMsg91AuthKey ? 'Authkey is set. Enter a new value only to replace it.' : 'Required before SMS can be sent'}
+                disabled={saving}
+              />
+              <FormField label="Booking confirmation template ID">
+                <input
+                  className="form-input"
+                  value={bookingConfirmationTemplateId}
+                  onChange={(e) => setBookingConfirmationTemplateId(e.target.value)}
+                  disabled={saving}
+                  autoComplete="off"
+                />
+              </FormField>
+              <FormField label="Driver details template ID">
+                <input
+                  className="form-input"
+                  value={driverDetailsTemplateId}
+                  onChange={(e) => setDriverDetailsTemplateId(e.target.value)}
+                  disabled={saving}
+                  autoComplete="off"
+                />
+              </FormField>
+              <FormField label="Customer details template ID">
+                <input
+                  className="form-input"
+                  value={customerDetailsTemplateId}
+                  onChange={(e) => setCustomerDetailsTemplateId(e.target.value)}
+                  disabled={saving}
+                  autoComplete="off"
+                />
+              </FormField>
+              <FormField label="Booking cancellation template ID">
+                <input
+                  className="form-input"
+                  value={bookingCancellationTemplateId}
+                  onChange={(e) => setBookingCancellationTemplateId(e.target.value)}
+                  disabled={saving}
+                  autoComplete="off"
+                />
+              </FormField>
+            </div>
+          </div>
+
+          <div className="card p-5">
+            <h3 className="text-[15px] font-semibold text-text mb-1 pb-3 border-b border-border flex items-center gap-2">
+              <MessageSquare size={15} className="text-primary" /> WhatsApp
+            </h3>
+            <p className="text-[12px] text-text-secondary mt-3 mb-4">
+              Token and phone number ID stay encrypted in settings. Template names match the approved WhatsApp templates.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <SecretInput
+                label="WhatsApp access token"
+                value={whatsappToken}
+                onChange={setWhatsappToken}
+                placeholder={hasWhatsappToken ? 'Leave blank to keep current' : 'WhatsApp access token'}
+                helper={hasWhatsappToken ? 'Token is set. Enter a new value only to replace it.' : 'Required before WhatsApp can be sent'}
+                disabled={saving}
+              />
+              <FormField label="Phone number ID">
+                <input
+                  className="form-input"
+                  value={whatsappPhoneNumberId}
+                  onChange={(e) => setWhatsappPhoneNumberId(e.target.value)}
+                  disabled={saving}
+                  autoComplete="off"
+                />
+              </FormField>
+              <FormField label="Template language">
+                <input
+                  className="form-input"
+                  value={whatsappLanguage}
+                  onChange={(e) => setWhatsappLanguage(e.target.value)}
+                  disabled={saving}
+                  autoComplete="off"
+                />
+              </FormField>
+              <FormField label="Booking confirmed template">
+                <input
+                  className="form-input"
+                  value={bookingConfirmedTemplate}
+                  onChange={(e) => setBookingConfirmedTemplate(e.target.value)}
+                  disabled={saving}
+                  autoComplete="off"
+                />
+              </FormField>
+              <FormField label="Quotation enquiry template">
+                <input
+                  className="form-input"
+                  value={enquiryTemplate}
+                  onChange={(e) => setEnquiryTemplate(e.target.value)}
+                  disabled={saving}
+                  autoComplete="off"
+                />
+              </FormField>
+              <FormField label="Driver details template">
+                <input
+                  className="form-input"
+                  value={whatsappDriverDetailsTemplate}
+                  onChange={(e) => setWhatsappDriverDetailsTemplate(e.target.value)}
+                  disabled={saving}
+                  autoComplete="off"
+                />
+              </FormField>
+              <FormField label="Booking cancelled template">
+                <input
+                  className="form-input"
+                  value={bookingCancelledTemplate}
+                  onChange={(e) => setBookingCancelledTemplate(e.target.value)}
+                  disabled={saving}
+                  autoComplete="off"
+                />
+              </FormField>
+              <FormField label="Trip cancelled template">
+                <input
+                  className="form-input"
+                  value={tripCancelledTemplate}
+                  onChange={(e) => setTripCancelledTemplate(e.target.value)}
+                  disabled={saving}
+                  autoComplete="off"
+                />
+              </FormField>
+              <FormField label="Trip completed template">
+                <input
+                  className="form-input"
+                  value={tripCompletedTemplate}
+                  onChange={(e) => setTripCompletedTemplate(e.target.value)}
+                  disabled={saving}
+                  autoComplete="off"
+                />
+              </FormField>
+            </div>
+          </div>
+
+          <div className="card p-5">
+            <h3 className="text-[15px] font-semibold text-text mb-1 pb-3 border-b border-border flex items-center gap-2">
               <Car size={15} className="text-primary" /> RegCheck (India RC)
             </h3>
             <p className="text-[12px] text-text-secondary mt-3 mb-4">
@@ -546,44 +778,6 @@ export default function ApiKeys() {
                   disabled={saving}
                 />
               </FormField>
-            </div>
-          </div>
-
-          <div className="card p-5">
-            <h3 className="text-[15px] font-semibold text-text mb-1 pb-3 border-b border-border flex items-center gap-2">
-              <MapPinned size={15} className="text-primary" /> Maps / Zones
-            </h3>
-            <p className="text-[12px] text-text-secondary mt-3 mb-4">
-              <strong>Google Maps key</strong> (recommended): enable{' '}
-              <em>Places API</em> + <em>Geocoding API</em> in Google Cloud so shops / registered places
-              appear like Google Maps. Map draw tiles stay free (OpenStreetMap). Geoapify is optional
-              backup.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-              <SecretInput
-                label="Google Maps API key"
-                value={googleMapsApiKey}
-                onChange={setGoogleMapsApiKey}
-                placeholder={
-                  hasGoogleMapsApiKey ? 'Leave blank to keep current' : 'Paste Google Maps API key'
-                }
-                helper={
-                  hasGoogleMapsApiKey
-                    ? 'Key is set. Enter a new value only to replace it.'
-                    : 'Required for Google-registered locations'
-                }
-                disabled={saving}
-              />
-              <SecretInput
-                label="Geoapify API key (optional)"
-                value={geoapifyApiKey}
-                onChange={setGeoapifyApiKey}
-                placeholder={
-                  hasGeoapifyApiKey ? 'Leave blank to keep current' : 'Paste Geoapify API key'
-                }
-                helper="Free alternative if Google key is not set"
-                disabled={saving}
-              />
             </div>
           </div>
 

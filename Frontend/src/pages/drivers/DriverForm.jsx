@@ -4,6 +4,7 @@ import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import FormField from '../../components/ui/FormField'
 import { useToast } from '../../context/ToastContext'
+import withFormReset from '../../components/ui/withFormReset'
 import { createDriver, getDriver, updateDriver } from '../../api/drivers'
 import { listVendors } from '../../api/vendors'
 
@@ -48,7 +49,7 @@ function validateFile(file) {
   return null
 }
 
-export default function DriverForm() {
+function DriverForm({ resetForm }) {
   const { code } = useParams()
   const isEdit = Boolean(code)
   const navigate = useNavigate()
@@ -219,12 +220,11 @@ export default function DriverForm() {
       if (isEdit) {
         await updateDriver(code, payload)
         addToast('Driver updated', 'success')
-        navigate(`/drivers/${code}`)
+        resetForm()
       } else {
-        const json = await createDriver(payload)
+        await createDriver(payload)
         addToast('Driver registered (unverified)', 'success')
-        const next = json.data?.code
-        navigate(next ? `/drivers/${next}` : '/drivers')
+        resetForm()
       }
     } catch (err) {
       addToast(err.message || 'Save failed', 'error')
@@ -551,3 +551,5 @@ export default function DriverForm() {
     </div>
   )
 }
+
+export default withFormReset(DriverForm)

@@ -27,3 +27,9 @@ export const changeCarCategoryStatus = (id, status) =>
 
 export const deleteCarCategory = (id) =>
   apiRequest(`/admin/car-categories/${id}`, { method: 'DELETE' })
+
+export const uploadCarCategoryImage = (file) => {
+  const fd = new FormData()
+  fd.append('file', file)
+  return apiRequest('/admin/car-categories/upload', { method: 'POST', body: fd })
+}

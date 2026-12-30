@@ -82,7 +82,7 @@ export default function Notifications() {
                 className="btn btn-secondary"
                 onClick={() => {
                   markAllRead()
-                  addToast('All marked as read', 'success')
+                  addToast('All marked as read', 'success', { toast: true })
                 }}
               >
                 <CheckCheck size={14} /> Mark all read

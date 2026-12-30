@@ -3,6 +3,7 @@ const {
     formatTravelDateRange,
     resolveTravelEndDate,
 } = require("./travelDates");
+const { routeWithStops, tripExtraRows } = require("./tripExtras");
 
 const formatInrPlain = (n) =>
     `₹${Number(n || 0).toLocaleString("en-IN", {
@@ -25,6 +26,7 @@ const buildQuotationMessages = ({
     travelEndDate = null,
     pickupAddress = "",
     dropAddress = "",
+    tripExtras = null,
     vehicleType = "",
     travelType = "",
     grandTotal = 0,
@@ -40,7 +42,8 @@ const buildQuotationMessages = ({
         resolvedEnd && dateLabel.includes("–")
             ? formatTravelDate(resolvedEnd)
             : null;
-    const route = [pickupAddress, dropAddress].filter(Boolean).join(" → ") || "—";
+    const route = routeWithStops(pickupAddress, dropAddress, tripExtras) || "—";
+    const extras = tripExtraRows(tripExtras);
     const vehicle = String(vehicleType || "").trim() || "—";
     const trip = String(travelType || "").trim();
     const contactBits = [
@@ -64,6 +67,7 @@ const buildQuotationMessages = ({
         trip ? `• Travel Type: ${trip}` : null,
         `• Route: ${route}`,
         `• Vehicle: ${vehicle}`,
+        ...extras.map(([k, v]) => `• ${k}: ${v}`),
         `• Total Amount: *${amount}*`,
         ``,
         pdfLink
@@ -93,6 +97,7 @@ const buildQuotationMessages = ({
         trip ? `Travel Type    : ${trip}` : null,
         `Route          : ${route}`,
         `Vehicle        : ${vehicle}`,
+        ...extras.map(([k, v]) => `${k.padEnd(15)}: ${v}`),
         `Total Amount   : ${amount}`,
         ``,
         pdfLink

@@ -3,6 +3,7 @@ name: PATCH /admin/zones/update/:id
 description: |-
   Auth: Bearer {{accessToken}}
   Permission: zones.edit
+  For a logo, send multipart/form-data with a "logo" file and companyDetails/bankDetails as JSON strings. Use removeLogo=1 to clear it.
   Example body is a starting sample. Replace ids and dates before sending.
 url: "{{baseUrl}}/admin/zones/update/{{zoneId}}"
 method: PATCH
@@ -14,6 +15,21 @@ body:
   content: |-
     {
       "name": "Dehradun",
-      "description": "City zone"
+      "companyDetails": {
+        "name": "Trueway Taxis",
+        "address": "Rajpur Road, Dehradun",
+        "gstNumber": "05AAAAA0000A1Z5",
+        "phone": "9876543210",
+        "email": "office@example.com",
+        "website": "https://example.com"
+      },
+      "bankDetails": {
+        "bankName": "State Bank of India",
+        "accountHolder": "Trueway Taxis",
+        "accountNumber": "123456789012",
+        "ifscCode": "SBIN0001234",
+        "branch": "Rajpur Road",
+        "upiId": "trueway@upi"
+      }
     }
 order: 11000

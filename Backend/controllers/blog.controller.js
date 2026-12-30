@@ -1,5 +1,6 @@
 const odm = require("../db/odm");
 const Blog = require("../models/Blog");
+const { markSitemapChange } = require("../utils/sitemapChanges");
 const { sanitizeBlogHtml } = require("../utils/sanitizeBlogHtml");
 const {
     SEO_FIELDS: TEXT_FIELDS,
@@ -205,6 +206,7 @@ const deleteBlog = async (req, res, next) => {
         if (invalidId(req, res)) return;
         const doc = await Blog.findByIdAndDelete(req.params.id);
         if (!doc) return res.status(404).json({ success: false, message: "Blog not found" });
+        await markSitemapChange("blogs");
         res.status(200).json({ success: true, message: "Blog deleted successfully" });
     } catch (error) {
         next(error);

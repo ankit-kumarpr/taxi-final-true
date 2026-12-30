@@ -1,3 +1,5 @@
+const { loadTripExtras, tripExtraRows } = require("./tripExtras");
+const { loadPdfImage } = require("./leadCompany");
 const PDFDocument = require("pdfkit");
 const https = require("https");
 const http = require("http");
@@ -136,14 +138,15 @@ const money = (n) => {
  */
 const buildInvoicePdf = async (invoice, company = {}) => {
     const inv = plain(invoice);
+    const trip = await loadTripExtras(inv.lead);
     const addr = formatAddress(company?.registeredAddress || {});
     const bank = company?.bankDetails || {};
     const logoUrl = company?.logo?.url || "";
     const qrUrl = company?.qrCode?.url || "";
 
     const [logoBuf, qrBuf] = await Promise.all([
-        fetchBuffer(logoUrl),
-        fetchBuffer(qrUrl),
+        loadPdfImage(logoUrl, fetchBuffer),
+        loadPdfImage(qrUrl, fetchBuffer),
     ]);
 
     const numOrZero = (v) => {
@@ -283,7 +286,15 @@ const buildInvoicePdf = async (invoice, company = {}) => {
     } else {
         doc.roundedRect(left, y, logoSize, logoSize, 6).fill(NAVY);
         doc.fontSize(16).fillColor("#ffffff").font("Helvetica-Bold");
-        doc.text("TW", left, y + 14, { width: logoSize, align: "center", lineBreak: false });
+        const initials = company?.fromZone
+            ? String(company.name || "")
+                  .split(/\s+/)
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .map((w) => w[0].toUpperCase())
+                  .join("")
+            : "TW";
+        doc.text(initials, left, y + 14, { width: logoSize, align: "center", lineBreak: false });
     }
 
     const companyX = left + logoSize + 12;
@@ -304,9 +315,13 @@ const buildInvoicePdf = async (invoice, company = {}) => {
             .filter(Boolean)
             .join(" · "),
     ].filter(Boolean);
-    companyLines.forEach((line) => {
-        doc.text(line, companyX, cy, { width: companyW, height: 11, ellipsis: true });
-        cy += 11;
+    companyLines.forEach((line, i) => {
+        const wrapAddress = company?.fromZone && i === 0 && line === addr;
+        const lineH = wrapAddress
+            ? Math.min(30, Math.max(11, Math.ceil(doc.heightOfString(line, { width: companyW }))))
+            : 11;
+        doc.text(line, companyX, cy, { width: companyW, height: lineH, ellipsis: true });
+        cy += lineH;
     });
 
     const metaX = left + pageWidth - metaW;
@@ -331,7 +346,11 @@ const buildInvoicePdf = async (invoice, company = {}) => {
     y = Math.max(cy, headerTop + metaH) + 14;
 
     // ── Customer & Journey Details ──
-    ensureSpace(160);
+    const extraRows = [
+        ...trip.stoppages.map((s, i) => [`Stoppage ${i + 1}`, s]),
+        ...tripExtraRows(trip),
+    ];
+    ensureSpace(160 + extraRows.length * 16);
     const sectionTitleH = 22;
     doc.rect(left, y, pageWidth, sectionTitleH).fill(HEADER_BLUE);
     doc.fontSize(10).fillColor(NAVY).font("Helvetica-Bold");
@@ -349,6 +368,7 @@ const buildInvoicePdf = async (invoice, company = {}) => {
         ["Mobile", inv.customerPhone || "—"],
         ["Firm / Organization", inv.firmName || "—"],
         ["GSTIN", inv.customerGstin || "—"],
+        ...extraRows,
     ];
     const rightRows = [
         ["From", inv.pickupAddress || "—"],
@@ -523,19 +543,21 @@ const buildInvoicePdf = async (invoice, company = {}) => {
     y = doc.y + 12;
 
     // ── Bank + QR + Pay online ──
-    ensureSpace(130);
+    const bankLines = [
+        `Bank Name: ${bank.bankName || "—"}`,
+        ...(company?.bankFromZone && bank.accountHolder ? [`A/C Holder: ${bank.accountHolder}`] : []),
+        `A/C Number: ${bank.accountNumber || "—"}`,
+        `IFSC: ${bank.ifscCode || "—"}`,
+        ...(bank.branch ? [`Branch: ${bank.branch}`] : []),
+        `UPI ID: ${bank.upiId || "—"}`,
+    ];
+    ensureSpace(142);
     const bankBoxW = pageWidth * 0.55;
-    const bankBoxH = 78;
+    const bankBoxH = 30 + bankLines.length * 12;
     doc.roundedRect(left, y, bankBoxW, bankBoxH, 4).fillAndStroke("#f5f5f5", "#dddddd");
     doc.fontSize(9).fillColor(NAVY).font("Helvetica-Bold");
     doc.text("Bank Details", left + 10, y + 8, { lineBreak: false });
     doc.fontSize(8).fillColor("#222").font("Helvetica");
-    const bankLines = [
-        `Bank Name: ${bank.bankName || "—"}`,
-        `A/C Number: ${bank.accountNumber || "—"}`,
-        `IFSC: ${bank.ifscCode || "—"}`,
-        `UPI ID: ${bank.upiId || "—"}`,
-    ];
     bankLines.forEach((line, i) => {
         doc.text(line, left + 10, y + 24 + i * 12, {
             width: bankBoxW - 20,

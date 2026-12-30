@@ -19,6 +19,26 @@ const apiSettingsSchema = new odm.Schema(
             /** AES encrypted secret */
             keySecretEnc: { type: String, default: "" },
         },
+        /** MSG91 transactional SMS — authkey encrypted at rest */
+        msg91: {
+            authKeyEnc: { type: String, default: "" },
+            bookingConfirmationTemplateId: { type: String, default: "6b2cd9e8f5f484915a09b992", trim: true },
+            driverDetailsTemplateId: { type: String, default: "6b2ce424b0d1c85f8b0ac792", trim: true },
+            customerDetailsTemplateId: { type: String, default: "6b2ce500709c61264e02c384", trim: true },
+            bookingCancellationTemplateId: { type: String, default: "6b2cd05c86244d30dd0ffdc2", trim: true },
+        },
+        /** WhatsApp Cloud API — token encrypted at rest */
+        whatsapp: {
+            tokenEnc: { type: String, default: "" },
+            phoneNumberId: { type: String, default: "", trim: true },
+            language: { type: String, default: "en", trim: true },
+            bookingConfirmedTemplate: { type: String, default: "bkn_msg_confirmation", trim: true },
+            enquiryTemplate: { type: String, default: "bkn_enquiry_msg", trim: true },
+            driverDetailsTemplate: { type: String, default: "driver_details", trim: true },
+            bookingCancelledTemplate: { type: String, default: "booking_cancelled", trim: true },
+            tripCancelledTemplate: { type: String, default: "trip_cancelled", trim: true },
+            tripCompletedTemplate: { type: String, default: "trip_completed", trim: true },
+        },
         /** RegCheck India — username for CheckIndia vehicle lookup */
         regCheck: {
             username: { type: String, default: "", trim: true },
@@ -27,16 +47,6 @@ const apiSettingsSchema = new odm.Schema(
                 default: "https://www.regcheck.org.uk/api/reg.asmx",
                 trim: true,
             },
-        },
-        /**
-         * Maps / geocoding for Zones.
-         * Map tiles: OpenStreetMap (free). Search order: Google → Geoapify → Nominatim.
-         */
-        maps: {
-            /** AES encrypted Google Maps Platform key (Geocoding + Places) */
-            googleMapsApiKeyEnc: { type: String, default: "" },
-            /** AES encrypted Geoapify API key (optional free alternative) */
-            geoapifyApiKeyEnc: { type: String, default: "" },
         },
         /**
          * Unique ID series — format: TW + middle + 0001

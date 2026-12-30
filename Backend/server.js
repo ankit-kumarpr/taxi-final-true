@@ -12,11 +12,13 @@ if (String(process.env.JWT_ACCESS_SECRET) === String(process.env.JWT_REFRESH_SEC
 }
 
 const app = require("./app");
+const { startMessageWorker } = require("./utils/messageQueue");
 
 const PORT = process.env.PORT || 5000;
 
 const server = app.listen(PORT, () => {
     console.log(`🚀 Server running on port ${PORT} [${process.env.NODE_ENV || "development"}]`);
+    startMessageWorker();
 });
 
 process.on("unhandledRejection", (reason) => {

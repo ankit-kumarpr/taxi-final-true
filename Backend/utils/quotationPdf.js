@@ -1,3 +1,5 @@
+const { loadTripExtras, tripExtraRows, routeWithStops } = require("./tripExtras");
+const { companyFingerprint, loadPdfImage } = require("./leadCompany");
 const PDFDocument = require("pdfkit");
 const https = require("https");
 const http = require("http");
@@ -101,6 +103,7 @@ const plain = (quotation) => {
  */
 const buildQuotationPdf = async (quotation, company) => {
     const q = plain(quotation);
+    const trip = await loadTripExtras(q.lead);
     const companySnapshot = {
         name: company?.name || "",
         phone: company?.phone || "",
@@ -123,17 +126,21 @@ const buildQuotationPdf = async (quotation, company) => {
                   accountNumber: company.bankDetails.accountNumber || "",
                   accountHolder: company.bankDetails.accountHolder || "",
                   upiId: company.bankDetails.upiId || "",
+                  branch: company.bankDetails.branch || "",
               }
             : {},
         logoUrl: company?.logo?.url || "",
+        headerImageUrl: company?.quotationHeader?.url || "",
         qrCodeUrl: company?.qrCode?.url || "",
         termsAndConditions: company?.termsAndConditions || "",
+        fingerprint: companyFingerprint(company || {}),
         snappedAt: new Date().toISOString(),
     };
 
-    const [logoBuf, qrBuf] = await Promise.all([
-        fetchBuffer(companySnapshot.logoUrl),
-        fetchBuffer(companySnapshot.qrCodeUrl),
+    const [logoBuf, headerBuf, qrBuf] = await Promise.all([
+        loadPdfImage(companySnapshot.logoUrl, fetchBuffer),
+        loadPdfImage(companySnapshot.headerImageUrl, fetchBuffer),
+        loadPdfImage(companySnapshot.qrCodeUrl, fetchBuffer),
     ]);
 
     const doc = new PDFDocument({
@@ -169,8 +176,20 @@ const buildQuotationPdf = async (quotation, company) => {
         });
     };
 
-    // Header / logo
-    if (logoBuf) {
+    // Header / letterhead image, otherwise logo
+    let drewHeaderImage = false;
+    if (headerBuf) {
+        try {
+            const headerH = 92;
+            doc.image(headerBuf, left, y, { fit: [pageWidth, headerH], align: "center", valign: "center" });
+            y += headerH + 10;
+            drewHeaderImage = true;
+        } catch {
+            /* ignore bad image */
+        }
+    }
+
+    if (!drewHeaderImage && logoBuf) {
         try {
             doc.image(logoBuf, left, y, { fit: [140, 50] });
         } catch {
@@ -178,8 +197,9 @@ const buildQuotationPdf = async (quotation, company) => {
         }
     }
 
-    const headerX = left + (logoBuf ? 155 : 0);
-    const headerW = pageWidth - (logoBuf ? 155 : 0);
+    const showLogo = !drewHeaderImage && logoBuf;
+    const headerX = left + (showLogo ? 155 : 0);
+    const headerW = pageWidth - (showLogo ? 155 : 0);
     doc.fontSize(15).fillColor(NAVY).font("Helvetica-Bold");
     drawText(companySnapshot.name || "Company", headerX, y, { width: headerW });
     y = Math.max(doc.y, y + 18);
@@ -199,10 +219,14 @@ const buildQuotationPdf = async (quotation, company) => {
         contactLine,
     ].filter(Boolean);
 
-    headerLines.forEach((line) => {
+    headerLines.forEach((line, i) => {
         ensureSpace(12);
-        doc.text(line, headerX, y, { width: headerW, height: 12, ellipsis: true });
-        y += 11;
+        const wrapAddress = company?.fromZone && i === 0 && line === addr;
+        const lineH = wrapAddress
+            ? Math.min(30, Math.max(11, Math.ceil(doc.heightOfString(line, { width: headerW }))))
+            : 11;
+        doc.text(line, headerX, y, { width: headerW, height: lineH + 1, ellipsis: true });
+        y += lineH;
     });
 
     y = Math.max(y, doc.page.margins.top + 58) + 8;
@@ -235,14 +259,18 @@ const buildQuotationPdf = async (quotation, company) => {
         ...(isMultiDay ? [["End Date", formatTravelDate(travelEnd)]] : []),
         ["Pickup Time", q.pickupTime || "—"],
         ["Pickup Address", q.pickupAddress || "—"],
+        ...trip.stoppages.map((s, i) => [`Stoppage ${i + 1}`, s]),
         ["Drop Address", q.dropAddress || "—"],
         [
             "Travel Schedule",
-            q.travelSchedule || `${q.pickupAddress || ""} to ${q.dropAddress || ""}`,
+            (trip.stoppages.length && q.travelSchedule === `${q.pickupAddress} to ${q.dropAddress}`)
+                ? routeWithStops(q.pickupAddress, q.dropAddress, trip, " to ")
+                : q.travelSchedule || routeWithStops(q.pickupAddress, q.dropAddress, trip, " to "),
         ],
         ["Travel Type", q.travelType || "—"],
         ["Total Days", String(q.totalDays || 1)],
         ["Vehicle Type", q.vehicleType || "—"],
+        ...tripExtraRows(trip),
         [
             "Fare",
             `Base: ${formatInr(q.baseFare)} | GST (${q.gstPercent}%): ${formatInr(
@@ -277,7 +305,8 @@ const buildQuotationPdf = async (quotation, company) => {
         q.validityNotes || q.specialNotes || "Valid for 48 hours from quotation date.",
     ]);
 
-    const rowH = 20;
+    const maxH = doc.page.height - doc.page.margins.top - doc.page.margins.bottom - 24;
+    const rowH = Math.max(12, Math.min(20, maxH / rows.length));
     const labelW = 120;
     const tableH = rows.length * rowH + 6;
     ensureSpace(tableH + 10);
@@ -286,11 +315,11 @@ const buildQuotationPdf = async (quotation, company) => {
     let ry = y + 3;
     rows.forEach(([label, value]) => {
         doc.fontSize(8).fillColor(NAVY).font("Helvetica-Bold");
-        drawText(label, left + 8, ry + 5, { width: labelW });
+        drawText(label, left + 8, ry + Math.min(5, (rowH - 8) / 2), { width: labelW });
         doc.font("Helvetica").fillColor("#1a1a1a");
-        doc.text(String(value || "—"), left + labelW + 8, ry + 5, {
+        doc.text(String(value || "—"), left + labelW + 8, ry + Math.min(5, (rowH - 8) / 2), {
             width: pageWidth - labelW - 20,
-            height: rowH - 6,
+            height: Math.max(10, rowH - 6),
             ellipsis: true,
             lineBreak: false,
         });
@@ -318,9 +347,11 @@ const buildQuotationPdf = async (quotation, company) => {
         `Account Number: ${bank.accountNumber || "—"}`,
         `IFSC Code: ${bank.ifscCode || "—"}`,
         `Account Holder Name: ${bank.accountHolder || "—"}`,
+        ...(bank.branch ? [`Branch: ${bank.branch}`] : []),
     ];
+    const bankStep = bankLines.length > 4 ? 14 : 17;
     bankLines.forEach((line, i) => {
-        drawText(line, left + 10, y + 10 + i * 17, { width: boxW - 20 });
+        drawText(line, left + 10, y + 10 + i * bankStep, { width: boxW - 20 });
     });
 
     const qrX = left + boxW + 18;

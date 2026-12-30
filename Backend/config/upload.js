@@ -107,6 +107,12 @@ const receiveCompanyMedia = wrapUpload(companyUpload, [
     { name: "qrCode", maxCount: 1 },
 ]);
 
+/** Zone company logo + quotation header image */
+const receiveZoneLogo = wrapUpload(companyUpload, [
+    { name: "logo", maxCount: 1 },
+    { name: "quotationHeader", maxCount: 1 },
+]);
+
 /** Vendor docs — single keys + others[] */
 const receiveVendorDocuments = wrapUpload(
     vendorUpload,
@@ -234,6 +240,24 @@ const blogMediaUpload = multer({
 /** Blog content editor media — one file per request */
 const receiveBlogMedia = wrapUpload(blogMediaUpload, [{ name: "file", maxCount: 1 }], "20 MB");
 
+const carCategoryImageMime = new Set([...imageOnlyMime, "image/gif"]);
+
+const carCategoryImageUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 5 * 1024 * 1024, files: 1 },
+    fileFilter: (req, file, cb) => {
+        if (!carCategoryImageMime.has(file.mimetype)) {
+            const error = new Error("Only jpg, png, gif, webp, or avif images are allowed");
+            error.status = 400;
+            return cb(error);
+        }
+        cb(null, true);
+    },
+});
+
+/** Car category image — one file per request */
+const receiveCarCategoryImage = wrapUpload(carCategoryImageUpload, [{ name: "file", maxCount: 1 }], "5 MB");
+
 const toDocumentMeta = (file, folder = "employees") => {
     if (!file) return null;
     return {
@@ -259,12 +283,14 @@ const removeLocalFile = (fileOrDoc) => {
 module.exports = {
     receiveEmployeeDocuments,
     receiveCompanyMedia,
+    receiveZoneLogo,
     receiveVendorDocuments,
     receiveDriverDocuments,
     receiveVehicleImages,
     receiveCustomerDocuments,
     receiveLeadDocument,
     receiveBlogMedia,
+    receiveCarCategoryImage,
     toDocumentMeta,
     removeLocalFile,
     employeeUploadRoot,

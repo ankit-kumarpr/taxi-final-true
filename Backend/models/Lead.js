@@ -97,14 +97,15 @@ const leadSchema = new odm.Schema(
         },
         pickupLocation: { type: String, required: true, trim: true },
         dropLocation: { type: String, required: true, trim: true },
-        /** Auto-detected from pickupLocation via geocode + zone polygons */
         zone: {
             type: odm.Schema.Types.ObjectId,
             ref: "Zone",
             default: null,
         },
-        pickupLat: { type: Number, default: null },
-        pickupLng: { type: Number, default: null },
+        stoppages: { type: [String], default: [] },
+        passengers: { type: Number, default: null, min: 1 },
+        luggage: { type: Number, default: null, min: 0 },
+        bookingReference: { type: String, default: "", trim: true },
         travelDate: { type: Date, required: true },
         travelEndDate: { type: Date, default: null },
         travelTime: { type: String, required: true, trim: true },

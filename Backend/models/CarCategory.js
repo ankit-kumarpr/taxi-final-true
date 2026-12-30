@@ -1,5 +1,13 @@
 const odm = require("../db/odm");
 
+const imageSchema = new odm.Schema(
+    {
+        url: { type: String, required: true, trim: true },
+        originalName: { type: String, default: "", trim: true },
+    },
+    { _id: false }
+);
+
 const carCategorySchema = new odm.Schema(
     {
         name: {
@@ -13,6 +21,8 @@ const carCategorySchema = new odm.Schema(
             default: "",
             trim: true,
         },
+        /** Optional category image */
+        image: { type: imageSchema, default: null },
         status: {
             type: String,
             enum: ["ACTIVE", "INACTIVE"],

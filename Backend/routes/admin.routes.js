@@ -55,6 +55,7 @@ const {
     updateCarCategory,
     changeCarCategoryStatus,
     deleteCarCategory,
+    uploadCarCategoryImage,
 } = require("../controllers/carCategory.controller");
 const {
     createTripType,
@@ -88,7 +89,6 @@ const {
     updateZone,
     changeZoneStatus,
     deleteZone,
-    geocodeSearch,
 } = require("../controllers/zone.controller");
 const {
     createLead,
@@ -137,6 +137,7 @@ const {
     updatePaymentRecord,
     getPaymentSummary,
     confirmBooking,
+    downloadBoardingPass,
     assignFleet,
     updateFleetDriverFare,
     startTrip,
@@ -227,6 +228,8 @@ const {
 } = require("../controllers/package.controller");
 const {
     receiveBlogMedia,
+    receiveCarCategoryImage,
+    receiveZoneLogo,
     receiveVendorDocuments,
     receiveDriverDocuments,
     receiveVehicleImages,
@@ -384,6 +387,12 @@ router.delete("/drivers/:code", requirePermission("drivers.delete"), deleteDrive
 // ─── Car Categories ──────────────────────────────────────────────────────────
 
 router.post("/car-categories/create", requirePermission("car_categories.create"), createCarCategory);
+router.post(
+    "/car-categories/upload",
+    requirePermission("car_categories.create", "car_categories.edit"),
+    receiveCarCategoryImage,
+    uploadCarCategoryImage
+);
 router.get(
     "/car-categories/list",
     requirePermission("car_categories.view", "vehicles.view", "vehicles.create", "vehicles.edit"),
@@ -464,14 +473,9 @@ router.get("/feedback/details/:id", requirePermission("leads.view", "leads.feedb
 router.patch("/feedback/update/:id", requirePermission("leads.feedback", "leads.edit"), updateLeadFeedback);
 router.delete("/feedback/:id", requirePermission("leads.feedback", "leads.edit"), deleteLeadFeedback);
 
-// ─── Zones (map polygons + employee assignment) ───────────────────────────────
+// ─── Zones (company + bank details, employee assignment) ───────────────────────
 
-router.get(
-    "/zones/geocode",
-    requirePermission("zones.view", "zones.create", "zones.edit"),
-    geocodeSearch
-);
-router.post("/zones/create", requirePermission("zones.create"), createZone);
+router.post("/zones/create", requirePermission("zones.create"), receiveZoneLogo, createZone);
 router.get(
     "/zones/list",
     requirePermission(
@@ -484,7 +488,7 @@ router.get(
     getZones
 );
 router.get("/zones/details/:id", requirePermission("zones.view"), getZoneById);
-router.patch("/zones/update/:id", requirePermission("zones.edit"), updateZone);
+router.patch("/zones/update/:id", requirePermission("zones.edit"), receiveZoneLogo, updateZone);
 router.patch("/zones/status/:id", requirePermission("zones.status"), changeZoneStatus);
 router.delete("/zones/:id", requirePermission("zones.delete"), deleteZone);
 
@@ -846,6 +850,11 @@ router.get(
     "/leads/:code/booking",
     requirePermission("leads.view", "leads.bookings_confirm"),
     getBookingForLead
+);
+router.get(
+    "/leads/:code/boarding-pass",
+    requirePermission("leads.view", "leads.bookings_confirm"),
+    downloadBoardingPass
 );
 
 // ─── Customers ───────────────────────────────────────────────────────────────

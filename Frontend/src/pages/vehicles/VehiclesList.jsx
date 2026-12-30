@@ -79,7 +79,7 @@ export default function VehiclesList() {
     try {
       if (kind === 'excel') await exportVehiclesExcel(buildFilterParams())
       else await exportVehiclesPdf(buildFilterParams())
-      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success')
+      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success', { toast: true })
     } catch (err) {
       addToast(err.message || 'Export failed', 'error')
     } finally {

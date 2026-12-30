@@ -54,6 +54,11 @@ const BODIES = {
         tripType: "{{tripTypeId}}",
         pickupLocation: "Dehradun Railway Station",
         dropLocation: "Mussoorie",
+        zone: "{{zoneId}}",
+        stoppages: ["Kempty Falls"],
+        passengers: 4,
+        luggage: 2,
+        bookingReference: "REF-1001",
         travelDate: "2026-12-25",
         travelTime: "09:00 AM",
         leadSource: "CALL",
@@ -226,22 +231,14 @@ const BODIES = {
     "POST /admin/trip-types/create": { name: "Outstation", requiresEndDate: true },
     "PATCH /admin/trip-types/update/:id": { name: "Outstation", requiresEndDate: true },
     "PATCH /admin/trip-types/status/:id": { status: "ACTIVE" },
-    "POST /admin/zones/create": {
-        name: "Dehradun",
-        polygon: [
-            { lat: 30.32, lng: 78.03 },
-            { lat: 30.33, lng: 78.05 },
-            { lat: 30.31, lng: 78.06 },
-        ],
-    },
-    "PATCH /admin/zones/update/:id": { name: "Dehradun", description: "City zone" },
+    "POST /admin/zones/create": {"name":"Dehradun","companyDetails":{"name":"Trueway Taxis","address":"Rajpur Road, Dehradun","gstNumber":"05AAAAA0000A1Z5","phone":"9876543210","email":"office@example.com","website":"https://example.com"},"bankDetails":{"bankName":"State Bank of India","accountHolder":"Trueway Taxis","accountNumber":"123456789012","ifscCode":"SBIN0001234","branch":"Rajpur Road","upiId":"trueway@upi"}},
+    "PATCH /admin/zones/update/:id": {"name":"Dehradun","companyDetails":{"name":"Trueway Taxis","address":"Rajpur Road, Dehradun","gstNumber":"05AAAAA0000A1Z5","phone":"9876543210","email":"office@example.com","website":"https://example.com"},"bankDetails":{"bankName":"State Bank of India","accountHolder":"Trueway Taxis","accountNumber":"123456789012","ifscCode":"SBIN0001234","branch":"Rajpur Road","upiId":"trueway@upi"}},
     "PATCH /admin/zones/status/:id": { status: "ACTIVE" },
     "PUT /admin/company": { name: "Trueway Taxis", phone: "9876543210", email: "office@example.com" },
     "PUT /admin/api-settings": {
         email: { senderEmail: "office@example.com", senderPassword: "" },
         razorpay: { keyId: "", keySecret: "" },
         regCheck: { username: "", baseUrl: "https://www.regcheck.org.uk/api/reg.asmx" },
-        maps: { googleMapsApiKey: "", geoapifyApiKey: "" },
     },
     "PATCH /admin/permissions/:id": { label: "View reports", status: "ACTIVE" },
     "PATCH /admin/customers/update/:code": { name: "Rahul Sharma", phone: "9876543210" },
@@ -350,7 +347,6 @@ const queryFor = (route) => {
     if (route.method !== "GET") return [];
     if (route.path === "/admin/dashboard") return [{ key: "range", value: "7d" }];
     if (route.path === "/admin/leads/check-duplicates") return [{ key: "phone", value: "9876543210" }];
-    if (route.path === "/admin/zones/geocode") return [{ key: "q", value: "Dehradun" }];
     if (route.path === "/admin/accounts/trips/search") {
         return [
             { key: "search", value: "Rahul" },

@@ -1320,7 +1320,7 @@
             "description": "Auth: Bearer {{accessToken}}\nPermission: leads.create\nExample body is a starting sample. Replace ids and dates before sending.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Rahul Sharma\",\n  \"phone\": \"9876543210\",\n  \"email\": \"rahul@example.com\",\n  \"tripType\": \"{{tripTypeId}}\",\n  \"pickupLocation\": \"Dehradun Railway Station\",\n  \"dropLocation\": \"Mussoorie\",\n  \"travelDate\": \"2026-12-25\",\n  \"travelTime\": \"09:00 AM\",\n  \"leadSource\": \"CALL\",\n  \"remark\": \"Need SUV\"\n}",
+              "raw": "{\n  \"name\": \"Rahul Sharma\",\n  \"phone\": \"9876543210\",\n  \"email\": \"rahul@example.com\",\n  \"tripType\": \"{{tripTypeId}}\",\n  \"pickupLocation\": \"Dehradun Railway Station\",\n  \"dropLocation\": \"Mussoorie\",\n  \"zone\": \"{{zoneId}}\",\n  \"stoppages\": [\n    \"Kempty Falls\"\n  ],\n  \"passengers\": 4,\n  \"luggage\": 2,\n  \"bookingReference\": \"REF-1001\",\n  \"travelDate\": \"2026-12-25\",\n  \"travelTime\": \"09:00 AM\",\n  \"leadSource\": \"CALL\",\n  \"remark\": \"Need SUV\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5253,37 +5253,6 @@
           "response": []
         },
         {
-          "name": "GET /admin/zones/geocode",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Accept",
-                "value": "application/json"
-              }
-            ],
-            "url": {
-              "raw": "{{baseUrl}}/admin/zones/geocode?q=Dehradun",
-              "host": [
-                "{{baseUrl}}"
-              ],
-              "path": [
-                "admin",
-                "zones",
-                "geocode"
-              ],
-              "query": [
-                {
-                  "key": "q",
-                  "value": "Dehradun"
-                }
-              ]
-            },
-            "description": "Auth: Bearer {{accessToken}}\nPermission: zones.view,zones.create,zones.edit"
-          },
-          "response": []
-        },
-        {
           "name": "POST /admin/zones/create",
           "request": {
             "method": "POST",
@@ -5311,7 +5280,7 @@
             "description": "Auth: Bearer {{accessToken}}\nPermission: zones.create\nExample body is a starting sample. Replace ids and dates before sending.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Dehradun\",\n  \"polygon\": [\n    {\n      \"lat\": 30.32,\n      \"lng\": 78.03\n    },\n    {\n      \"lat\": 30.33,\n      \"lng\": 78.05\n    },\n    {\n      \"lat\": 30.31,\n      \"lng\": 78.06\n    }\n  ]\n}",
+              "raw": "{\n  \"name\": \"Dehradun\",\n  \"companyDetails\": {\n    \"name\": \"Trueway Taxis\",\n    \"address\": \"Rajpur Road, Dehradun\",\n    \"gstNumber\": \"05AAAAA0000A1Z5\",\n    \"phone\": \"9876543210\",\n    \"email\": \"office@example.com\",\n    \"website\": \"https://example.com\"\n  },\n  \"bankDetails\": {\n    \"bankName\": \"State Bank of India\",\n    \"accountHolder\": \"Trueway Taxis\",\n    \"accountNumber\": \"123456789012\",\n    \"ifscCode\": \"SBIN0001234\",\n    \"branch\": \"Rajpur Road\",\n    \"upiId\": \"trueway@upi\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -5411,7 +5380,7 @@
             "description": "Auth: Bearer {{accessToken}}\nPermission: zones.edit\nExample body is a starting sample. Replace ids and dates before sending.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"name\": \"Dehradun\",\n  \"description\": \"City zone\"\n}",
+              "raw": "{\n  \"name\": \"Dehradun\",\n  \"companyDetails\": {\n    \"name\": \"Trueway Taxis\",\n    \"address\": \"Rajpur Road, Dehradun\",\n    \"gstNumber\": \"05AAAAA0000A1Z5\",\n    \"phone\": \"9876543210\",\n    \"email\": \"office@example.com\",\n    \"website\": \"https://example.com\"\n  },\n  \"bankDetails\": {\n    \"bankName\": \"State Bank of India\",\n    \"accountHolder\": \"Trueway Taxis\",\n    \"accountNumber\": \"123456789012\",\n    \"ifscCode\": \"SBIN0001234\",\n    \"branch\": \"Rajpur Road\",\n    \"upiId\": \"trueway@upi\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -6362,7 +6331,7 @@
             "description": "Auth: Bearer {{accessToken}}\nPermission: api_keys.edit\nExample body is a starting sample. Replace ids and dates before sending.",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"email\": {\n    \"senderEmail\": \"office@example.com\",\n    \"senderPassword\": \"\"\n  },\n  \"razorpay\": {\n    \"keyId\": \"\",\n    \"keySecret\": \"\"\n  },\n  \"regCheck\": {\n    \"username\": \"\",\n    \"baseUrl\": \"https://www.regcheck.org.uk/api/reg.asmx\"\n  },\n  \"maps\": {\n    \"googleMapsApiKey\": \"\",\n    \"geoapifyApiKey\": \"\"\n  }\n}",
+              "raw": "{\n  \"email\": {\n    \"senderEmail\": \"office@example.com\",\n    \"senderPassword\": \"\"\n  },\n  \"razorpay\": {\n    \"keyId\": \"\",\n    \"keySecret\": \"\"\n  },\n  \"regCheck\": {\n    \"username\": \"\",\n    \"baseUrl\": \"https://www.regcheck.org.uk/api/reg.asmx\"\n  }\n}",
               "options": {
                 "raw": {
                   "language": "json"

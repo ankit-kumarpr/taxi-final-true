@@ -207,6 +207,42 @@ export async function downloadQuotationPdf(code, quotationId, filename = 'quotat
   setTimeout(() => URL.revokeObjectURL(url), 1500)
 }
 
+export async function downloadBoardingPass(code, filename = 'boarding-pass.pdf') {
+  let res
+  try {
+    res = await authFetch(`${API_URL}/admin/leads/${code}/boarding-pass`, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/pdf,application/json',
+      },
+    })
+  } catch (err) {
+    if (err?.code === 'SESSION_EXPIRED') throw err
+    throw new Error('Could not reach server to download boarding pass. Is the backend running?')
+  }
+
+  const contentType = res.headers.get('Content-Type') || ''
+  if (!res.ok) {
+    const json = contentType.includes('json') ? await res.json().catch(() => ({})) : {}
+    const err = new Error(json.message || `Boarding pass download failed (${res.status})`)
+    err.status = res.status
+    throw err
+  }
+
+  const blob = await res.blob()
+  const disposition = res.headers.get('Content-Disposition') || ''
+  const match = disposition.match(/filename="?([^"]+)"?/i)
+  const name = match?.[1] || filename
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1500)
+}
+
 export const sendQuotation = (code, quotationId, body) =>
   apiRequest(`/admin/leads/${code}/quotations/${quotationId}/send`, { method: 'POST', body })
 

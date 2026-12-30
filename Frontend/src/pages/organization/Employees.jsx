@@ -79,7 +79,7 @@ export default function Employees() {
     try {
       if (kind === 'excel') await exportStaffExcel(buildFilterParams())
       else await exportStaffPdf(buildFilterParams())
-      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success')
+      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success', { toast: true })
     } catch (err) {
       addToast(err.message || 'Export failed', 'error')
     } finally {

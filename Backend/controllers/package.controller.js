@@ -1,5 +1,6 @@
 const odm = require("../db/odm");
 const Package = require("../models/Package");
+const { markSitemapChange } = require("../utils/sitemapChanges");
 const { sanitizeBlogHtml } = require("../utils/sanitizeBlogHtml");
 const {
     SEO_FIELDS,
@@ -277,6 +278,7 @@ const deletePackage = async (req, res, next) => {
         if (invalidId(req, res)) return;
         const doc = await Package.findByIdAndDelete(req.params.id);
         if (!doc) return res.status(404).json({ success: false, message: "Package not found" });
+        await markSitemapChange("packages");
         res.status(200).json({ success: true, message: "Package deleted successfully" });
     } catch (error) {
         next(error);

@@ -32,9 +32,11 @@ const COLLECTIONS = [
     "ledgerentries",
     "cashbookopenings",
     "apisettings",
+    "outboundmessages",
     "companies",
     "blogs",
     "packages",
+    "sitemapchanges",
 ];
 
 const getPool = () => {

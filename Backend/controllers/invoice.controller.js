@@ -3,12 +3,14 @@ const Booking = require("../models/Booking");
 const Invoice = require("../models/Invoice");
 const InvoiceCommunication = require("../models/InvoiceCommunication");
 const Company = require("../models/Company");
+const { getLeadCompany } = require("../utils/leadCompany");
 const Quotation = require("../models/Quotation");
 const { allocateUniqueId } = require("../utils/idSeries");
 const { logLeadActivity } = require("../utils/leadWorkflow");
 const { sendMailWithAttachment, getSmtpConfig } = require("../utils/mailer");
 const { buildInvoiceMessages } = require("../utils/bookingMessages");
 const { buildInvoicePdf } = require("../utils/invoicePdf");
+const { TRIP_EXTRAS_FIELDS, pickTripExtras } = require("../utils/tripExtras");
 const { calcTotalDays } = require("../utils/travelDates");
 const {
     getPaymentSummaryData,
@@ -396,6 +398,7 @@ const mapInvoiceRow = (doc) => {
             uniqueId: o.lead.uniqueId || "",
             name: o.lead.name || "",
             phone: o.lead.phone || "",
+            ...pickTripExtras(o.lead),
         };
     }
     if (o.booking && typeof o.booking === "object") {
@@ -525,7 +528,11 @@ const listAllInvoices = async (req, res, next) => {
         const [total, rows] = await Promise.all([
             Invoice.countDocuments(filter),
             Invoice.find(filter)
-                .populate("lead", "code uniqueId name phone")
+                .populate({
+                    path: "lead",
+                    select: `code uniqueId name phone ${TRIP_EXTRAS_FIELDS}`,
+                    populate: { path: "zone", select: "name" },
+                })
                 .populate("booking", "code uniqueId")
                 .sort({ [sortField]: sortDir })
                 .skip(skip)
@@ -709,7 +716,7 @@ const sendInvoice = async (req, res, next) => {
             });
         }
 
-        const company = await getCompany();
+        const company = await getLeadCompany(lead._id);
         const defaults = buildInvoiceMessages({
             companyName: company?.name || "",
             companyPhone: company?.phone || "",
@@ -721,6 +728,7 @@ const sendInvoice = async (req, res, next) => {
             travelEndDate: invoice.travelEndDate,
             pickupAddress: invoice.pickupAddress,
             dropAddress: invoice.dropAddress,
+            tripExtras: lead,
             grandTotal: invoice.grandTotal,
             amountPaid: invoice.amountPaid,
             amountDue: invoice.amountDue,
@@ -769,8 +777,7 @@ const sendInvoice = async (req, res, next) => {
                                 code: "EMAIL_NOT_CONFIGURED",
                             });
                         }
-                        const companyDoc = await getCompany();
-                        const { buffer } = await buildInvoicePdf(invoice, companyDoc || {});
+                        const { buffer } = await buildInvoicePdf(invoice, company || {});
                         const info = await sendMailWithAttachment({
                             to,
                             subject: comm.subject,
@@ -1015,7 +1022,7 @@ const downloadInvoicePdf = async (req, res, next) => {
 
         invoice = await hydrateInvoiceAmounts(invoice, lead);
 
-        const company = await getCompany();
+        const company = await getLeadCompany(lead._id);
         const { buffer } = await buildInvoicePdf(invoice, company || {});
         const filename = `${invoice.uniqueId || "invoice"}.pdf`;
 

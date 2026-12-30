@@ -15,6 +15,7 @@ export default function OtherChargesEditor({
   disabled = false,
   compact = false,
   showTitle = true,
+  gridClass,
 }) {
   const rows = Array.isArray(items) ? items : []
   const total = sumOtherChargeItems(rows)
@@ -56,7 +57,7 @@ export default function OtherChargesEditor({
       {rows.length ? (
         <div
           className={`grid gap-2 ${
-            compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3'
+            gridClass || (compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2 xl:grid-cols-3')
           }`}
         >
           {rows.map((row, idx) => (

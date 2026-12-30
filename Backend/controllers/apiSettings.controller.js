@@ -10,6 +10,60 @@ const {
 
 const DEFAULT_REGCHECK_BASE = "https://www.regcheck.org.uk/api/reg.asmx";
 
+const DEFAULT_MSG91_TEMPLATES = {
+    bookingConfirmationTemplateId: "6b2cd9e8f5f484915a09b992",
+    driverDetailsTemplateId: "6b2ce424b0d1c85f8b0ac792",
+    customerDetailsTemplateId: "6b2ce500709c61264e02c384",
+    bookingCancellationTemplateId: "6b2cd05c86244d30dd0ffdc2",
+};
+
+const LEGACY_MSG91_DLT_IDS = {
+    bookingConfirmationTemplateId: "1077046870005464497",
+    driverDetailsTemplateId: "1077307330028661179",
+    customerDetailsTemplateId: "1077466560027251490",
+    bookingCancellationTemplateId: "1077062140005486198",
+};
+
+const DEFAULT_WHATSAPP_TEMPLATES = {
+    bookingConfirmedTemplate: "bkn_msg_confirmation",
+    enquiryTemplate: "bkn_enquiry_msg",
+    driverDetailsTemplate: "driver_details",
+    bookingCancelledTemplate: "booking_cancelled",
+    tripCancelledTemplate: "trip_cancelled",
+    tripCompletedTemplate: "trip_completed",
+};
+
+const LEGACY_WHATSAPP_TEMPLATES = {
+    bookingConfirmedTemplate: "booking_confirmed",
+};
+
+const ensureMsg91Defaults = (doc) => {
+    if (!doc.msg91) doc.msg91 = { authKeyEnc: "", ...DEFAULT_MSG91_TEMPLATES };
+    for (const [key, value] of Object.entries(DEFAULT_MSG91_TEMPLATES)) {
+        const current = String(doc.msg91[key] || "").trim();
+        if (!current || current === LEGACY_MSG91_DLT_IDS[key]) doc.msg91[key] = value;
+    }
+    if (doc.msg91.authKeyEnc == null) doc.msg91.authKeyEnc = "";
+};
+
+const ensureWhatsAppDefaults = (doc) => {
+    if (!doc.whatsapp) {
+        doc.whatsapp = {
+            tokenEnc: "",
+            phoneNumberId: "",
+            language: "en",
+            ...DEFAULT_WHATSAPP_TEMPLATES,
+        };
+    }
+    for (const [key, value] of Object.entries(DEFAULT_WHATSAPP_TEMPLATES)) {
+        const current = String(doc.whatsapp[key] || "").trim();
+        if (!current || current === LEGACY_WHATSAPP_TEMPLATES[key]) doc.whatsapp[key] = value;
+    }
+    if (!String(doc.whatsapp.language || "").trim()) doc.whatsapp.language = "en";
+    if (doc.whatsapp.tokenEnc == null) doc.whatsapp.tokenEnc = "";
+    if (doc.whatsapp.phoneNumberId == null) doc.whatsapp.phoneNumberId = "";
+};
+
 const getOrCreate = async () => {
     let doc = await ApiSettings.findOne({ key: "default" });
     if (!doc) {
@@ -31,6 +85,16 @@ const getOrCreate = async () => {
                 username: process.env.REGCHECK_USERNAME || "",
                 baseUrl: process.env.REGCHECK_BASE_URL || DEFAULT_REGCHECK_BASE,
             },
+            msg91: {
+                authKeyEnc: process.env.MSG91_AUTH_KEY ? encryptSecret(process.env.MSG91_AUTH_KEY) : "",
+                ...DEFAULT_MSG91_TEMPLATES,
+            },
+            whatsapp: {
+                tokenEnc: process.env.WHATSAPP_TOKEN ? encryptSecret(process.env.WHATSAPP_TOKEN) : "",
+                phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID || "",
+                language: process.env.WHATSAPP_TEMPLATE_LANG || "en",
+                ...DEFAULT_WHATSAPP_TEMPLATES,
+            },
             idSeries: {
                 employee: { ...DEFAULTS.employee },
                 vendor: { ...DEFAULTS.vendor },
@@ -45,6 +109,21 @@ const getOrCreate = async () => {
     } else {
         let dirty = false;
         ensureIdSeriesDefaults(doc);
+        const beforeMsg91 = JSON.stringify(doc.msg91 || {});
+        ensureMsg91Defaults(doc);
+        if (!doc.msg91.authKeyEnc && process.env.MSG91_AUTH_KEY) {
+            doc.msg91.authKeyEnc = encryptSecret(process.env.MSG91_AUTH_KEY);
+        }
+        if (JSON.stringify(doc.msg91 || {}) !== beforeMsg91) dirty = true;
+        const beforeWhatsApp = JSON.stringify(doc.whatsapp || {});
+        ensureWhatsAppDefaults(doc);
+        if (!doc.whatsapp.tokenEnc && process.env.WHATSAPP_TOKEN) {
+            doc.whatsapp.tokenEnc = encryptSecret(process.env.WHATSAPP_TOKEN);
+        }
+        if (!doc.whatsapp.phoneNumberId && process.env.WHATSAPP_PHONE_NUMBER_ID) {
+            doc.whatsapp.phoneNumberId = String(process.env.WHATSAPP_PHONE_NUMBER_ID).trim();
+        }
+        if (JSON.stringify(doc.whatsapp || {}) !== beforeWhatsApp) dirty = true;
         if (!doc.regCheck) {
             doc.regCheck = {
                 username: process.env.REGCHECK_USERNAME || "",
@@ -61,13 +140,6 @@ const getOrCreate = async () => {
                     process.env.REGCHECK_BASE_URL || DEFAULT_REGCHECK_BASE;
                 dirty = true;
             }
-        }
-        if (!doc.maps) {
-            doc.maps = { googleMapsApiKeyEnc: "", geoapifyApiKeyEnc: "" };
-            dirty = true;
-        } else if (doc.maps.googleMapsApiKeyEnc == null) {
-            doc.maps.googleMapsApiKeyEnc = "";
-            dirty = true;
         }
         // Drop legacy RapidAPI block if present (schema may still have leftover data)
         if (doc.rapidApi != null) {
@@ -91,7 +163,7 @@ const toPublic = (doc) => {
     const email = doc.email || {};
     const razorpay = doc.razorpay || {};
     const regCheck = doc.regCheck || {};
-    const maps = doc.maps || {};
+    const msg91 = doc.msg91 || {};
     return {
         _id: doc._id,
         email: {
@@ -109,19 +181,37 @@ const toPublic = (doc) => {
             baseUrl: regCheck.baseUrl || DEFAULT_REGCHECK_BASE,
             configured: Boolean(regCheck.username),
         },
-        maps: {
-            hasGoogleMapsApiKey: Boolean(
-                maps.googleMapsApiKeyEnc || process.env.GOOGLE_MAPS_API_KEY
-            ),
-            googleMapsApiKeyHint: maps.googleMapsApiKeyEnc ? "••••••••••••" : "",
-            hasGeoapifyApiKey: Boolean(maps.geoapifyApiKeyEnc),
-            geoapifyApiKeyHint: maps.geoapifyApiKeyEnc ? "••••••••••••" : "",
-            configured: Boolean(
-                maps.googleMapsApiKeyEnc ||
-                    process.env.GOOGLE_MAPS_API_KEY ||
-                    maps.geoapifyApiKeyEnc ||
-                    process.env.GEOAPIFY_API_KEY
-            ),
+        msg91: {
+            hasAuthKey: Boolean(msg91.authKeyEnc),
+            authKeyHint: msg91.authKeyEnc ? "••••••••••••" : "",
+            bookingConfirmationTemplateId:
+                msg91.bookingConfirmationTemplateId || DEFAULT_MSG91_TEMPLATES.bookingConfirmationTemplateId,
+            driverDetailsTemplateId:
+                msg91.driverDetailsTemplateId || DEFAULT_MSG91_TEMPLATES.driverDetailsTemplateId,
+            customerDetailsTemplateId:
+                msg91.customerDetailsTemplateId || DEFAULT_MSG91_TEMPLATES.customerDetailsTemplateId,
+            bookingCancellationTemplateId:
+                msg91.bookingCancellationTemplateId || DEFAULT_MSG91_TEMPLATES.bookingCancellationTemplateId,
+            configured: Boolean(msg91.authKeyEnc),
+        },
+        whatsapp: {
+            hasToken: Boolean(doc.whatsapp?.tokenEnc),
+            tokenHint: doc.whatsapp?.tokenEnc ? "••••••••••••" : "",
+            phoneNumberId: doc.whatsapp?.phoneNumberId || "",
+            language: doc.whatsapp?.language || "en",
+            bookingConfirmedTemplate:
+                doc.whatsapp?.bookingConfirmedTemplate || DEFAULT_WHATSAPP_TEMPLATES.bookingConfirmedTemplate,
+            enquiryTemplate:
+                doc.whatsapp?.enquiryTemplate || DEFAULT_WHATSAPP_TEMPLATES.enquiryTemplate,
+            driverDetailsTemplate:
+                doc.whatsapp?.driverDetailsTemplate || DEFAULT_WHATSAPP_TEMPLATES.driverDetailsTemplate,
+            bookingCancelledTemplate:
+                doc.whatsapp?.bookingCancelledTemplate || DEFAULT_WHATSAPP_TEMPLATES.bookingCancelledTemplate,
+            tripCancelledTemplate:
+                doc.whatsapp?.tripCancelledTemplate || DEFAULT_WHATSAPP_TEMPLATES.tripCancelledTemplate,
+            tripCompletedTemplate:
+                doc.whatsapp?.tripCompletedTemplate || DEFAULT_WHATSAPP_TEMPLATES.tripCompletedTemplate,
+            configured: Boolean(doc.whatsapp?.tokenEnc && doc.whatsapp?.phoneNumberId),
         },
         idSeries: seriesPublic(doc),
         updatedAt: doc.updatedAt,
@@ -141,7 +231,7 @@ const getApiSettings = async (req, res, next) => {
 
 /**
  * PUT /admin/api-settings
- * Body: { email, razorpay, regCheck, maps, idSeries }
+ * Body: { email, razorpay, regCheck, idSeries }
  */
 const updateApiSettings = async (req, res, next) => {
     try {
@@ -186,21 +276,40 @@ const updateApiSettings = async (req, res, next) => {
             doc.regCheck.baseUrl = base || DEFAULT_REGCHECK_BASE;
         }
 
-        if (!doc.maps) {
-            doc.maps = { googleMapsApiKeyEnc: "", geoapifyApiKeyEnc: "" };
+        ensureMsg91Defaults(doc);
+        const smsIn = body.msg91 && typeof body.msg91 === "object" ? body.msg91 : {};
+        if (smsIn.authKey != null && String(smsIn.authKey).trim() !== "") {
+            doc.msg91.authKeyEnc = encryptSecret(String(smsIn.authKey).trim());
         }
-        const mapsIn = body.maps && typeof body.maps === "object" ? body.maps : {};
-        if (mapsIn.googleMapsApiKey != null && String(mapsIn.googleMapsApiKey).trim() !== "") {
-            doc.maps.googleMapsApiKeyEnc = encryptSecret(String(mapsIn.googleMapsApiKey).trim());
+        if (smsIn.clearAuthKey === true || smsIn.clearAuthKey === "1") {
+            doc.msg91.authKeyEnc = "";
         }
-        if (mapsIn.clearGoogleMapsApiKey === true || mapsIn.clearGoogleMapsApiKey === "1") {
-            doc.maps.googleMapsApiKeyEnc = "";
+        for (const key of Object.keys(DEFAULT_MSG91_TEMPLATES)) {
+            if (smsIn[key] != null) {
+                const id = String(smsIn[key]).trim();
+                doc.msg91[key] = id || DEFAULT_MSG91_TEMPLATES[key];
+            }
         }
-        if (mapsIn.geoapifyApiKey != null && String(mapsIn.geoapifyApiKey).trim() !== "") {
-            doc.maps.geoapifyApiKeyEnc = encryptSecret(String(mapsIn.geoapifyApiKey).trim());
+
+        ensureWhatsAppDefaults(doc);
+        const waIn = body.whatsapp && typeof body.whatsapp === "object" ? body.whatsapp : {};
+        if (waIn.token != null && String(waIn.token).trim() !== "") {
+            doc.whatsapp.tokenEnc = encryptSecret(String(waIn.token).trim());
         }
-        if (mapsIn.clearGeoapifyApiKey === true || mapsIn.clearGeoapifyApiKey === "1") {
-            doc.maps.geoapifyApiKeyEnc = "";
+        if (waIn.clearToken === true || waIn.clearToken === "1") {
+            doc.whatsapp.tokenEnc = "";
+        }
+        if (waIn.phoneNumberId != null) {
+            doc.whatsapp.phoneNumberId = String(waIn.phoneNumberId).trim();
+        }
+        if (waIn.language != null) {
+            doc.whatsapp.language = String(waIn.language).trim() || "en";
+        }
+        for (const key of Object.keys(DEFAULT_WHATSAPP_TEMPLATES)) {
+            if (waIn[key] != null) {
+                const name = String(waIn[key]).trim();
+                doc.whatsapp[key] = name || DEFAULT_WHATSAPP_TEMPLATES[key];
+            }
         }
 
         const seriesIn = body.idSeries && typeof body.idSeries === "object" ? body.idSeries : {};
@@ -269,15 +378,36 @@ const resolveApiCredentials = async () => {
                 process.env.REGCHECK_BASE_URL ||
                 DEFAULT_REGCHECK_BASE,
         },
-        maps: {
-            googleMapsApiKey:
-                decryptSecret(doc.maps?.googleMapsApiKeyEnc || "") ||
-                process.env.GOOGLE_MAPS_API_KEY ||
-                "",
-            geoapifyApiKey:
-                decryptSecret(doc.maps?.geoapifyApiKeyEnc || "") ||
-                process.env.GEOAPIFY_API_KEY ||
-                "",
+        msg91: {
+            authKey: decryptSecret(doc.msg91?.authKeyEnc || "") || process.env.MSG91_AUTH_KEY || "",
+            bookingConfirmationTemplateId:
+                doc.msg91?.bookingConfirmationTemplateId ||
+                DEFAULT_MSG91_TEMPLATES.bookingConfirmationTemplateId,
+            driverDetailsTemplateId:
+                doc.msg91?.driverDetailsTemplateId || DEFAULT_MSG91_TEMPLATES.driverDetailsTemplateId,
+            customerDetailsTemplateId:
+                doc.msg91?.customerDetailsTemplateId || DEFAULT_MSG91_TEMPLATES.customerDetailsTemplateId,
+            bookingCancellationTemplateId:
+                doc.msg91?.bookingCancellationTemplateId ||
+                DEFAULT_MSG91_TEMPLATES.bookingCancellationTemplateId,
+        },
+        whatsapp: {
+            token: decryptSecret(doc.whatsapp?.tokenEnc || "") || process.env.WHATSAPP_TOKEN || "",
+            phoneNumberId:
+                doc.whatsapp?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID || "",
+            language: doc.whatsapp?.language || process.env.WHATSAPP_TEMPLATE_LANG || "en",
+            bookingConfirmedTemplate:
+                doc.whatsapp?.bookingConfirmedTemplate || DEFAULT_WHATSAPP_TEMPLATES.bookingConfirmedTemplate,
+            enquiryTemplate:
+                doc.whatsapp?.enquiryTemplate || DEFAULT_WHATSAPP_TEMPLATES.enquiryTemplate,
+            driverDetailsTemplate:
+                doc.whatsapp?.driverDetailsTemplate || DEFAULT_WHATSAPP_TEMPLATES.driverDetailsTemplate,
+            bookingCancelledTemplate:
+                doc.whatsapp?.bookingCancelledTemplate || DEFAULT_WHATSAPP_TEMPLATES.bookingCancelledTemplate,
+            tripCancelledTemplate:
+                doc.whatsapp?.tripCancelledTemplate || DEFAULT_WHATSAPP_TEMPLATES.tripCancelledTemplate,
+            tripCompletedTemplate:
+                doc.whatsapp?.tripCompletedTemplate || DEFAULT_WHATSAPP_TEMPLATES.tripCompletedTemplate,
         },
     };
 };

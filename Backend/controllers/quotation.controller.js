@@ -4,7 +4,7 @@ const os = require("os");
 const Lead = require("../models/Lead");
 const Quotation = require("../models/Quotation");
 const QuotationCommunication = require("../models/QuotationCommunication");
-const Company = require("../models/Company");
+const { getLeadCompany, companyFingerprint } = require("../utils/leadCompany");
 const CarCategory = require("../models/CarCategory");
 const { allocateUniqueId } = require("../utils/idSeries");
 const {
@@ -14,6 +14,7 @@ const {
 } = require("../utils/leadWorkflow");
 const { buildQuotationPdf } = require("../utils/quotationPdf");
 const { buildQuotationMessages } = require("../utils/quotationMessages");
+const { TRIP_EXTRAS_FIELDS, pickTripExtras } = require("../utils/tripExtras");
 const { calcTotalDays, resolveTravelEndDate } = require("../utils/travelDates");
 const {
     applyOtherChargesFromBody,
@@ -21,6 +22,8 @@ const {
     sumOtherChargeItems,
 } = require("../utils/otherCharges");
 const { sendMailWithAttachment, getSmtpConfig } = require("../utils/mailer");
+const { getWhatsAppConfig } = require("../utils/whatsapp");
+const { queueQuotationEnquiryWhatsApp } = require("../utils/quotationWhatsApp");
 const { uploadFile, isCloudinaryConfigured } = require("../config/cloudinary");
 const { notifyAdmins } = require("../services/notification.service");
 
@@ -39,11 +42,6 @@ const syncLeadExtrasFromQuote = async (lead, quote) => {
     await lead.save();
 };
 
-const getCompany = async () => {
-    let company = await Company.findOne({ key: "default" });
-    if (!company) company = await Company.create({ key: "default" });
-    return company;
-};
 
 const toPublic = (doc) => {
     if (!doc) return null;
@@ -275,6 +273,7 @@ const mapQuotationRow = (doc) => {
             name: o.lead.name || "",
             phone: o.lead.phone || "",
             status: o.lead.status || "",
+            ...pickTripExtras(o.lead),
         };
     }
     if (o.quotationDate) {
@@ -404,7 +403,11 @@ const listAllQuotations = async (req, res, next) => {
         const [total, rows] = await Promise.all([
             Quotation.countDocuments(filter),
             Quotation.find(filter)
-                .populate("lead", "code uniqueId name phone status")
+                .populate({
+                    path: "lead",
+                    select: `code uniqueId name phone status ${TRIP_EXTRAS_FIELDS}`,
+                    populate: { path: "zone", select: "name" },
+                })
                 .populate("tripType", "name")
                 .populate("vehicleCategory", "name")
                 .sort({ [sortField]: sortDir })
@@ -689,7 +692,13 @@ const ensurePdf = async (quotation, { force = false } = {}) => {
         }
     }
 
-    if (!force && quotationCloudUrl(quotation)) {
+    const company = await getLeadCompany(quotation.lead);
+    const cached = quotation.companySnapshot || {};
+    const stale = cached.fingerprint
+        ? cached.fingerprint !== companyFingerprint(company)
+        : Boolean(company.fromZone || company.bankFromZone);
+
+    if (!force && !stale && quotationCloudUrl(quotation)) {
         // Normalize: prefer https URL as primary url
         const remote = quotationCloudUrl(quotation);
         if (quotation.pdf?.url !== remote || !quotation.pdf?.cloudUrl) {
@@ -709,7 +718,6 @@ const ensurePdf = async (quotation, { force = false } = {}) => {
         return quotation;
     }
 
-    const company = await getCompany();
     const { buffer, companySnapshot } = await buildQuotationPdf(quotation, company);
     const filename = `${quotation.uniqueId || quotation._id}.pdf`;
     const tmp = path.join(os.tmpdir(), `quote-${quotation._id}-${Date.now()}.pdf`);
@@ -745,7 +753,7 @@ const ensurePdf = async (quotation, { force = false } = {}) => {
 
 /** Return PDF buffer for download / email attach (Cloudinary or rebuild). */
 const getQuotationPdfBuffer = async (quotation) => {
-    const company = await getCompany();
+    const company = await getLeadCompany(quotation.lead);
     const { buffer } = await buildQuotationPdf(quotation, company);
     return buffer;
 };
@@ -1028,7 +1036,7 @@ const sendQuotation = async (req, res, next) => {
         doc = await ensurePdf(doc);
         const absPdf = quotationCloudUrl(doc);
 
-        const company = await getCompany();
+        const company = await getLeadCompany(doc.lead);
         const defaults = buildQuotationMessages({
             companyName: company?.name || "",
             companyPhone: company?.phone || "",
@@ -1043,6 +1051,7 @@ const sendQuotation = async (req, res, next) => {
             ),
             pickupAddress: doc.pickupAddress,
             dropAddress: doc.dropAddress,
+            tripExtras: lead,
             vehicleType: doc.vehicleType,
             travelType: doc.travelType,
             grandTotal: doc.grandTotal,
@@ -1132,13 +1141,37 @@ const sendQuotation = async (req, res, next) => {
                     comm.status = "FAILED";
                     comm.failureReason = "Valid 10-digit mobile required for WhatsApp";
                 } else {
-                    // No WhatsApp Business API configured — provide manual wa.me share
-                    const shareUrl = `https://wa.me/91${phone}?text=${encodeURIComponent(msg)}`;
-                    comm.shareUrl = shareUrl;
-                    comm.status = "SENT";
-                    comm.providerMessageId = "manual_wa_link";
-                    comm.sentAt = new Date();
-                    anySuccess = true;
+                    let waConfigured = false;
+                    try {
+                        const wa = await getWhatsAppConfig();
+                        waConfigured = Boolean(wa.token && wa.phoneNumberId);
+                    } catch {
+                        waConfigured = false;
+                    }
+                    if (waConfigured) {
+                        const queued = await queueQuotationEnquiryWhatsApp(doc, {
+                            leadId: lead._id,
+                            userId: req.user?._id,
+                            mobile: phone,
+                        });
+                        if (queued.queued) {
+                            comm.status = "SENT";
+                            comm.providerMessageId = queued.jobId || "queued";
+                            comm.message = "Quotation WhatsApp queued with PDF";
+                            comm.sentAt = new Date();
+                            anySuccess = true;
+                        } else {
+                            comm.status = "FAILED";
+                            comm.failureReason = queued.reason || "WhatsApp was not queued";
+                        }
+                    } else {
+                        const shareUrl = `https://wa.me/91${phone}?text=${encodeURIComponent(msg)}`;
+                        comm.shareUrl = shareUrl;
+                        comm.status = "SENT";
+                        comm.providerMessageId = "manual_wa_link";
+                        comm.sentAt = new Date();
+                        anySuccess = true;
+                    }
                 }
             } else if (channel === "SMS") {
                 const phone = String(req.body.smsTo || doc.customerPhone || lead.phone || "")

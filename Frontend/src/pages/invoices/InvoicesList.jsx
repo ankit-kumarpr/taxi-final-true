@@ -1,3 +1,4 @@
+import { BookingRefHint, StoppagesHint, TripExtrasHint, ZoneHint } from '../../components/ui/TripExtras'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, RefreshCw } from 'lucide-react'
@@ -208,6 +209,7 @@ export default function InvoicesList() {
                         ) : (
                           '—'
                         )}
+                        <BookingRefHint value={r.lead?.bookingReference} />
                       </td>
                       <td className="px-4 py-3 text-[12px]">
                         {r.bookingNo || r.booking?.uniqueId || '—'}
@@ -220,6 +222,11 @@ export default function InvoicesList() {
                         >
                           {r.pickupAddress || '—'} → {r.dropAddress || '—'}
                         </p>
+                        <div className="max-w-[140px]">
+                          <StoppagesHint items={r.lead?.stoppages} />
+                          <ZoneHint value={r.lead?.zoneName} />
+                          <TripExtrasHint lead={r.lead} />
+                        </div>
                       </td>
                       <td className="px-4 py-3 text-[13px] font-semibold">
                         {formatCurrency(r.grandTotal)}

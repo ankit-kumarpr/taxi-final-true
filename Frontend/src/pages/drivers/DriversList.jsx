@@ -111,7 +111,7 @@ export default function DriversList() {
     try {
       if (kind === 'excel') await exportDriversExcel(buildFilterParams())
       else await exportDriversPdf(buildFilterParams())
-      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success')
+      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success', { toast: true })
     } catch (err) {
       addToast(err.message || 'Export failed', 'error')
     } finally {

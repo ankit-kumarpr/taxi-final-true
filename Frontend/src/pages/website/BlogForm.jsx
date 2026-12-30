@@ -5,6 +5,7 @@ import PageHeader from '../../components/ui/PageHeader'
 import FormSection from '../../components/ui/FormSection'
 import FormField from '../../components/ui/FormField'
 import { useToast } from '../../context/ToastContext'
+import withFormReset from '../../components/ui/withFormReset'
 import { createBlog, getBlog, updateBlog, uploadBlogMedia } from '../../api/blogs'
 import { hasBlogContent, isValidCanonical, slugify } from '../../utils/blog'
 
@@ -32,7 +33,7 @@ const newFaq = (faq = {}) => ({
   answer: faq.answer || '',
 })
 
-export default function BlogForm() {
+function BlogForm({ resetForm }) {
   const { id } = useParams()
   const isEdit = Boolean(id)
   const navigate = useNavigate()
@@ -188,9 +189,9 @@ export default function BlogForm() {
       payload.featuredImage = image
         ? { url: image.url, originalName: image.originalName || '' }
         : null
-      const json = isEdit ? await updateBlog(id, payload) : await createBlog(payload)
+      isEdit ? await updateBlog(id, payload) : await createBlog(payload)
       addToast(isEdit ? 'Blog updated' : 'Blog created', 'success')
-      navigate(`/website/blogs/${json.data?._id || id}`)
+      resetForm()
     } catch (err) {
       if (err.status === 409) setErrors({ slug: err.message })
       addToast(err.message || 'Save failed', 'error')
@@ -493,3 +494,5 @@ export default function BlogForm() {
     </div>
   )
 }
+
+export default withFormReset(BlogForm)

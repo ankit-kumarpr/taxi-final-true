@@ -20,6 +20,7 @@ import {
   validateFaqs,
 } from '../../components/website/websiteForm'
 import { useToast } from '../../context/ToastContext'
+import withFormReset from '../../components/ui/withFormReset'
 import { createPackage, getPackage, updatePackage, uploadPackageMedia } from '../../api/packages'
 import { hasBlogContent, isValidCanonical, slugify } from '../../utils/blog'
 
@@ -48,7 +49,7 @@ const ROUTE_FIELDS = [
   ['duration', 'Duration', 'e.g. 7 hours or 2N/3D', 100],
 ]
 
-export default function PackageForm() {
+function PackageForm({ resetForm }) {
   const { id } = useParams()
   const isEdit = Boolean(id)
   const navigate = useNavigate()
@@ -162,9 +163,9 @@ export default function PackageForm() {
         faqs: toFaqPayload(faqs),
       }
 
-      const json = isEdit ? await updatePackage(id, payload) : await createPackage(payload)
+      isEdit ? await updatePackage(id, payload) : await createPackage(payload)
       addToast(isEdit ? 'Package updated' : 'Package created', 'success')
-      navigate(`/website/packages/${json.data?._id || id}`)
+      resetForm()
     } catch (err) {
       if (err.status === 409) setErrors({ slug: err.message })
       addToast(err.message || 'Save failed', 'error')
@@ -339,3 +340,5 @@ export default function PackageForm() {
     </div>
   )
 }
+
+export default withFormReset(PackageForm)

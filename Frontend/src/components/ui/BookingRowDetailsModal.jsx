@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import Modal from './Modal'
 import StatusBadge from './StatusBadge'
+import { StoppagesList } from './TripExtras'
 import CustomerTypeBadge, { customerTypeLabel } from './CustomerTypeBadge'
 import DriverFareFields, {
   completeFareFromRow,
@@ -208,7 +209,7 @@ export default function BookingRowDetailsModal({
       open={open}
       onClose={onClose}
       title={row.uniqueId || row.name || 'Booking details'}
-      size="md"
+      size="lg"
       footer={
         <>
           <button type="button" className="btn btn-secondary" onClick={onClose}>
@@ -247,47 +248,81 @@ export default function BookingRowDetailsModal({
           ) : null}
         </div>
 
-        <div className="grid grid-cols-3 gap-x-3 gap-y-2.5 rounded-md border border-border bg-surface-muted px-3 py-2.5">
-          <DetailItem label="Customer">
-            <span className="block truncate" title={row.name}>
-              {row.name || '—'}
-            </span>
-            <span className="block text-[11px] font-normal text-text-secondary">
-              {row.phone || '—'}
-              {row.email ? ` · ${row.email}` : ''}
-            </span>
-          </DetailItem>
-          <DetailItem label="Type">
-            <CustomerTypeBadge
-              type={customerTypeValue || 'UNVERIFIED'}
-              label={typeLabel}
-              size="xs"
-              to={
-                becameCustomer && row.convertedCustomer?.code
-                  ? `/customers/${row.convertedCustomer.code}`
-                  : undefined
-              }
-            />
-          </DetailItem>
-          <DetailItem label="Travel">
-            {formatTravelRange(row.travelDate, row.travelEndDate)}
-            {row.travelTime ? (
-              <span className="block text-[11px] font-normal text-text-secondary">
-                {row.travelTime}
+        <div className="rounded-md border border-border bg-surface-muted px-3 py-2.5 space-y-3">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-3 gap-y-2.5">
+            <DetailItem label="Customer">
+              <span className="block truncate" title={row.name}>
+                {row.name || '—'}
               </span>
-            ) : null}
-          </DetailItem>
-          <DetailItem label="Total fare">
-            {totalFare != null ? formatCurrency(totalFare) : '—'}
-          </DetailItem>
-          <DetailItem label="Pickup">{row.pickupLocation || '—'}</DetailItem>
-          <DetailItem label="Drop">{row.dropLocation || '—'}</DetailItem>
+              <span className="block text-[11px] font-normal text-text-secondary">
+                {row.phone || '—'}
+                {row.email ? ` · ${row.email}` : ''}
+              </span>
+            </DetailItem>
+            <DetailItem label="Type">
+              <CustomerTypeBadge
+                type={customerTypeValue || 'UNVERIFIED'}
+                label={typeLabel}
+                size="xs"
+                to={
+                  becameCustomer && row.convertedCustomer?.code
+                    ? `/customers/${row.convertedCustomer.code}`
+                    : undefined
+                }
+              />
+            </DetailItem>
+            <DetailItem label="Travel">
+              {formatTravelRange(row.travelDate, row.travelEndDate)}
+              {row.travelTime ? (
+                <span className="block text-[11px] font-normal text-text-secondary">
+                  {row.travelTime}
+                </span>
+              ) : null}
+            </DetailItem>
+            <DetailItem label="Total fare">
+              <span className="text-[14px] font-semibold tabular-nums">
+                {totalFare != null ? formatCurrency(totalFare) : '—'}
+              </span>
+            </DetailItem>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="min-w-0 rounded-md border border-border bg-white px-3 py-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-text-secondary">
+                Pickup
+              </p>
+              <p className="mt-1 text-[13px] font-medium text-text leading-snug break-words">
+                {row.pickupLocation || '—'}
+              </p>
+            </div>
+            <div className="min-w-0 rounded-md border border-border bg-white px-3 py-2">
+              <p className="text-[10px] font-semibold uppercase tracking-wide text-text-secondary">
+                Drop
+              </p>
+              <p className="mt-1 text-[13px] font-medium text-text leading-snug break-words">
+                {row.dropLocation || '—'}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-x-3 gap-y-2.5">
           <DetailItem label="Requested vehicle">
             {requestedVehicleType || '—'}
           </DetailItem>
           <DetailItem label="Trip type">
             {row.tripType?.name || booking.travelType || row.finalTrip?.travelType || '—'}
           </DetailItem>
+          <DetailItem label="Zone">{row.zone?.name || '—'}</DetailItem>
+          <DetailItem label="Passengers">{row.passengers ?? '—'}</DetailItem>
+          <DetailItem label="Luggage">{row.luggage ?? '—'}</DetailItem>
+          <DetailItem label="Booking reference">{row.bookingReference || '—'}</DetailItem>
+          {row.stoppages?.length ? (
+            <div className="col-span-3 min-w-0">
+              <DetailItem label="Stoppages">
+                <StoppagesList items={row.stoppages} />
+              </DetailItem>
+            </div>
+          ) : null}
           {String(row.remark || '').trim() ? (
             <div className="col-span-3 min-w-0">
               <DetailItem label="Remark">
@@ -295,6 +330,7 @@ export default function BookingRowDetailsModal({
               </DetailItem>
             </div>
           ) : null}
+          </div>
         </div>
 
         <div className="rounded-md border border-border px-3 py-2.5">

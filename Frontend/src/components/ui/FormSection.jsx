@@ -5,8 +5,8 @@ const COLS = {
   4: 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-4',
 }
 
-export default function FormSection({ title, description, aside, children, columns = 2 }) {
-  const gridClass = COLS[columns] || COLS[2]
+export default function FormSection({ title, description, aside, children, columns = 2, grid: customGrid }) {
+  const gridClass = customGrid || COLS[columns] || COLS[2]
 
   return (
     <div className="card p-5">

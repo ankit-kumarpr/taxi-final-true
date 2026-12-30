@@ -1,3 +1,4 @@
+import { BookingRefHint, StoppagesHint, TripExtrasHint, TripExtrasSummary, ZoneHint } from '../../components/ui/TripExtras'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { CheckCircle2, CreditCard, Eye, FileText, RefreshCw } from 'lucide-react'
@@ -190,7 +191,7 @@ export default function QuotationSentList() {
         const qid = await resolveQuotationId(row)
         if (qid) {
           await acceptQuotation(row.code, qid)
-          addToast('Quotation accepted', 'success')
+          addToast('Quotation accepted', 'success', { toast: true })
           setConfirmTarget((prev) =>
             prev
               ? {
@@ -269,10 +270,25 @@ export default function QuotationSentList() {
         }
       }
 
-      await confirmBooking(code)
-      addToast('Booking confirmed — moved to Unassigned', 'success')
+      const confirmed = await confirmBooking(code)
+      addToast(
+        [
+          'Booking confirmed — moved to Unassigned',
+          confirmed?.data?.confirmSms?.queued ? 'SMS queued' : '',
+          confirmed?.data?.confirmWhatsApp?.queued ? 'WhatsApp queued' : '',
+        ]
+          .filter(Boolean)
+          .join(', '),
+        'success'
+      )
+      if (confirmed?.data?.confirmSms && !confirmed.data.confirmSms.queued) {
+        addToast(confirmed.data.confirmSms.reason || 'Confirmation SMS was not queued', 'warning')
+      }
+      if (confirmed?.data?.confirmWhatsApp && !confirmed.data.confirmWhatsApp.queued) {
+        addToast(confirmed.data.confirmWhatsApp.reason || 'Confirmation WhatsApp was not queued', 'warning')
+      }
       setConfirmTarget(null)
-      navigate('/bookings/unassigned')
+      load()
     } catch (err) {
       if (err.message === 'Razorpay checkout closed') {
         addToast('Razorpay closed — booking not confirmed', 'warning')
@@ -388,6 +404,7 @@ export default function QuotationSentList() {
                             {r.latestQuotationUniqueId}
                           </p>
                         ) : null}
+                        <BookingRefHint value={r.bookingReference} />
                       </td>
                       <td className="px-2 py-2 min-w-0">
                         <p className="text-[12px] font-medium truncate" title={r.name}>
@@ -413,14 +430,17 @@ export default function QuotationSentList() {
                         {r.travelTime ? (
                           <p className="text-[10px] text-text-secondary">{r.travelTime}</p>
                         ) : null}
+                        <TripExtrasHint lead={r} />
                       </td>
                       <td className="px-2 py-2 text-[11px] min-w-0">
                         <p className="truncate" title={r.pickupLocation}>
                           {r.pickupLocation || '—'}
                         </p>
+                        <StoppagesHint items={r.stoppages} />
                         <p className="truncate text-text-secondary" title={r.dropLocation}>
                           → {r.dropLocation || '—'}
                         </p>
+                        <ZoneHint value={r.zone?.name} />
                       </td>
                       <td className="px-2 py-2 text-[11px] min-w-0">
                         <p className="font-medium">
@@ -564,6 +584,7 @@ export default function QuotationSentList() {
             {' · '}
             Total {formatCurrency(bookingAmount)}
           </p>
+          <TripExtrasSummary lead={confirmTarget} />
 
           <div className="card p-4 space-y-3 !shadow-none border border-border">
             <h3 className="text-[14px] font-semibold flex items-center gap-2">

@@ -1,3 +1,4 @@
+import { BookingRefHint, StoppagesHint, TripExtrasHint, ZoneHint } from '../../components/ui/TripExtras'
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Download, RefreshCw } from 'lucide-react'
@@ -166,7 +167,7 @@ export default function AccountsCompleteReport() {
     setExportBusy(true)
     try {
       await exportCompleteReportExcel(queryParams)
-      addToast('Excel downloaded', 'success')
+      addToast('Excel downloaded', 'success', { toast: true })
     } catch (err) {
       addToast(err.message || 'Export failed', 'error')
     } finally {
@@ -383,6 +384,9 @@ export default function AccountsCompleteReport() {
                       <p className="truncate max-w-[160px]" title={r.pickupAddress}>
                         {r.pickupAddress || '—'}
                       </p>
+                      <div className="max-w-[160px]">
+                        <StoppagesHint items={r.stoppages} />
+                      </div>
                       <p
                         className="text-text-secondary truncate max-w-[160px]"
                         title={r.dropAddress}
@@ -390,6 +394,11 @@ export default function AccountsCompleteReport() {
                         → {r.dropAddress || '—'}
                       </p>
                       <p className="text-text-secondary">{r.travelType || ''}</p>
+                      <div className="max-w-[160px]">
+                        <ZoneHint value={r.zoneName} />
+                        <TripExtrasHint lead={r} />
+                        <BookingRefHint value={r.bookingReference} />
+                      </div>
                     </td>
                     <td className="px-2 py-2">
                       <p>{r.vehicleNumber || r.vehicleLabel || r.vehicleType || '—'}</p>

@@ -668,6 +668,7 @@ const plural = (name) => {
         TripType: "triptypes",
         VendorType: "vendortypes",
         ApiSettings: "apisettings",
+        OutboundMessage: "outboundmessages",
         PaymentRecord: "paymentrecords",
         LeadActivityLog: "leadactivitylogs",
         LeadFollowUp: "leadfollowups",

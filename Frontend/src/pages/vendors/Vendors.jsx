@@ -137,7 +137,7 @@ export default function Vendors() {
       if (filters.city) params.city = filters.city
       if (filters.state) params.state = filters.state
       await exportVendorsExcel(params)
-      addToast('Excel downloaded', 'success')
+      addToast('Excel downloaded', 'success', { toast: true })
     } catch (err) {
       addToast(err.message || 'Export failed', 'error')
     } finally {

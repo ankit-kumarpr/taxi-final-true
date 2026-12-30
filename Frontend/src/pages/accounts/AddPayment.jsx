@@ -454,6 +454,7 @@ export default function AddPayment() {
           })
         )
         addToast('Driver payout saved', 'success')
+        clearProof()
         const refreshed = await refreshSelectedTrip(selected)
         await loadPayEntries(refreshed.leadCode, refreshed)
         const pending = payoutPendingOf(refreshed)
@@ -479,6 +480,7 @@ export default function AddPayment() {
           })
         )
         addToast('Payment saved', 'success')
+        clearProof()
         const refreshed = await refreshSelectedTrip(selected)
         const data = await loadPayEntries(refreshed.leadCode, refreshed)
         const bal =

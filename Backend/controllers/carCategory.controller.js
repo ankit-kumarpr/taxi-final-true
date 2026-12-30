@@ -1,6 +1,10 @@
 const odm = require("../db/odm");
 const CarCategory = require("../models/CarCategory");
 const Vehicle = require("../models/Vehicle");
+const { markSitemapChange } = require("../utils/sitemapChanges");
+const { parseImage, mediaUploader } = require("../utils/websiteContent");
+
+const FOLDER = "car-categories";
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -14,15 +18,21 @@ const parsePagination = (page, limit) => {
 // POST /admin/car-categories/create
 const createCarCategory = async (req, res, next) => {
     try {
-        const { name, description } = req.body || {};
+        const { name, description, image } = req.body || {};
 
         if (!name || !String(name).trim()) {
             return res.status(400).json({ success: false, message: "Category name is required" });
         }
 
+        const parsedImage = parseImage(image, FOLDER, "category image");
+        if (parsedImage.error) {
+            return res.status(400).json({ success: false, message: parsedImage.error });
+        }
+
         const doc = await CarCategory.create({
             name: String(name).trim(),
             description: description != null ? String(description).trim() : "",
+            image: parsedImage.image,
             createdBy: req.user._id,
         });
 
@@ -101,7 +111,8 @@ const updateCarCategory = async (req, res, next) => {
             return res.status(400).json({ success: false, message: "Invalid category ID format" });
         }
 
-        const { name, description } = req.body || {};
+        const body = req.body || {};
+        const { name, description } = body;
         const doc = await CarCategory.findById(req.params.id);
         if (!doc) {
             return res.status(404).json({ success: false, message: "Car category not found" });
@@ -115,6 +126,13 @@ const updateCarCategory = async (req, res, next) => {
         }
         if (description != null) {
             doc.description = String(description).trim();
+        }
+        if (Object.prototype.hasOwnProperty.call(body, "image")) {
+            const parsedImage = parseImage(body.image, FOLDER, "category image");
+            if (parsedImage.error) {
+                return res.status(400).json({ success: false, message: parsedImage.error });
+            }
+            doc.image = parsedImage.image;
         }
 
         await doc.save();
@@ -170,13 +188,60 @@ const deleteCarCategory = async (req, res, next) => {
             return res.status(404).json({ success: false, message: "Car category not found" });
         }
 
+        await markSitemapChange("carCategories");
         res.status(200).json({ success: true, message: "Car category deleted successfully" });
     } catch (error) {
         next(error);
     }
 };
 
+// POST /admin/car-categories/upload
+const uploadCarCategoryImage = mediaUploader(FOLDER);
+
+// GET /car-categories/list?page=&limit= (public)
+const getPublicCarCategories = async (req, res, next) => {
+    try {
+        const { page = 1, limit = 12 } = req.query;
+        const { pageNum, limitNum, skip } = parsePagination(page, limit);
+        const filter = { status: "ACTIVE" };
+
+        const [total, rows] = await Promise.all([
+            CarCategory.countDocuments(filter),
+            CarCategory.find(filter)
+                .select("name description image createdAt updatedAt")
+                .skip(skip)
+                .limit(limitNum)
+                .sort({ createdAt: 1 })
+                .lean(),
+        ]);
+
+        res.status(200).json({
+            success: true,
+            data: rows.map((row) => ({
+                _id: row._id,
+                name: row.name,
+                description: row.description || "",
+                image: row.image?.url
+                    ? { url: row.image.url, originalName: row.image.originalName || "" }
+                    : null,
+                createdAt: row.createdAt,
+                updatedAt: row.updatedAt,
+            })),
+            pagination: {
+                total,
+                page: pageNum,
+                pages: Math.ceil(total / limitNum) || 1,
+                limit: limitNum,
+            },
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
 module.exports = {
+    uploadCarCategoryImage,
+    getPublicCarCategories,
     createCarCategory,
     getCarCategories,
     getCarCategoryById,

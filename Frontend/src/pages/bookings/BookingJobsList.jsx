@@ -1,3 +1,4 @@
+import { BookingRefHint, StoppagesHint, TripExtrasHint, TripExtrasSummary, ZoneHint } from '../../components/ui/TripExtras'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Eye, FileText, RefreshCw, UserPlus } from 'lucide-react'
@@ -278,7 +279,8 @@ export default function BookingJobsList({ mode }) {
         addToast(
           invErr.message ||
             'Trip completed, but invoice failed. Create the invoice from the Completed list.',
-          'warning'
+          'warning',
+          { dialog: true }
         )
       }
       setDetailsTarget(null)
@@ -426,6 +428,7 @@ export default function BookingJobsList({ mode }) {
                             {r.booking.uniqueId}
                           </p>
                         ) : null}
+                        <BookingRefHint value={r.bookingReference} />
                       </td>
                       <td className="px-2 py-2 min-w-0">
                         <p className="text-[12px] font-medium truncate" title={r.name}>
@@ -451,14 +454,17 @@ export default function BookingJobsList({ mode }) {
                         {r.travelTime ? (
                           <p className="text-[10px] text-text-secondary">{r.travelTime}</p>
                         ) : null}
+                        <TripExtrasHint lead={r} />
                       </td>
                       <td className="px-2 py-2 text-[11px] min-w-0">
                         <p className="truncate" title={r.pickupLocation}>
                           {r.pickupLocation || '—'}
                         </p>
+                        <StoppagesHint items={r.stoppages} />
                         <p className="truncate text-text-secondary" title={r.dropLocation}>
                           → {r.dropLocation || '—'}
                         </p>
+                        <ZoneHint value={r.zone?.name} />
                       </td>
                       <td className="px-2 py-2 overflow-hidden align-middle">
                         <StatusBadge status={r.status} className="!max-w-full !px-1.5 !text-[10px]" />
@@ -657,6 +663,7 @@ export default function BookingJobsList({ mode }) {
               ? ` · ${formatTravelRange(assignTarget.travelDate, assignTarget.travelEndDate)}`
               : ''}
           </p>
+          <TripExtrasSummary lead={assignTarget} />
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <FormField label="Vendor" required>
               <select

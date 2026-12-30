@@ -1,4 +1,5 @@
 import { formatCurrency, formatDate, formatTravelRange } from './format'
+import { cleanStoppages, tripExtraRows } from './tripExtras'
 
 /**
  * Keep in sync with Backend/utils/quotationMessages.js
@@ -13,6 +14,7 @@ export function buildQuotationMessages({
   travelEndDate = null,
   pickupAddress = '',
   dropAddress = '',
+  tripExtras = null,
   vehicleType = '',
   travelType = '',
   grandTotal = 0,
@@ -25,7 +27,11 @@ export function buildQuotationMessages({
   const dateLabel = formatTravelRange(travelDate, travelEndDate)
   const endLabel =
     travelEndDate && String(dateLabel).includes('–') ? formatDate(travelEndDate) : null
-  const route = [pickupAddress, dropAddress].filter(Boolean).join(' → ') || '—'
+  const route =
+    [pickupAddress, ...cleanStoppages(tripExtras?.stoppages), dropAddress]
+      .filter(Boolean)
+      .join(' → ') || '—'
+  const extras = tripExtraRows(tripExtras)
   const vehicle = String(vehicleType || '').trim() || '—'
   const trip = String(travelType || '').trim()
   const contactBits = [
@@ -49,6 +55,7 @@ export function buildQuotationMessages({
     trip ? `• Travel Type: ${trip}` : null,
     `• Route: ${route}`,
     `• Vehicle: ${vehicle}`,
+    ...extras.map(([k, v]) => `• ${k}: ${v}`),
     `• Total Amount: *${amount}*`,
     ``,
     pdfLink
@@ -78,6 +85,7 @@ export function buildQuotationMessages({
     trip ? `Travel Type    : ${trip}` : null,
     `Route          : ${route}`,
     `Vehicle        : ${vehicle}`,
+    ...extras.map(([k, v]) => `${k.padEnd(15)}: ${v}`),
     `Total Amount   : ${amount}`,
     ``,
     pdfLink

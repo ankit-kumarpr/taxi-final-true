@@ -1,0 +1,30 @@
+export const siteConfig = {
+  name: "TrueWay Taxis",
+  shortName: "TrueWay",
+  tagline: "Safe, reliable & comfortable cab service across India.",
+  description:
+    "Book TrueWay Taxis for local rides, outstation trips, airport transfers and tour packages across India.",
+  url: process.env.NEXT_PUBLIC_SITE_URL || "https://truewaytaxi.com",
+  locale: "en_IN",
+  phoneDisplay: "+91 92589 12169",
+  phoneTel: "+919258912169",
+  whatsapp: "919258912169",
+  email: "bookings@truewaytaxi.com",
+  address:
+    "Trueway Taxis Pvt. Ltd., 153 2nd floor, Main karanpur road, EC Road, Dehradun, Uttarakhand 248001",
+  serviceArea: "All over India",
+  addressLocality: "Dehradun",
+  addressRegion: "Uttarakhand",
+  postalCode: "248001",
+  addressCountry: "IN",
+  travellers: "20,000+",
+  rating: "4.8/5",
+  years: "15+",
+  social: {
+    facebook: "https://www.facebook.com/truewaytaxi",
+    instagram: "https://www.instagram.com/truewaytaxi",
+    youtube: "https://www.youtube.com/@truewaytaxi",
+    linkedin: "https://www.linkedin.com/company/trueway-taxis-ddn",
+    twitter: "https://x.com/trueway_taxis",
+  },
+} as const;

@@ -24,10 +24,6 @@ body:
       "regCheck": {
         "username": "",
         "baseUrl": "https://www.regcheck.org.uk/api/reg.asmx"
-      },
-      "maps": {
-        "googleMapsApiKey": "",
-        "geoapifyApiKey": ""
       }
     }
 order: 8000

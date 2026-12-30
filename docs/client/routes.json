@@ -330,11 +330,6 @@
     "auth": true
   },
   {
-    "method": "GET",
-    "path": "/admin/zones/geocode",
-    "auth": true
-  },
-  {
     "method": "POST",
     "path": "/admin/zones/create",
     "auth": true

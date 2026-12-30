@@ -22,23 +22,23 @@ export default function PaymentQrPanel({
   const [request, setRequest] = useState(null)
   const paidNotified = useRef(false)
 
-  const applyStatus = (data) => {
+  const applyStatus = (data, initial = false) => {
     const next = data?.paymentRequest || null
     setRequest(next)
     onStatus?.(next, data?.summary || null)
     if (next?.status === 'PAID' && !paidNotified.current) {
       paidNotified.current = true
-      addToast?.('Payment received', 'success')
+      addToast?.('Payment received', 'success', { toast: initial })
     }
     if (next?.status !== 'PAID') paidNotified.current = false
   }
 
-  const refreshStatus = async (code = leadCode) => {
+  const refreshStatus = async (code = leadCode, initial = false) => {
     if (!code) return null
     setChecking(true)
     try {
       const json = await getPaymentQrStatus(code)
-      applyStatus(json.data)
+      applyStatus(json.data, initial)
       return json.data?.paymentRequest || null
     } catch (err) {
       addToast?.(err.message || 'Could not check payment status', 'error')
@@ -53,7 +53,7 @@ export default function PaymentQrPanel({
       setRequest(null)
       return undefined
     }
-    refreshStatus(leadCode)
+    refreshStatus(leadCode, true)
     return undefined
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leadCode])

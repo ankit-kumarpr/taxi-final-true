@@ -8,7 +8,7 @@ const LeadFollowUp = require("../models/LeadFollowUp");
 const Quotation = require("../models/Quotation");
 const Booking = require("../models/Booking");
 const { LEAD_SOURCES, LEAD_STATUSES } = require("../models/Lead");
-const { getZoneIdsForEmployee, canViewAllLeads } = require("./geoZone");
+const { getZoneIdsForEmployee, canViewAllLeads } = require("./zoneAccess");
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const digitsOnly = (v, max = 15) => String(v || "").replace(/\D/g, "").slice(0, max);
@@ -209,6 +209,7 @@ const buildLeadListFilter = async (req) => {
             { phone: digits ? { $regex: escapeRegex(digits) } : rx },
             { pickupLocation: rx },
             { dropLocation: rx },
+            { bookingReference: rx },
             { remark: rx },
             { code: rx },
             { uniqueId: rx },

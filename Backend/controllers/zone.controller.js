@@ -1,21 +1,143 @@
 const odm = require("../db/odm");
 const Zone = require("../models/Zone");
 const User = require("../models/User");
-const ApiSettings = require("../models/ApiSettings");
-const { decryptSecret } = require("../utils/secretCrypto");
+const { uploadFile, destroyByUrl } = require("../config/cloudinary");
+const { removeLocalFile } = require("../config/upload");
+const { userHasPermission } = require("../utils/resolvePermissions");
 
-const getMapsKeys = async () => {
-    const doc = await ApiSettings.findOne({ key: "default" }).lean();
+const COMPANY_FIELDS = ["name", "address", "gstNumber", "phone", "email", "website"];
+const BANK_FIELDS = ["bankName", "accountHolder", "accountNumber", "ifscCode", "branch", "upiId"];
+
+const badRequest = (message) => {
+    const err = new Error(message);
+    err.status = 400;
+    return err;
+};
+
+const parseJsonField = (value, label) => {
+    if (value == null || value === "") return null;
+    if (typeof value === "object") return value;
+    try {
+        return JSON.parse(value);
+    } catch {
+        throw badRequest(`Invalid ${label}`);
+    }
+};
+
+const normalizeValue = (key, value) => {
+    const s = String(value ?? "").trim();
+    if (key === "gstNumber" || key === "ifscCode") return s.toUpperCase().replace(/\s+/g, "");
+    if (key === "email" || key === "upiId") return s.toLowerCase();
+    if (key === "accountNumber") return s.replace(/\s+/g, "");
+    return s;
+};
+
+const mergeFields = (input, fields, existing) => {
+    const out = {};
+    for (const key of fields) {
+        const raw = input?.[key] != null ? input[key] : existing?.[key];
+        out[key] = normalizeValue(key, raw);
+    }
+    return out;
+};
+
+const withZoneDisplayName = (companyDetails, zoneName) => {
+    const details = companyDetails || mergeFields({}, COMPANY_FIELDS);
+    if (!String(details.name || "").trim()) details.name = String(zoneName || "").trim();
+    return details;
+};
+
+const parseCompanyDetails = (value, existing) => {
+    const input = parseJsonField(value, "company details");
+    if (!input) return undefined;
+    const out = mergeFields(input, COMPANY_FIELDS, existing);
+    if (out.gstNumber && !/^[0-9]{2}[A-Z0-9]{13}$/.test(out.gstNumber)) {
+        throw badRequest("Enter a valid 15-character GST number");
+    }
+    if (out.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.email)) {
+        throw badRequest("Enter a valid company email");
+    }
+    return out;
+};
+
+const parseBankDetails = (value, existing) => {
+    const input = parseJsonField(value, "bank details");
+    if (!input) return undefined;
+    const out = mergeFields(input, BANK_FIELDS, existing);
+    if (out.accountNumber && !/^\d{6,18}$/.test(out.accountNumber)) {
+        throw badRequest("Account number must be 6 to 18 digits");
+    }
+    if (out.ifscCode && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(out.ifscCode)) {
+        throw badRequest("Enter a valid 11-character IFSC code");
+    }
+    return out;
+};
+
+const emptyLogo = () => ({
+    url: "",
+    publicId: "",
+    resourceType: "image",
+    originalName: "",
+    mimeType: "",
+    size: 0,
+    uploadedAt: undefined,
+});
+
+const uploadZoneImage = async (file, folder) => {
+    const uploaded = await uploadFile(file.path, {
+        folder,
+        mimeType: file.mimetype,
+    });
     return {
-        google:
-            decryptSecret(doc?.maps?.googleMapsApiKeyEnc || "") ||
-            process.env.GOOGLE_MAPS_API_KEY ||
-            "",
-        geoapify:
-            decryptSecret(doc?.maps?.geoapifyApiKeyEnc || "") ||
-            process.env.GEOAPIFY_API_KEY ||
-            "",
+        url: uploaded.url,
+        publicId: uploaded.publicId,
+        resourceType: uploaded.resourceType,
+        originalName: file.originalname,
+        mimeType: file.mimetype,
+        size: file.size,
+        uploadedAt: new Date(),
     };
+};
+
+const uploadLogo = (file) => uploadZoneImage(file, "taxi/zones/logo");
+const uploadQuotationHeader = (file) => uploadZoneImage(file, "taxi/zones/quotation-header");
+
+const snapshotLogo = (logo) => (logo?.url ? { url: logo.url, publicId: logo.publicId || "" } : null);
+
+const destroyLogo = async (logo) => {
+    if (!logo?.url) return;
+    await destroyByUrl(logo.url, logo.publicId || undefined);
+};
+
+const canManageZones = (user) =>
+    Boolean(user?.isSuperAdmin) ||
+    userHasPermission(user?.permissions, ["zones.view", "zones.create", "zones.edit"]);
+
+/** Bank and tax details are only returned to users with zone access. */
+const publicZone = (zone, user) => {
+    const obj = typeof zone?.toObject === "function" ? zone.toObject() : { ...zone };
+    if (canManageZones(user)) {
+        obj.companyDetails = mergeFields(obj.companyDetails, COMPANY_FIELDS);
+        obj.bankDetails = mergeFields(obj.bankDetails, BANK_FIELDS);
+        obj.logo = obj.logo?.url ? obj.logo : emptyLogo();
+        obj.quotationHeader = obj.quotationHeader?.url ? obj.quotationHeader : emptyLogo();
+        return obj;
+    }
+    delete obj.companyDetails;
+    delete obj.bankDetails;
+    delete obj.logo;
+    delete obj.quotationHeader;
+    return obj;
+};
+
+const handleSaveError = (error, res, next) => {
+    if (error?.code === 11000) {
+        return res.status(409).json({ success: false, message: "Zone name already exists" });
+    }
+    if (error?.status === 400) {
+        return res.status(400).json({ success: false, message: error.message });
+    }
+    return next(error);
 };
 
 const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -27,22 +149,11 @@ const parsePagination = (page, limit) => {
     return { pageNum, limitNum, skip };
 };
 
-const normalizePolygon = (raw) => {
-    if (!Array.isArray(raw)) return null;
-    const points = [];
-    for (const p of raw) {
-        if (!p || typeof p !== "object") continue;
-        const lat = Number(p.lat ?? p.latitude);
-        const lng = Number(p.lng ?? p.lon ?? p.longitude);
-        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
-        if (lat < -90 || lat > 90 || lng < -180 || lng > 180) continue;
-        points.push({ lat, lng });
-    }
-    return points.length >= 3 ? points : null;
-};
-
 const normalizeEmployeeIds = async (raw) => {
     if (raw == null) return [];
+    if (typeof raw === "string" && raw.trim().startsWith("[")) {
+        raw = parseJsonField(raw, "assigned employees");
+    }
     const list = Array.isArray(raw) ? raw : [raw];
     const ids = [];
     const seen = new Set();
@@ -62,40 +173,46 @@ const populateZone = (q) =>
 
 // POST /admin/zones/create
 const createZone = async (req, res, next) => {
+    const logoFile = req.files?.logo?.[0];
+    const headerFile = req.files?.quotationHeader?.[0];
+    let logo = null;
+    let quotationHeader = null;
+    let created = false;
     try {
-        const { name, description, color, polygon, assignedEmployees } = req.body || {};
+        const body = req.body || {};
+        const { name, assignedEmployees } = body;
 
         if (!name || !String(name).trim()) {
             return res.status(400).json({ success: false, message: "Zone name is required" });
         }
 
-        const poly = normalizePolygon(polygon);
-        if (!poly) {
-            return res.status(400).json({
-                success: false,
-                message:
-                    "Finish the zone on the map: draw at least 3 corners, then click Finish",
-            });
-        }
-
+        const zoneName = String(name).trim();
+        const companyDetails = withZoneDisplayName(parseCompanyDetails(body.companyDetails), zoneName);
+        const bankDetails = parseBankDetails(body.bankDetails);
         const employees = await normalizeEmployeeIds(assignedEmployees);
+        if (logoFile) logo = await uploadLogo(logoFile);
+        if (headerFile) quotationHeader = await uploadQuotationHeader(headerFile);
 
         const doc = await Zone.create({
-            name: String(name).trim(),
-            description: description != null ? String(description).trim() : "",
-            color: color != null && String(color).trim() ? String(color).trim() : "#2563EB",
-            polygon: poly,
+            name: zoneName,
             assignedEmployees: employees,
+            companyDetails,
+            ...(bankDetails ? { bankDetails } : {}),
+            ...(logo ? { logo } : {}),
+            ...(quotationHeader ? { quotationHeader } : {}),
             createdBy: req.user._id,
         });
+        created = true;
 
         const populated = await populateZone(Zone.findById(doc._id)).lean();
-        res.status(201).json({ success: true, data: populated });
+        res.status(201).json({ success: true, data: publicZone(populated, req.user) });
     } catch (error) {
-        if (error?.code === 11000) {
-            return res.status(409).json({ success: false, message: "Zone name already exists" });
-        }
-        next(error);
+        if (logo && !created) await destroyLogo(logo);
+        if (quotationHeader && !created) await destroyLogo(quotationHeader);
+        handleSaveError(error, res, next);
+    } finally {
+        if (logoFile) removeLocalFile(logoFile);
+        if (headerFile) removeLocalFile(headerFile);
     }
 };
 
@@ -124,7 +241,15 @@ const getZones = async (req, res, next) => {
         }
         if (search) {
             const rx = { $regex: escapeRegex(String(search)), $options: "i" };
-            filter.$or = [{ name: rx }, { description: rx }];
+            if (canManageZones(req.user)) {
+                filter.$or = [
+                    { name: rx },
+                    { "companyDetails.name": rx },
+                    { "companyDetails.gstNumber": rx },
+                ];
+            } else {
+                filter.name = rx;
+            }
         }
 
         const [total, rows] = await Promise.all([
@@ -136,7 +261,7 @@ const getZones = async (req, res, next) => {
 
         res.status(200).json({
             success: true,
-            data: rows,
+            data: rows.map((row) => publicZone(row, req.user)),
             pagination: {
                 total,
                 page: pageNum,
@@ -161,7 +286,7 @@ const getZoneById = async (req, res, next) => {
             return res.status(404).json({ success: false, message: "Zone not found" });
         }
 
-        res.status(200).json({ success: true, data: doc });
+        res.status(200).json({ success: true, data: publicZone(doc, req.user) });
     } catch (error) {
         next(error);
     }
@@ -169,12 +294,18 @@ const getZoneById = async (req, res, next) => {
 
 // PATCH /admin/zones/update/:id
 const updateZone = async (req, res, next) => {
+    const logoFile = req.files?.logo?.[0];
+    const headerFile = req.files?.quotationHeader?.[0];
+    let newLogo = null;
+    let newHeader = null;
+    let saved = false;
     try {
         if (!odm.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ success: false, message: "Invalid zone ID format" });
         }
 
-        const { name, description, color, polygon, assignedEmployees } = req.body || {};
+        const body = req.body || {};
+        const { name, assignedEmployees } = body;
         const doc = await Zone.findById(req.params.id);
         if (!doc) {
             return res.status(404).json({ success: false, message: "Zone not found" });
@@ -186,35 +317,52 @@ const updateZone = async (req, res, next) => {
             }
             doc.name = String(name).trim();
         }
-        if (description != null) {
-            doc.description = String(description).trim();
-        }
-        if (color != null && String(color).trim()) {
-            doc.color = String(color).trim();
-        }
-        if (polygon != null) {
-            const poly = normalizePolygon(polygon);
-            if (!poly) {
-                return res.status(400).json({
-                    success: false,
-                    message:
-                        "Zone polygon must have at least 3 corners. Click Finish after drawing.",
-                });
-            }
-            doc.polygon = poly;
-        }
         if (assignedEmployees != null) {
             doc.assignedEmployees = await normalizeEmployeeIds(assignedEmployees);
         }
 
-        await doc.save();
-        const populated = await populateZone(Zone.findById(doc._id)).lean();
-        res.status(200).json({ success: true, data: populated });
-    } catch (error) {
-        if (error?.code === 11000) {
-            return res.status(409).json({ success: false, message: "Zone name already exists" });
+        const companyDetails = parseCompanyDetails(body.companyDetails, doc.companyDetails);
+        if (companyDetails) doc.companyDetails = companyDetails;
+        doc.companyDetails = withZoneDisplayName(doc.companyDetails, doc.name);
+        const bankDetails = parseBankDetails(body.bankDetails, doc.bankDetails);
+        if (bankDetails) doc.bankDetails = bankDetails;
+
+        const oldLogo = snapshotLogo(doc.logo);
+        let replaceLogo = false;
+        if (logoFile) {
+            newLogo = await uploadLogo(logoFile);
+            doc.logo = newLogo;
+            replaceLogo = true;
+        } else if (["1", "true"].includes(String(body.removeLogo ?? ""))) {
+            doc.logo = emptyLogo();
+            replaceLogo = true;
         }
-        next(error);
+
+        const oldHeader = snapshotLogo(doc.quotationHeader);
+        let replaceHeader = false;
+        if (headerFile) {
+            newHeader = await uploadQuotationHeader(headerFile);
+            doc.quotationHeader = newHeader;
+            replaceHeader = true;
+        } else if (["1", "true"].includes(String(body.removeQuotationHeader ?? ""))) {
+            doc.quotationHeader = emptyLogo();
+            replaceHeader = true;
+        }
+
+        await doc.save();
+        saved = true;
+        if (replaceLogo) await destroyLogo(oldLogo);
+        if (replaceHeader) await destroyLogo(oldHeader);
+
+        const populated = await populateZone(Zone.findById(doc._id)).lean();
+        res.status(200).json({ success: true, data: publicZone(populated, req.user) });
+    } catch (error) {
+        if (newLogo && !saved) await destroyLogo(newLogo);
+        if (newHeader && !saved) await destroyLogo(newHeader);
+        handleSaveError(error, res, next);
+    } finally {
+        if (logoFile) removeLocalFile(logoFile);
+        if (headerFile) removeLocalFile(headerFile);
     }
 };
 
@@ -242,7 +390,7 @@ const changeZoneStatus = async (req, res, next) => {
 
         res.status(200).json({
             success: true,
-            data: doc,
+            data: publicZone(doc, req.user),
             message: `Zone marked as ${status}`,
         });
     } catch (error) {
@@ -262,211 +410,10 @@ const deleteZone = async (req, res, next) => {
             return res.status(404).json({ success: false, message: "Zone not found" });
         }
 
+        await destroyLogo(doc.logo);
+        await destroyLogo(doc.quotationHeader);
+
         res.status(200).json({ success: true, message: "Zone deleted successfully" });
-    } catch (error) {
-        next(error);
-    }
-};
-
-/**
- * GET /admin/zones/geocode?q=
- * Search order: Google Places/Geocoding → Geoapify → Nominatim.
- * Google shows business / registered places; OSM alone often misses them.
- */
-const geocodeSearch = async (req, res, next) => {
-    try {
-        const q = String(req.query.q || "").trim();
-        if (q.length < 2) {
-            return res.status(400).json({
-                success: false,
-                message: "Search query must be at least 2 characters",
-            });
-        }
-
-        const keys = await getMapsKeys();
-
-        // 1) Google Places Text + Geocoding (best for Google-registered places)
-        if (keys.google) {
-            const placeUrl = new URL(
-                "https://maps.googleapis.com/maps/api/place/textsearch/json"
-            );
-            placeUrl.searchParams.set("query", q);
-            placeUrl.searchParams.set("region", "in");
-            placeUrl.searchParams.set("key", keys.google);
-
-            const placeResp = await fetch(placeUrl.toString());
-            const placeJson = await placeResp.json().catch(() => ({}));
-
-            if (placeJson.status === "OK" || placeJson.status === "ZERO_RESULTS") {
-                const results = (placeJson.results || [])
-                    .map((item) => ({
-                        label:
-                            item.formatted_address ||
-                            item.name ||
-                            q,
-                        name: item.name || "",
-                        lat: Number(item.geometry?.location?.lat),
-                        lng: Number(item.geometry?.location?.lng),
-                        city: "",
-                        state: "",
-                    }))
-                    .filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng));
-
-                if (results.length) {
-                    return res.status(200).json({
-                        success: true,
-                        provider: "google_places",
-                        data: results.slice(0, 8),
-                    });
-                }
-            } else if (
-                placeJson.status &&
-                !["ZERO_RESULTS", "OK"].includes(placeJson.status)
-            ) {
-                // Places failed (billing/key) — try Geocoding before giving up
-                const geoUrl = new URL(
-                    "https://maps.googleapis.com/maps/api/geocode/json"
-                );
-                geoUrl.searchParams.set("address", q);
-                geoUrl.searchParams.set("region", "in");
-                geoUrl.searchParams.set("components", "country:IN");
-                geoUrl.searchParams.set("key", keys.google);
-
-                const geoResp = await fetch(geoUrl.toString());
-                const geoJson = await geoResp.json().catch(() => ({}));
-                if (geoJson.status === "OK") {
-                    const results = (geoJson.results || [])
-                        .map((item) => ({
-                            label: item.formatted_address || q,
-                            lat: Number(item.geometry?.location?.lat),
-                            lng: Number(item.geometry?.location?.lng),
-                            city: "",
-                            state: "",
-                        }))
-                        .filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng));
-                    if (results.length) {
-                        return res.status(200).json({
-                            success: true,
-                            provider: "google_geocoding",
-                            data: results.slice(0, 8),
-                        });
-                    }
-                }
-                return res.status(502).json({
-                    success: false,
-                    message:
-                        placeJson.error_message ||
-                        `Google Maps error: ${placeJson.status}. Enable Places API + billing, or check the key in API Keys.`,
-                });
-            } else {
-                // ZERO_RESULTS from Places — try Geocoding once
-                const geoUrl = new URL(
-                    "https://maps.googleapis.com/maps/api/geocode/json"
-                );
-                geoUrl.searchParams.set("address", q);
-                geoUrl.searchParams.set("region", "in");
-                geoUrl.searchParams.set("components", "country:IN");
-                geoUrl.searchParams.set("key", keys.google);
-                const geoResp = await fetch(geoUrl.toString());
-                const geoJson = await geoResp.json().catch(() => ({}));
-                if (geoJson.status === "OK") {
-                    const results = (geoJson.results || [])
-                        .map((item) => ({
-                            label: item.formatted_address || q,
-                            lat: Number(item.geometry?.location?.lat),
-                            lng: Number(item.geometry?.location?.lng),
-                            city: "",
-                            state: "",
-                        }))
-                        .filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng));
-                    if (results.length) {
-                        return res.status(200).json({
-                            success: true,
-                            provider: "google_geocoding",
-                            data: results.slice(0, 8),
-                        });
-                    }
-                }
-            }
-        }
-
-        // 2) Geoapify
-        if (keys.geoapify) {
-            const url = new URL("https://api.geoapify.com/v1/geocode/search");
-            url.searchParams.set("text", q);
-            url.searchParams.set("limit", "8");
-            url.searchParams.set("filter", "countrycode:in");
-            url.searchParams.set("bias", "countrycode:in");
-            url.searchParams.set("apiKey", keys.geoapify);
-
-            const resp = await fetch(url.toString());
-            if (resp.ok) {
-                const json = await resp.json();
-                const features = Array.isArray(json.features) ? json.features : [];
-                const results = features
-                    .map((f) => {
-                        const props = f.properties || {};
-                        const [lng, lat] = f.geometry?.coordinates || [];
-                        return {
-                            label: props.formatted || props.name || q,
-                            lat: Number(lat),
-                            lng: Number(lng),
-                            city: props.city || props.county || "",
-                            state: props.state || "",
-                        };
-                    })
-                    .filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng));
-                if (results.length) {
-                    return res.status(200).json({
-                        success: true,
-                        provider: "geoapify",
-                        data: results,
-                    });
-                }
-            }
-        }
-
-        // 3) Nominatim free fallback (OpenStreetMap — not Google listings)
-        const nomUrl = new URL("https://nominatim.openstreetmap.org/search");
-        nomUrl.searchParams.set("q", q);
-        nomUrl.searchParams.set("format", "jsonv2");
-        nomUrl.searchParams.set("limit", "8");
-        nomUrl.searchParams.set("countrycodes", "in");
-        nomUrl.searchParams.set("addressdetails", "1");
-        nomUrl.searchParams.set("dedupe", "1");
-
-        const resp = await fetch(nomUrl.toString(), {
-            headers: {
-                "User-Agent": "TruewayTaxisCRM/1.0 (zone-admin)",
-                Accept: "application/json",
-            },
-        });
-        if (!resp.ok) {
-            return res.status(502).json({
-                success: false,
-                message:
-                    "Map search unavailable. Add a Google Maps API key in Settings → API Keys for Google places.",
-            });
-        }
-        const json = await resp.json();
-        const results = (Array.isArray(json) ? json : [])
-            .map((item) => ({
-                label: item.display_name || q,
-                lat: Number(item.lat),
-                lng: Number(item.lon),
-                city: item.address?.city || item.address?.town || item.address?.village || "",
-                state: item.address?.state || "",
-            }))
-            .filter((r) => Number.isFinite(r.lat) && Number.isFinite(r.lng));
-
-        res.status(200).json({
-            success: true,
-            provider: "nominatim",
-            data: results,
-            hint: keys.google
-                ? undefined
-                : "For Google-registered shops/places, add Google Maps API key in API Keys settings.",
-        });
     } catch (error) {
         next(error);
     }
@@ -479,5 +426,4 @@ module.exports = {
     updateZone,
     changeZoneStatus,
     deleteZone,
-    geocodeSearch,
 };

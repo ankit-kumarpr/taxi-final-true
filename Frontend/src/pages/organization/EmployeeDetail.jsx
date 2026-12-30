@@ -238,14 +238,10 @@ export default function EmployeeDetail() {
                     key={z._id || z.id}
                     className="flex items-center gap-2.5 rounded-lg border border-border bg-surface-muted px-3 py-2.5"
                   >
-                    <span
-                      className="inline-block h-3 w-3 rounded-sm shrink-0 ring-1 ring-black/10"
-                      style={{ background: z.color || '#2563EB' }}
-                    />
                     <div className="min-w-0 flex-1">
                       <p className="text-[13px] font-medium text-text truncate">{z.name}</p>
-                      {z.description ? (
-                        <p className="text-[11px] text-text-secondary truncate">{z.description}</p>
+                      {z.companyDetails?.name && z.companyDetails.name !== z.name ? (
+                        <p className="text-[11px] text-text-secondary truncate">{z.companyDetails.name}</p>
                       ) : null}
                     </div>
                     <StatusBadge status={z.status || 'ACTIVE'} />

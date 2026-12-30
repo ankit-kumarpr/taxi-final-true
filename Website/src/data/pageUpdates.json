@@ -1,0 +1,38 @@
+{
+  "/": {
+    "hash": "59caabea1d23d2a8",
+    "updatedAt": "2026-12-28T12:38:10.193Z"
+  },
+  "/about": {
+    "hash": "d5ed1ff3c98e857b",
+    "updatedAt": "2026-12-28T12:29:49.812Z"
+  },
+  "/fleet": {
+    "hash": "089c5f00ef2128ff",
+    "updatedAt": "2026-12-28T12:34:01.365Z"
+  },
+  "/tour-packages": {
+    "hash": "5a60a9b90272b66c",
+    "updatedAt": "2026-12-28T12:38:10.193Z"
+  },
+  "/contact": {
+    "hash": "743ab7ca6e6bcd6c",
+    "updatedAt": "2026-12-28T12:29:49.812Z"
+  },
+  "/blog": {
+    "hash": "63e19945164a8b17",
+    "updatedAt": "2026-12-28T12:38:08.867Z"
+  },
+  "/faq": {
+    "hash": "f132aebfac94332a",
+    "updatedAt": "2026-12-28T12:29:49.808Z"
+  },
+  "/privacy-policy": {
+    "hash": "f3ef629d52e9c450",
+    "updatedAt": "2026-12-28T12:29:49.812Z"
+  },
+  "/terms": {
+    "hash": "81b07b8718632672",
+    "updatedAt": "2026-12-28T12:29:49.789Z"
+  }
+}

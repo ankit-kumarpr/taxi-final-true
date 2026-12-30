@@ -74,7 +74,7 @@ export default function CustomersList() {
     try {
       if (kind === 'excel') await exportCustomersExcel(buildFilterParams())
       else await exportCustomersPdf(buildFilterParams())
-      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success')
+      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success', { toast: true })
     } catch (err) {
       addToast(err.message || 'Export failed', 'error')
     } finally {

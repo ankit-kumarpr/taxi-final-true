@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Plus, Pencil, Trash2 } from 'lucide-react'
+import { Plus, Pencil, Trash2, Car } from 'lucide-react'
 import PageHeader from '../../components/ui/PageHeader'
 import SearchInput from '../../components/ui/SearchInput'
 import StatusToggle from '../../components/ui/StatusToggle'
@@ -9,6 +9,8 @@ import EmptyState from '../../components/ui/EmptyState'
 import Modal from '../../components/ui/Modal'
 import FormField from '../../components/ui/FormField'
 import Pagination from '../../components/ui/Pagination'
+import ImageField from '../../components/website/ImageField'
+import { toImagePayload, uploadImage } from '../../components/website/websiteForm'
 import { useAuth } from '../../context/AuthContext'
 import { useToast } from '../../context/ToastContext'
 import { useListQuery } from '../../hooks/useListQuery'
@@ -18,7 +20,10 @@ import {
   updateCarCategory,
   deleteCarCategory,
   changeCarCategoryStatus,
+  uploadCarCategoryImage,
 } from '../../api/carCategories'
+
+const emptyForm = () => ({ name: '', description: '', image: { image: null, file: null } })
 
 export default function CarCategories() {
   const { can } = useAuth()
@@ -30,7 +35,7 @@ export default function CarCategories() {
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
   const [editing, setEditing] = useState(null)
-  const [form, setForm] = useState({ name: '', description: '' })
+  const [form, setForm] = useState(emptyForm)
   const [saving, setSaving] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState(null)
 
@@ -65,13 +70,17 @@ export default function CarCategories() {
 
   const openCreate = () => {
     setEditing(null)
-    setForm({ name: '', description: '' })
+    setForm(emptyForm())
     setModalOpen(true)
   }
 
   const openEdit = (row) => {
     setEditing(row)
-    setForm({ name: row.name || '', description: row.description || '' })
+    setForm({
+      name: row.name || '',
+      description: row.description || '',
+      image: { image: row.image?.url ? row.image : null, file: null },
+    })
     setModalOpen(true)
   }
 
@@ -82,9 +91,15 @@ export default function CarCategories() {
     }
     setSaving(true)
     try {
+      let image = form.image.image
+      if (form.image.file) {
+        image = await uploadImage(uploadCarCategoryImage, form.image.file)
+        setForm((f) => ({ ...f, image: { image, file: null } }))
+      }
       const payload = {
         name: form.name.trim(),
         description: form.description.trim(),
+        image: toImagePayload(image),
       }
       if (editing) {
         await updateCarCategory(editing._id || editing.id, payload)
@@ -141,7 +156,7 @@ export default function CarCategories() {
             <table className="w-full min-w-[560px]">
               <thead>
                 <tr className="border-b border-border bg-surface-muted">
-                  {['Sr. No.', 'Name', 'Description', 'Status', 'Actions'].map((h) => (
+                  {['Sr. No.', 'Image', 'Name', 'Description', 'Status', 'Actions'].map((h) => (
                     <th
                       key={h}
                       className="px-4 py-2.5 text-left text-[11px] font-semibold text-text-secondary uppercase tracking-wide"
@@ -156,6 +171,23 @@ export default function CarCategories() {
                   <tr key={row._id || row.id} className="border-b border-border last:border-0 hover:bg-surface-muted">
                     <td className="px-4 py-3 text-[12px] font-medium text-text-secondary w-16">
                       {(page - 1) * limit + index + 1}
+                    </td>
+                    <td className="px-4 py-3 w-24">
+                      {row.image?.url ? (
+                        <img
+                          src={row.image.url}
+                          alt={row.name}
+                          loading="lazy"
+                          className="h-10 w-16 rounded-md border border-border object-cover bg-surface-muted"
+                        />
+                      ) : (
+                        <div
+                          className="h-10 w-16 rounded-md border border-border bg-surface-muted flex items-center justify-center text-text-secondary"
+                          title="No image"
+                        >
+                          <Car size={16} />
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-[13px] font-medium text-primary">{row.name}</td>
                     <td className="px-4 py-3 text-[12px] text-text-secondary max-w-xs truncate">
@@ -218,6 +250,7 @@ export default function CarCategories() {
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editing ? 'Edit Car Category' : 'Add Car Category'}
+        size="lg"
         footer={
           <>
             <button type="button" className="btn btn-secondary" onClick={() => setModalOpen(false)}>
@@ -243,9 +276,15 @@ export default function CarCategories() {
               className="form-input min-h-[80px]"
               value={form.description}
               onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-              placeholder="Optional note"
+              placeholder="Shown on the website fleet card"
             />
           </FormField>
+          <ImageField
+            label="Image (optional)"
+            value={form.image}
+            onChange={(image) => setForm((f) => ({ ...f, image }))}
+            disabled={saving}
+          />
         </div>
       </Modal>
 

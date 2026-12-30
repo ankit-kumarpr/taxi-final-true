@@ -22,12 +22,24 @@ const {
     getRazorpayConfig,
 } = require("../utils/razorpayClient");
 const QRCode = require("qrcode");
-const Company = require("../models/Company");
+const { getLeadCompany } = require("../utils/leadCompany");
 const { sendMailWithAttachment, getSmtpConfig } = require("../utils/mailer");
 const {
     buildBookingConfirmMessages,
     buildAssignmentMessages,
 } = require("../utils/bookingMessages");
+const {
+    logSms,
+    sendBookingConfirmationSms,
+    sendDriverDetailsSms,
+    sendCustomerDetailsSms,
+} = require("../utils/bookingSms");
+const {
+    queueBookingConfirmedWhatsApp,
+    queueDriverDetailsWhatsApp,
+    queueTripCompletedWhatsApp,
+} = require("../utils/bookingWhatsApp");
+const { loadTripExtras } = require("../utils/tripExtras");
 const { calcTotalDays } = require("../utils/travelDates");
 const {
     applyOtherChargesFromBody,
@@ -1099,15 +1111,15 @@ const buildBookingPayload = ({
     };
 };
 
-const getCompanyDoc = async () => {
+const getCompanyDoc = async (leadRef) => {
     try {
-        return await Company.findOne({ key: "default" }).lean();
+        return await getLeadCompany(leadRef);
     } catch {
         return null;
     }
 };
 
-const sendBookingConfirmEmail = async ({ booking, payments = [] }) => {
+const sendBookingConfirmEmail = async ({ booking, payments = [], pdfBuffer = null, pdfFilename = "" }) => {
     const to = String(booking.customerEmail || "").trim().toLowerCase();
     if (!to) {
         return { sent: false, reason: "Customer email missing" };
@@ -1116,7 +1128,7 @@ const sendBookingConfirmEmail = async ({ booking, payments = [] }) => {
     if (!smtp.configured) {
         return { sent: false, reason: "Email not configured" };
     }
-    const company = await getCompanyDoc();
+    const company = await getCompanyDoc(booking.lead);
     const msgs = buildBookingConfirmMessages({
         companyName: company?.name || "",
         companyPhone: company?.phone || "",
@@ -1127,6 +1139,7 @@ const sendBookingConfirmEmail = async ({ booking, payments = [] }) => {
         travelEndDate: booking.travelEndDate,
         pickupAddress: booking.pickupAddress,
         dropAddress: booking.dropAddress,
+        tripExtras: await loadTripExtras(booking.lead),
         vehicleType: booking.vehicleType,
         totalAmount: booking.totalAmount,
         totalReceived: booking.totalReceived,
@@ -1143,8 +1156,17 @@ const sendBookingConfirmEmail = async ({ booking, payments = [] }) => {
         to,
         subject: msgs.emailSubject,
         text: msgs.email,
+        attachments: pdfBuffer
+            ? [
+                  {
+                      filename: pdfFilename || `${booking.uniqueId || "boarding-pass"}.pdf`,
+                      content: pdfBuffer,
+                      contentType: "application/pdf",
+                  },
+              ]
+            : [],
     });
-    return { sent: true, messageId: info.messageId || "", to };
+    return { sent: true, messageId: info.messageId || "", to, pdfAttached: Boolean(pdfBuffer) };
 };
 
 const confirmBooking = async (req, res, next) => {
@@ -1284,9 +1306,29 @@ const confirmBooking = async (req, res, next) => {
             userId: req.user?._id,
         });
 
+        let boardingPassPdf = null;
+        try {
+            const { buildBoardingPassForBooking } = require("../utils/boardingPassPdf");
+            boardingPassPdf = await buildBoardingPassForBooking(booking);
+        } catch (pdfErr) {
+            await logLeadActivity({
+                leadId: lead._id,
+                type: "BOOKING",
+                title: "Boarding pass PDF failed",
+                message: pdfErr.message || "Could not build boarding pass",
+                meta: { reason: pdfErr.message || "" },
+                userId: req.user?._id,
+            });
+        }
+
         let confirmEmail = { sent: false };
         try {
-            confirmEmail = await sendBookingConfirmEmail({ booking, payments });
+            confirmEmail = await sendBookingConfirmEmail({
+                booking,
+                payments,
+                pdfBuffer: boardingPassPdf?.buffer || null,
+                pdfFilename: boardingPassPdf?.filename || "",
+            });
             await logLeadActivity({
                 leadId: lead._id,
                 type: "BOOKING",
@@ -1311,6 +1353,30 @@ const confirmBooking = async (req, res, next) => {
             });
         }
 
+        let confirmSms = { sent: false };
+        try {
+            confirmSms = await sendBookingConfirmationSms(booking, {
+                leadId: lead._id,
+                userId: req.user?._id,
+            });
+            await logSms(lead._id, "Booking confirmation SMS", confirmSms, req.user?._id);
+        } catch (smsErr) {
+            confirmSms = { sent: false, queued: false, reason: smsErr.message || "SMS failed" };
+            await logSms(lead._id, "Booking confirmation SMS", confirmSms, req.user?._id);
+        }
+
+        let confirmWhatsApp = { queued: false, sent: false };
+        try {
+            confirmWhatsApp = await queueBookingConfirmedWhatsApp(booking, {
+                leadId: lead._id,
+                userId: req.user?._id,
+            });
+            await logSms(lead._id, "Booking confirmation WhatsApp", confirmWhatsApp, req.user?._id);
+        } catch (waErr) {
+            confirmWhatsApp = { sent: false, queued: false, reason: waErr.message || "WhatsApp failed" };
+            await logSms(lead._id, "Booking confirmation WhatsApp", confirmWhatsApp, req.user?._id);
+        }
+
         await notifyAdmins("BOOKINGS", {
             title: "Booking confirmed",
             message: `${booking.uniqueId || booking.code} — ${lead.name || lead.uniqueId || ""}`,
@@ -1332,6 +1398,8 @@ const confirmBooking = async (req, res, next) => {
                 booking,
                 payments,
                 confirmEmail,
+                confirmSms,
+                confirmWhatsApp,
                 paymentSummary: {
                     totalAmount: booking.totalAmount,
                     totalReceived: booking.totalReceived,
@@ -1583,7 +1651,7 @@ const assignFleet = async (req, res, next) => {
             userId: req.user?._id,
         });
 
-        const company = await getCompanyDoc();
+        const company = await getCompanyDoc(booking.lead);
         const msgs = buildAssignmentMessages({
             companyName: company?.name || "",
             companyPhone: company?.phone || "",
@@ -1595,6 +1663,7 @@ const assignFleet = async (req, res, next) => {
             pickupAddress: booking.pickupAddress,
             pickupTime: booking.pickupTime,
             dropAddress: booking.dropAddress,
+            tripExtras: await loadTripExtras(booking.lead),
             driverName: driver.name,
             driverPhone: driver.phone,
             vehicleNumber: vehicle.vehicleNumber,
@@ -1664,51 +1733,47 @@ const assignFleet = async (req, res, next) => {
         const waText = isReassign
             ? `${msgs.whatsapp}\n\nAssignment updated. Reason: ${changeReason}`
             : msgs.whatsapp;
-        const smsText = isReassign
-            ? `Booking ${booking.uniqueId || ""} updated: Driver ${driver.name} ${driver.phone}, Vehicle ${
-                  vehicle.vehicleNumber
-              }. Reason: ${changeReason}`.slice(0, 160)
-            : msgs.sms;
-
         if (notifyWhatsApp) {
-            if (phone.length === 10) {
-                const shareUrl = `https://wa.me/91${phone}?text=${encodeURIComponent(waText)}`;
-                notifications.whatsapp = {
-                    sent: true,
-                    shareUrl,
-                    recipient: phone,
-                    mode: "manual_link",
-                    auto: true,
-                };
-            } else {
-                notifications.whatsapp = {
-                    sent: false,
-                    reason: "Valid 10-digit mobile required",
-                };
+            try {
+                notifications.whatsapp = await queueDriverDetailsWhatsApp({
+                    booking,
+                    driver,
+                    vehicle,
+                    leadId: lead._id,
+                    userId: req.user?._id,
+                });
+            } catch (waErr) {
+                notifications.whatsapp = { sent: false, queued: false, reason: waErr.message || "WhatsApp failed" };
             }
+        } else {
+            notifications.whatsapp = { sent: false, queued: false, reason: "WhatsApp skipped by request" };
         }
 
         if (notifySms) {
-            if (phone.length === 10) {
-                const shareUrl = `sms:+91${phone}?body=${encodeURIComponent(smsText)}`;
-                notifications.sms = {
-                    sent: true,
-                    shareUrl,
-                    message: smsText,
-                    recipient: phone,
-                    mode: "manual_link",
-                    auto: true,
-                    note:
-                        process.env.SMS_API_KEY || process.env.SMS_PROVIDER_URL
-                            ? "Open SMS link or use provider"
-                            : "SMS gateway not configured — use share link",
-                };
-            } else {
-                notifications.sms = {
-                    sent: false,
-                    reason: "Valid 10-digit mobile required",
-                };
+            try {
+                notifications.sms = await sendDriverDetailsSms({
+                    booking,
+                    driver,
+                    vehicle,
+                    leadId: lead._id,
+                    userId: req.user?._id,
+                });
+            } catch (smsErr) {
+                notifications.sms = { sent: false, queued: false, reason: smsErr.message || "SMS failed" };
             }
+            try {
+                notifications.driverSms = await sendCustomerDetailsSms({
+                    booking,
+                    driver,
+                    leadId: lead._id,
+                    userId: req.user?._id,
+                });
+            } catch (smsErr) {
+                notifications.driverSms = { sent: false, queued: false, reason: smsErr.message || "SMS failed" };
+            }
+        } else {
+            notifications.sms = { sent: false, reason: "SMS skipped by request" };
+            notifications.driverSms = { sent: false, reason: "SMS skipped by request" };
         }
 
         await logLeadActivity({
@@ -1722,16 +1787,23 @@ const assignFleet = async (req, res, next) => {
                         : `Email: ${notifications.email.reason || "failed"}`
                     : "Email off",
                 notifyWhatsApp
-                    ? notifications.whatsapp.sent
-                        ? "WhatsApp link ready"
+                    ? notifications.whatsapp.queued
+                        ? "WhatsApp queued"
                         : notifications.whatsapp.reason
                     : "WhatsApp off",
                 notifySms
-                    ? notifications.sms.sent
-                        ? "SMS link ready"
-                        : notifications.sms.reason
+                    ? notifications.sms.queued
+                        ? "Customer SMS queued"
+                        : `Customer SMS: ${notifications.sms.reason || "failed"}`
                     : "SMS off",
-            ].join(" · "),
+                notifySms
+                    ? notifications.driverSms?.queued
+                        ? "Driver SMS queued"
+                        : `Driver SMS: ${notifications.driverSms?.reason || "failed"}`
+                    : null,
+            ]
+                .filter(Boolean)
+                .join(" · "),
             meta: notifications,
             userId: req.user?._id,
         });
@@ -1766,6 +1838,23 @@ const assignFleet = async (req, res, next) => {
         if (error.status) {
             return res.status(error.status).json({ success: false, message: error.message });
         }
+        next(error);
+    }
+};
+
+const downloadBoardingPass = async (req, res, next) => {
+    try {
+        const lead = await findLeadByCode(req.params.code);
+        if (!lead) return res.status(404).json({ success: false, message: "Lead not found" });
+        if (!lead.booking) {
+            return res.status(404).json({ success: false, message: "No booking for this lead" });
+        }
+        const { buildBoardingPassForBooking } = require("../utils/boardingPassPdf");
+        const built = await buildBoardingPassForBooking(lead.booking);
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", `attachment; filename="${built.filename}"`);
+        return res.send(built.buffer);
+    } catch (error) {
         next(error);
     }
 };
@@ -2063,7 +2152,7 @@ const sendPaymentQr = async (req, res, next) => {
             errorCorrectionLevel: "M",
         });
 
-        const company = await Company.findOne({ key: "default" }).lean();
+        const company = await getCompanyDoc(lead._id);
         const companyName = company?.name || "Trueway Taxis";
         const amountLabel = `₹${amountInr}`;
         const textMsg = `${companyName}: Please pay ${amountLabel} for ${
@@ -2262,7 +2351,7 @@ const createRazorpayOrder = async (req, res, next) => {
 
         let companyName = "Taxi CRM";
         try {
-            const company = await Company.findOne({ key: "default" }).lean();
+            const company = await getLeadCompany(lead._id);
             if (company?.name) companyName = company.name;
         } catch {
             /* ignore */
@@ -2565,6 +2654,19 @@ const completeTrip = async (req, res, next) => {
             userId: req.user?._id,
         });
 
+        let completeWhatsApp = { queued: false, sent: false };
+        try {
+            completeWhatsApp = await queueTripCompletedWhatsApp({
+                lead,
+                booking,
+                userId: req.user?._id,
+            });
+            await logSms(lead._id, "Trip completed WhatsApp", completeWhatsApp, req.user?._id);
+        } catch (waErr) {
+            completeWhatsApp = { sent: false, queued: false, reason: waErr.message || "WhatsApp failed" };
+            await logSms(lead._id, "Trip completed WhatsApp", completeWhatsApp, req.user?._id);
+        }
+
         await notifyAdmins("BOOKINGS", {
             title: "Trip completed",
             message: `${booking.uniqueId || booking.code} — ₹${summary.totalReceived || 0}`,
@@ -2585,6 +2687,7 @@ const completeTrip = async (req, res, next) => {
                 booking,
                 leadStatus: lead.status,
                 paymentSummary: summary,
+                whatsapp: completeWhatsApp,
             },
             message: "Trip completed — you can create an invoice now",
         });
@@ -2729,6 +2832,7 @@ module.exports = {
     updatePaymentRecord,
     getPaymentSummary,
     confirmBooking,
+    downloadBoardingPass,
     assignFleet,
     updateFleetDriverFare,
     startTrip,

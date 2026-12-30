@@ -15,7 +15,7 @@ export function sumExtras(toll, parking, other) {
   return Math.round((n(toll) + n(parking) + n(other)) * 100) / 100
 }
 
-/** Driver total fare = base + toll + parking + other */
+/** Driver total fare = driver fare + toll + parking + other */
 export function driverSettlementTotal(base, toll = 0, parking = 0, other = 0) {
   const extras = sumExtras(toll, parking, other)
   const b = Number(base)
@@ -177,7 +177,7 @@ function MiniMoney({ label, value, disabled, onChange, readOnly = false }) {
 }
 
 /**
- * Driver settlement: base + extras → Driver fare (total), advance, pending.
+ * Driver settlement: driver fare + extras → total fare, advance, pending.
  */
 export default function DriverFareFields({
   driverFare = '',
@@ -264,7 +264,7 @@ export default function DriverFareFields({
       {showFare ? (
         <div className="grid grid-cols-3 gap-2">
           <MiniMoney
-            label="Base"
+            label="Driver fare"
             value={driverFare}
             disabled={fareLocked}
             onChange={(v) => onChange?.({ driverFare: v })}
@@ -317,7 +317,7 @@ export default function DriverFareFields({
               Total fare
             </p>
             <p className="text-[11px] text-text-secondary tabular-nums mt-0.5">
-              Base {formatCurrency(baseN)}
+              Driver fare {formatCurrency(baseN)}
               {extras > 0 ? ` + extras ${formatCurrency(extras)}` : ''}
               {pending !== '' ? ` · Pending ${formatCurrency(pending)}` : ''}
             </p>
@@ -330,7 +330,7 @@ export default function DriverFareFields({
 
       {showFare && overTotal ? (
         <p className="text-[12px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-md px-2.5 py-1.5">
-          Base ({formatCurrency(Number(driverFare))}) is higher than complete fare (
+          Driver fare ({formatCurrency(Number(driverFare))}) is higher than complete fare (
           {formatCurrency(completeN)}). Margin goes{' '}
           <strong>−{formatCurrency(driverFareDeficit(driverFare, completeN))}</strong>.
         </p>

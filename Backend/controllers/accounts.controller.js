@@ -1,4 +1,5 @@
 const odm = require("../db/odm");
+const { TRIP_EXTRAS_FIELDS, pickTripExtras } = require("../utils/tripExtras");
 const XLSX = require("xlsx");
 const PDFDocument = require("pdfkit");
 const PaymentRecord = require("../models/PaymentRecord");
@@ -1873,6 +1874,7 @@ const mapCompleteReportRow = (booking, paymentAgg = null) => {
         pickupTime: booking.pickupTime || "",
         pickupAddress: booking.pickupAddress || "",
         dropAddress: booking.dropAddress || "",
+        ...pickTripExtras(lead),
         travelType: booking.travelType || "",
         vehicleType: booking.vehicleType || "",
         totalDays: Number(booking.totalDays) || 1,
@@ -1966,11 +1968,14 @@ const fetchCompleteReportRows = async (query = {}) => {
         .populate({
             path: "lead",
             select:
-                "code uniqueId name phone email status convertedCustomer tollCharges parkingCharges otherCharges",
-            populate: {
-                path: "convertedCustomer",
-                select: "customerType uniqueId code",
-            },
+                `code uniqueId name phone email status convertedCustomer tollCharges parkingCharges otherCharges ${TRIP_EXTRAS_FIELDS}`,
+            populate: [
+                {
+                    path: "convertedCustomer",
+                    select: "customerType uniqueId code",
+                },
+                { path: "zone", select: "name" },
+            ],
         })
         .populate("quotation", "uniqueId code baseFare gstPercent gstAmount grandTotal")
         .populate("driver", "name phone code uniqueId")
@@ -2128,7 +2133,12 @@ const exportCompleteReportExcel = async (req, res, next) => {
             "Travel from": r.travelDate,
             "Travel to": r.travelEndDate,
             "Pickup time": r.pickupTime,
+            "Booking reference": r.bookingReference,
+            Zone: r.zoneName,
+            Passengers: r.passengers ?? "",
+            Luggage: r.luggage ?? "",
             Pickup: r.pickupAddress,
+            Stoppages: r.stoppages.join(", "),
             Drop: r.dropAddress,
             "Travel type": r.travelType,
             "Vehicle type": r.vehicleType,

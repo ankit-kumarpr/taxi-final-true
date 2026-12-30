@@ -25,6 +25,7 @@ import ConfirmationDialog from '../../components/ui/ConfirmationDialog'
 import Modal from '../../components/ui/Modal'
 import FormField from '../../components/ui/FormField'
 import BookingRowDetailsModal from '../../components/ui/BookingRowDetailsModal'
+import { BookingRefHint, StoppagesHint, TripExtrasHint } from '../../components/ui/TripExtras'
 import DriverFareFields, {
   driverFareBodyFromForm,
   driverFareDeficit,
@@ -293,7 +294,7 @@ export default function LeadsList() {
     try {
       if (kind === 'excel') await exportLeadsExcel(buildFilterParams())
       else await exportLeadsPdf(buildFilterParams())
-      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success')
+      addToast(kind === 'excel' ? 'Excel downloaded' : 'PDF downloaded', 'success', { toast: true })
     } catch (err) {
       addToast(err.message || 'Export failed', 'error')
     } finally {
@@ -544,7 +545,8 @@ export default function LeadsList() {
         addToast(
           invErr.message ||
             'Trip completed, but invoice failed. Create the invoice from the Completed list.',
-          'warning'
+          'warning',
+          { dialog: true }
         )
       }
       setDetailsTarget(null)
@@ -613,8 +615,19 @@ export default function LeadsList() {
     }
     setStatusSaving(true)
     try {
-      await changeLeadStatus(statusTarget.code, { status, reason: reason.trim(), notes: notes.trim() })
-      addToast('Lead status updated', 'success')
+      const statusJson = await changeLeadStatus(statusTarget.code, { status, reason: reason.trim(), notes: notes.trim() })
+      addToast(
+        status === 'CANCELLED' && (statusJson?.sms?.queued || statusJson?.whatsapp?.queued)
+          ? 'Booking cancelled · messages queued'
+          : 'Lead status updated',
+        'success'
+      )
+      if (status === 'CANCELLED' && statusJson?.sms && !statusJson.sms.queued) {
+        addToast(statusJson.sms.reason || 'Cancellation SMS was not queued', 'warning')
+      }
+      if (status === 'CANCELLED' && statusJson?.whatsapp && !statusJson.whatsapp.queued) {
+        addToast(statusJson.whatsapp.reason || 'Cancellation WhatsApp was not queued', 'warning')
+      }
       setStatusTarget(null)
       load()
       loadStats()
@@ -1002,6 +1015,7 @@ export default function LeadsList() {
                         <Link to={`/leads/${r.code}`} title={r.uniqueId || ''}>
                           {r.uniqueId || '—'}
                         </Link>
+                        <BookingRefHint value={r.bookingReference} />
                       </td>
                       <td className="px-2 py-2 min-w-0">
                         <Link
@@ -1037,12 +1051,14 @@ export default function LeadsList() {
                         {r.travelTime ? (
                           <p className="text-[10px] text-text-secondary">{r.travelTime}</p>
                         ) : null}
+                        <TripExtrasHint lead={r} />
                       </td>
                       <td
                         className="px-1.5 py-2 text-[11px] truncate"
                         title={r.pickupLocation || ''}
                       >
                         {r.pickupLocation || '—'}
+                        <StoppagesHint items={r.stoppages} />
                       </td>
                       <td
                         className="px-1.5 py-2 text-[11px] truncate"
@@ -1051,17 +1067,7 @@ export default function LeadsList() {
                         {r.dropLocation || '—'}
                       </td>
                       <td className="px-1.5 py-2 text-[11px] truncate" title={r.zone?.name || ''}>
-                        {r.zone?.name ? (
-                          <span className="inline-flex items-center gap-1 min-w-0 max-w-full">
-                            <span
-                              className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-                              style={{ backgroundColor: r.zone.color || '#2563EB' }}
-                            />
-                            <span className="truncate">{r.zone.name}</span>
-                          </span>
-                        ) : (
-                          '—'
-                        )}
+                        {r.zone?.name || '—'}
                       </td>
                       <td className="px-2 py-2 overflow-hidden align-middle">
                         <StatusBadge
@@ -1337,7 +1343,8 @@ export default function LeadsList() {
                       : json?.alreadyLinked
                         ? json.message || 'Already linked to customer'
                         : 'Lead converted to customer',
-                    json?.alreadyLinked && !json?.upgraded ? 'warning' : 'success'
+                    json?.alreadyLinked && !json?.upgraded ? 'warning' : 'success',
+                    { dialog: true }
                   )
                   setConvertTarget(null)
                   load()

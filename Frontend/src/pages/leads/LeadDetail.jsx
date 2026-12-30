@@ -36,6 +36,7 @@ import DriverFareFields, {
 } from '../../components/ui/DriverFareFields'
 import OtherChargesEditor from '../../components/ui/OtherChargesEditor'
 import OtherChargesList from '../../components/ui/OtherChargesList'
+import { StoppagesList, TripExtrasSummary } from '../../components/ui/TripExtras'
 import {
   hydrateOtherChargeItems,
   otherChargeItemsPayload,
@@ -64,6 +65,7 @@ import {
   duplicateQuotation,
   generateQuotationPdf,
   downloadQuotationPdf,
+  downloadBoardingPass,
   sendQuotation,
   acceptQuotation,
   rejectQuotation,
@@ -99,7 +101,6 @@ import { listCarCategories } from '../../api/carCategories'
 import { listVendors } from '../../api/vendors'
 import { listDrivers } from '../../api/drivers'
 import { listVehicles } from '../../api/vehicles'
-import { getCompany } from '../../api/company'
 import { calcTotalDays, formatCurrency, formatDate, formatDateTime, formatTravelRange } from '../../utils/format'
 import PaymentQrPanel from '../../components/ui/PaymentQrPanel'
 import { defaultSendChannels } from '../../utils/sendChannels'
@@ -278,7 +279,6 @@ export default function LeadDetail() {
     sms: '',
   })
   const [sendBusy, setSendBusy] = useState(false)
-  const [companyProfile, setCompanyProfile] = useState(null)
   const [carCategories, setCarCategories] = useState([])
 
   const [tripForm, setTripForm] = useState({
@@ -296,6 +296,7 @@ export default function LeadDetail() {
   const [tripSaving, setTripSaving] = useState(false)
 
   const [docFile, setDocFile] = useState(null)
+  const [docInputKey, setDocInputKey] = useState(0)
   const [docName, setDocName] = useState('')
   const [docUploading, setDocUploading] = useState(false)
 
@@ -543,22 +544,20 @@ export default function LeadDetail() {
     listCarCategories({ limit: 100, status: 'ACTIVE' })
       .then((j) => setCarCategories(Array.isArray(j.data) ? j.data : []))
       .catch(() => setCarCategories([]))
-    getCompany()
-      .then((json) => setCompanyProfile(json.data || null))
-      .catch(() => setCompanyProfile(null))
   }, [])
 
   const openSendModal = (q) => {
     const msgs = buildQuotationMessages({
-      companyName: companyProfile?.name || 'TrueWay Taxis',
-      companyPhone: companyProfile?.phone || '',
-      companyEmail: companyProfile?.email || '',
+      companyName: lead?.documentCompany?.name || 'TrueWay Taxis',
+      companyPhone: lead?.documentCompany?.phone || '',
+      companyEmail: lead?.documentCompany?.email || '',
       customerName: q.customerName || lead?.name || '',
       quotationNo: q.uniqueId || '',
       travelDate: q.travelDate,
       travelEndDate: q.travelEndDate,
       pickupAddress: q.pickupAddress || '',
       dropAddress: q.dropAddress || '',
+      tripExtras: lead,
       vehicleType: q.vehicleType || '',
       travelType: q.travelType || '',
       grandTotal: q.grandTotal,
@@ -724,6 +723,19 @@ export default function LeadDetail() {
     return bookingAmount
   }, [bookingAmount, payConfig, splitShares])
 
+  const totalGot = Number(paymentSummary?.totalReceived) || 0
+  const companyGot = Number(paymentSummary?.companyReceived) || 0
+  const needNow =
+    payConfig.paymentMode === 'BOTH'
+      ? Number(splitShares.companyNow) || Number(payForm.amount) || 0
+      : Number(requiredAdvancePreview) || Number(payForm.amount) || 0
+  const advancePaid =
+    totalGot > 0 &&
+    (Boolean(paymentSummary?.requiredAdvanceMet) ||
+      (payConfig.paymentMode === 'BOTH'
+        ? companyGot + 0.001 >= needNow && needNow > 0
+        : totalGot + 0.001 >= needNow && needNow > 0))
+
   const prefillBookingFromAccepted = useCallback(() => {
     const q = acceptedQuote
     const src = q || lead
@@ -780,7 +792,8 @@ export default function LeadDetail() {
           : json?.alreadyLinked
             ? json.message || 'Already linked to customer'
             : 'Lead converted to customer',
-        json?.alreadyLinked && !json?.upgraded ? 'warning' : 'success'
+        json?.alreadyLinked && !json?.upgraded ? 'warning' : 'success',
+        { dialog: true }
       )
       setConvertOpen(false)
       await refreshLead()
@@ -831,12 +844,23 @@ export default function LeadDetail() {
     }
     setStatusBusy(true)
     try {
-      await changeLeadStatus(lead.code, {
+      const statusJson = await changeLeadStatus(lead.code, {
         status: statusModal,
         reason: statusReason.trim(),
         notes: statusNotes.trim(),
       })
-      addToast('Status updated', 'success')
+      addToast(
+        statusModal === 'CANCELLED' && (statusJson?.sms?.queued || statusJson?.whatsapp?.queued)
+          ? 'Booking cancelled · messages queued'
+          : 'Status updated',
+        'success'
+      )
+      if (statusModal === 'CANCELLED' && statusJson?.sms && !statusJson.sms.queued) {
+        addToast(statusJson.sms.reason || 'Cancellation SMS was not queued', 'warning')
+      }
+      if (statusModal === 'CANCELLED' && statusJson?.whatsapp && !statusJson.whatsapp.queued) {
+        addToast(statusJson.whatsapp.reason || 'Cancellation WhatsApp was not queued', 'warning')
+      }
       setStatusModal(null)
       setStatusReason('')
       setStatusNotes('')
@@ -1289,32 +1313,13 @@ export default function LeadDetail() {
 
           <div className="card p-5">
             <h3 className="text-[14px] font-semibold mb-3">Trip enquiry</h3>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <Tile label="Trip type" value={lead.tripType?.name} />
               <Tile
                 label="Travel date"
                 value={formatTravelRange(lead.travelDate, lead.travelEndDate)}
               />
               <Tile label="Travel time" value={lead.travelTime} />
-              <Tile label="Pickup" value={lead.pickupLocation} />
-              <Tile label="Drop" value={lead.dropLocation} />
-              <Tile
-                label="Zone"
-                value={
-                  lead.zone?.name ? (
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        className="inline-block w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: lead.zone.color || '#2563EB' }}
-                      />
-                      {lead.zone.name}
-                    </span>
-                  ) : (
-                    '—'
-                  )
-                }
-              />
-              <Tile label="Vehicle" value={lead.vehicleCategory?.name || '—'} />
               <Tile
                 label="Trip price"
                 value={
@@ -1323,6 +1328,27 @@ export default function LeadDetail() {
                     : '—'
                 }
               />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3 mb-3">
+              <div className="min-w-0 rounded-lg border border-border bg-white px-3 py-2.5">
+                <p className="text-[11px] text-text-secondary mb-0.5">Pickup</p>
+                <p className="text-[14px] font-medium text-text leading-snug break-words">
+                  {lead.pickupLocation || '—'}
+                </p>
+              </div>
+              <div className="min-w-0 rounded-lg border border-border bg-white px-3 py-2.5">
+                <p className="text-[11px] text-text-secondary mb-0.5">Drop</p>
+                <p className="text-[14px] font-medium text-text leading-snug break-words">
+                  {lead.dropLocation || '—'}
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <Tile label="Zone" value={lead.zone?.name || '—'} />
+              <Tile label="Vehicle" value={lead.vehicleCategory?.name || '—'} />
+              <Tile label="Passengers" value={lead.passengers ?? '—'} />
+              <Tile label="Luggage" value={lead.luggage ?? '—'} />
+              <Tile label="Booking reference" value={lead.bookingReference || '—'} />
               <Tile
                 label="GST %"
                 value={
@@ -1363,6 +1389,13 @@ export default function LeadDetail() {
                     '—'
                   )}
                 </div>
+              </div>
+              <div className="col-span-full">
+                <Tile label="Stoppages">
+                  <div className="text-[13px] font-medium text-text">
+                    <StoppagesList items={lead.stoppages} />
+                  </div>
+                </Tile>
               </div>
             </div>
           </div>
@@ -1660,7 +1693,7 @@ export default function LeadDetail() {
                                   q.id,
                                   `${q.uniqueId || 'quotation'}.pdf`
                                 )
-                                addToast('PDF downloaded', 'success')
+                                addToast('PDF downloaded', 'success', { toast: true })
                               } catch (err) {
                                 addToast(err.message || 'PDF failed', 'error')
                               }
@@ -1796,9 +1829,29 @@ export default function LeadDetail() {
                       <StatusBadge status={bookingInfo.booking.paymentStatus} />
                     ) : null}
                   </div>
-                  <span className="text-[11px] text-text-secondary">
-                    {bookingInfo?.booking?.paymentMode || ''}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={async () => {
+                        try {
+                          addToast('Preparing boarding pass…', 'info')
+                          await downloadBoardingPass(
+                            code,
+                            `${bookingInfo?.booking?.uniqueId || lead.booking?.uniqueId || 'boarding-pass'}.pdf`
+                          )
+                          addToast('Boarding pass downloaded', 'success', { toast: true })
+                        } catch (err) {
+                          addToast(err.message || 'Boarding pass failed', 'error')
+                        }
+                      }}
+                    >
+                      Boarding pass
+                    </button>
+                    <span className="text-[11px] text-text-secondary">
+                      {bookingInfo?.booking?.paymentMode || ''}
+                    </span>
+                  </div>
                 </div>
 
                 {bookingInfo?.booking ? (
@@ -2195,16 +2248,26 @@ export default function LeadDetail() {
                             const n = json.data?.notifications
                             const bits = []
                             if (n?.email?.sent) bits.push('Email')
-                            if (n?.whatsapp?.shareUrl) bits.push('WhatsApp')
-                            if (n?.sms?.shareUrl) bits.push('SMS')
+                            if (n?.whatsapp?.queued) bits.push('WhatsApp')
+                            if (n?.sms?.queued) bits.push('Customer SMS')
+                            if (n?.driverSms?.queued) bits.push('Driver SMS')
                             addToast(
                               bits.length
-                                ? `Fleet saved · notify: ${bits.join(', ')}`
+                                ? `Fleet saved · queued: ${bits.join(', ')}`
                                 : bookingInfo?.booking?.driver
                                   ? 'Fleet changed (reason saved)'
                                   : 'Fleet assigned',
                               'success'
                             )
+                            if (assignForm.notifyWhatsApp && n?.whatsapp && !n.whatsapp.queued) {
+                              addToast(n.whatsapp.reason || 'WhatsApp was not queued', 'warning')
+                            }
+                            if (assignForm.notifySms && n?.sms && !n.sms.queued) {
+                              addToast(n.sms.reason || 'Customer SMS was not queued', 'warning')
+                            }
+                            if (assignForm.notifySms && n?.driverSms && !n.driverSms.queued) {
+                              addToast(n.driverSms.reason || 'Driver SMS was not queued', 'warning')
+                            }
                             setBookingInfo((prev) => ({
                               ...(prev || {}),
                               booking: json.data?.booking || prev?.booking,
@@ -2227,14 +2290,6 @@ export default function LeadDetail() {
                                 vehicles: veh.data || veh.rows || [],
                               })
                             })
-                            if (n?.whatsapp?.shareUrl) {
-                              window.open(n.whatsapp.shareUrl, '_blank', 'noopener,noreferrer')
-                            }
-                            if (n?.sms?.shareUrl) {
-                              setTimeout(() => {
-                                window.open(n.sms.shareUrl, '_blank', 'noopener,noreferrer')
-                              }, 400)
-                            }
                             await refreshLead()
                             loadActivity()
                           } catch (err) {
@@ -2349,6 +2404,8 @@ export default function LeadDetail() {
                             const pending = Number(j.data?.paymentSummary?.totalPending) || 0
                             setRemainPay((p) => ({
                               ...p,
+                              transactionReference: '',
+                              notes: '',
                               amount: pending > 0 ? String(pending) : '',
                             }))
                             loadPayment()
@@ -2376,8 +2433,16 @@ export default function LeadDetail() {
                       onClick={async () => {
                         setTripBusy(true)
                         try {
-                          await completeTrip(code)
-                          addToast('Trip completed — create invoice now', 'success')
+                          const completed = await completeTrip(code)
+                          addToast(
+                            completed?.data?.whatsapp?.queued
+                              ? 'Trip completed — WhatsApp queued, create invoice now'
+                              : 'Trip completed — create invoice now',
+                            'success'
+                          )
+                          if (completed?.data?.whatsapp && !completed.data.whatsapp.queued) {
+                            addToast(completed.data.whatsapp.reason || 'Trip WhatsApp was not queued', 'warning')
+                          }
                           await refreshLead()
                           loadActivity()
                           const j = await getLeadBooking(code)
@@ -2601,6 +2666,7 @@ export default function LeadDetail() {
                 <p className="text-[11px] text-text-secondary">
                   Date and time come from the quotation. Uncheck the box only to change pickup or drop.
                 </p>
+                <TripExtrasSummary lead={lead} />
               </div>
 
               <div className="card p-5 space-y-3">
@@ -2613,6 +2679,7 @@ export default function LeadDetail() {
                   </FormField>
                   <FormField label="File" className="flex-1 w-full">
                     <input
+                      key={docInputKey}
                       type="file"
                       accept=".pdf,.jpg,.jpeg,.png,image/*,application/pdf"
                       onChange={(e) => setDocFile(e.target.files?.[0] || null)}
@@ -2634,6 +2701,7 @@ export default function LeadDetail() {
                         )
                         addToast('Document uploaded', 'success')
                         setDocFile(null)
+                        setDocInputKey((k) => k + 1)
                         setDocName('')
                         await refreshLead()
                       } catch (err) {
@@ -2669,18 +2737,6 @@ export default function LeadDetail() {
                   <CreditCard size={15} className="text-primary" /> Payment
                 </h3>
                 {(() => {
-                  const companyGot = Number(paymentSummary?.companyReceived) || 0
-                  const totalGot = Number(paymentSummary?.totalReceived) || 0
-                  const needNow =
-                    payConfig.paymentMode === 'BOTH'
-                      ? Number(splitShares.companyNow) || Number(payForm.amount) || 0
-                      : Number(requiredAdvancePreview) || Number(payForm.amount) || 0
-                  const advancePaid =
-                    totalGot > 0 &&
-                    (Boolean(paymentSummary?.requiredAdvanceMet) ||
-                      (payConfig.paymentMode === 'BOTH'
-                        ? companyGot + 0.001 >= needNow && needNow > 0
-                        : totalGot + 0.001 >= needNow && needNow > 0))
                   return (
                     <>
                       {advancePaid ? (
@@ -2944,7 +3000,7 @@ export default function LeadDetail() {
                     className="btn btn-secondary"
                     onClick={() => {
                       prefillBookingFromAccepted()
-                      addToast('Filled from accepted quotation', 'success')
+                      addToast('Filled from accepted quotation', 'success', { toast: true })
                     }}
                   >
                     Reset from quotation
@@ -3227,6 +3283,7 @@ export default function LeadDetail() {
                 onChange={(e) => setQtForm((f) => ({ ...f, dropAddress: e.target.value }))}
               />
             </FormField>
+            <TripExtrasSummary lead={lead} />
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 border-t border-border pt-3">
               <FormField label="Base fare (INR)" required>
                 <input
@@ -3360,22 +3417,33 @@ export default function LeadDetail() {
                         : sendMsgs.whatsapp.match(/https?:\/\/\S+/)?.[0] || ''
                     if (pdfLink) {
                       const refreshed = buildQuotationMessages({
-                        companyName: companyProfile?.name || 'TrueWay Taxis',
-                        companyPhone: companyProfile?.phone || '',
-                        companyEmail: companyProfile?.email || '',
+                        companyName: lead?.documentCompany?.name || 'TrueWay Taxis',
+                        companyPhone: lead?.documentCompany?.phone || '',
+                        companyEmail: lead?.documentCompany?.email || '',
                         customerName: sendTarget.customerName || lead?.name || '',
                         quotationNo: sendTarget.uniqueId || '',
                         travelDate: sendTarget.travelDate,
                         travelEndDate: sendTarget.travelEndDate,
                         pickupAddress: sendTarget.pickupAddress || '',
                         dropAddress: sendTarget.dropAddress || '',
+                        tripExtras: lead,
                         vehicleType: sendTarget.vehicleType || '',
                         travelType: sendTarget.travelType || '',
                         grandTotal: sendTarget.grandTotal,
                         pdfLink,
                       })
+                      const oldLink =
+                        sendTarget.pdf?.cloudUrl ||
+                        (sendTarget.pdf?.url?.startsWith?.('http') ? sendTarget.pdf.url : '')
                       if (!sendMsgs.whatsapp.includes('http')) payloadMsgs = refreshed
-                      else if (!sendMsgs.whatsapp.includes(pdfLink)) {
+                      else if (oldLink && oldLink !== pdfLink) {
+                        payloadMsgs = Object.fromEntries(
+                          Object.entries(sendMsgs).map(([k, v]) => [
+                            k,
+                            typeof v === 'string' ? v.split(oldLink).join(pdfLink) : v,
+                          ])
+                        )
+                      } else if (!sendMsgs.whatsapp.includes(pdfLink)) {
                         payloadMsgs = {
                           ...sendMsgs,
                           whatsapp: sendMsgs.whatsapp.includes('http')
@@ -3407,13 +3475,23 @@ export default function LeadDetail() {
                   if (wa?.shareUrl) {
                     window.open(wa.shareUrl, '_blank', 'noopener,noreferrer')
                   }
+                  const waQueued = communications.find(
+                    (c) =>
+                      c.channel === 'WHATSAPP' &&
+                      c.status === 'SENT' &&
+                      c.providerMessageId &&
+                      c.providerMessageId !== 'manual_wa_link'
+                  )
                   const failed = communications.filter((c) => c.status === 'FAILED')
                   if (json.data?.anySuccess) {
                     addToast(
                       failed.length
                         ? `Sent on some channels; ${failed.length} failed`
-                        : 'Quotation sent',
-                      failed.length ? 'warning' : 'success'
+                        : waQueued
+                          ? 'Quotation sent · WhatsApp queued with PDF'
+                          : 'Quotation sent',
+                      failed.length ? 'warning' : 'success',
+                      { dialog: true }
                     )
                   } else {
                     addToast(
@@ -3668,7 +3746,7 @@ export default function LeadDetail() {
           payForm.paymentMethod === 'RAZORPAY'
             ? Number(paymentSummary?.totalReceived) || 0
             : Number(payForm.amount) || 0
-        )}. Lead will move to Unassigned and confirmation email will be sent.`}
+        )}. Lead will move to Unassigned. Confirmation email, SMS and WhatsApp will go out, and the boarding pass PDF will be attached to email and WhatsApp.`}
         confirmLabel="Confirm booking"
         onConfirm={async () => {
           setPayBusy(true)
@@ -3718,11 +3796,22 @@ export default function LeadDetail() {
               })
             }
             addToast(
-              confirmed?.data?.confirmEmail?.sent
-                ? 'Booking confirmed — moved to Unassigned, email sent'
-                : 'Booking confirmed — moved to Unassigned',
+              [
+                'Booking confirmed — moved to Unassigned',
+                confirmed?.data?.confirmEmail?.sent ? 'email sent' : '',
+                confirmed?.data?.confirmSms?.queued ? 'SMS queued' : '',
+                confirmed?.data?.confirmWhatsApp?.queued ? 'WhatsApp queued' : '',
+              ]
+                .filter(Boolean)
+                .join(', '),
               'success'
             )
+            if (confirmed?.data?.confirmSms && !confirmed.data.confirmSms.queued) {
+              addToast(confirmed.data.confirmSms.reason || 'Confirmation SMS was not queued', 'warning')
+            }
+            if (confirmed?.data?.confirmWhatsApp && !confirmed.data.confirmWhatsApp.queued) {
+              addToast(confirmed.data.confirmWhatsApp.reason || 'Confirmation WhatsApp was not queued', 'warning')
+            }
             setConfirmBookingOpen(false)
             await refreshLead()
             setTab('booking')
@@ -3864,6 +3953,7 @@ export default function LeadDetail() {
                 <span className="text-text-secondary">Drop: </span>
                 {invoiceView.dropAddress || '—'}
               </p>
+              <TripExtrasSummary lead={lead} boxed={false} />
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                 <p>
                   <span className="text-text-secondary">Vehicle: </span>
@@ -4181,6 +4271,7 @@ export default function LeadDetail() {
               {invoiceEdit.vehicleNumber ? ` · ${invoiceEdit.vehicleNumber}` : ''}
               {invoiceEdit.driverName ? ` · ${invoiceEdit.driverName}` : ''}
             </p>
+            <TripExtrasSummary lead={lead} />
           </div>
         ) : null}
       </Modal>
