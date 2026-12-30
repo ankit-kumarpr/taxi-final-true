@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import { Outlet } from 'react-router-dom'
 import Sidebar from './Sidebar'
 import Header from './Header'
+import FollowUpDueAlert from '../leads/FollowUpDueAlert'
 
 export default function AdminLayout() {
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -39,6 +40,7 @@ export default function AdminLayout() {
           </div>
         </main>
       </div>
+      <FollowUpDueAlert />
     </div>
   )
 }

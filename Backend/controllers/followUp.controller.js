@@ -1,5 +1,7 @@
 const Lead = require("../models/Lead");
 const LeadFollowUp = require("../models/LeadFollowUp");
+const { getZoneIdsForEmployee, canViewAllLeads } = require("../utils/zoneAccess");
+const { zonedTravelToUtc, toDateStr, getTravelPolicy } = require("../utils/travelTimePolicy");
 const {
     FOLLOW_UP_TYPES,
     CUSTOMER_RESPONSES,
@@ -185,7 +187,7 @@ const createFollowUp = async (req, res, next) => {
             updatedBy: req.user?._id || null,
         });
 
-        if (lead.status === "NEW") {
+        if (["NEW", "QUOTATION_SENT", "QUOTATION_ACCEPTED"].includes(lead.status)) {
             await changeLeadStatus(lead, "FOLLOW_UP", {
                 userId: req.user?._id,
                 reason: "Follow-up started",
@@ -380,6 +382,77 @@ const getUpcomingFollowUps = async (req, res, next) => {
     }
 };
 
+const dueAtOf = (row, timeZone) => {
+    const dateStr = toDateStr(row.followUpDate);
+    const time = String(row.followUpTime || "").trim() || "12:00 AM";
+    return zonedTravelToUtc(dateStr, time, timeZone);
+};
+
+/** Follow-ups whose scheduled time has arrived and are still open. */
+const getDueFollowUps = async (req, res, next) => {
+    try {
+        const policy = await getTravelPolicy();
+        const timeZone = policy.timezone || "Asia/Kolkata";
+        const now = new Date();
+        const horizon = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+
+        const leadFilter = { status: { $nin: ["LOST", "CANCELLED", "COMPLETED"] } };
+        if (!canViewAllLeads(req.user)) {
+            const zoneIds = await getZoneIdsForEmployee(req.user?._id);
+            if (!zoneIds.length) {
+                return res.status(200).json({ success: true, data: [] });
+            }
+            leadFilter.zone = { $in: zoneIds };
+        }
+        const leads = await Lead.find(leadFilter).select("_id code uniqueId name phone status").lean();
+        const leadById = new Map(leads.map((lead) => [String(lead._id), lead]));
+        if (!leadById.size) {
+            return res.status(200).json({ success: true, data: [] });
+        }
+
+        const rows = await LeadFollowUp.find({
+            isDeleted: false,
+            status: { $in: ["PENDING", "RESCHEDULED", "MISSED"] },
+            lead: { $in: leads.map((lead) => lead._id) },
+            followUpDate: { $lte: horizon },
+        })
+            .sort({ followUpDate: 1, createdAt: 1 })
+            .limit(200)
+            .lean();
+
+        const due = [];
+        for (const row of rows) {
+            const dueAt = dueAtOf(row, timeZone);
+            if (!dueAt || dueAt.getTime() > now.getTime()) continue;
+            const lead = leadById.get(String(row.lead));
+            if (!lead) continue;
+            due.push({
+                id: String(row._id),
+                followUpDate: row.followUpDate,
+                followUpTime: row.followUpTime || "",
+                followUpType: row.followUpType,
+                purpose: row.purpose || "",
+                discussionNotes: row.discussionNotes || "",
+                customerResponse: row.customerResponse || "",
+                status: row.status,
+                dueAt: dueAt.toISOString(),
+                lead: {
+                    code: lead.code,
+                    uniqueId: lead.uniqueId || "",
+                    name: lead.name || "",
+                    phone: lead.phone || "",
+                    status: lead.status || "",
+                },
+            });
+        }
+
+        due.sort((a, b) => new Date(a.dueAt) - new Date(b.dueAt));
+        res.status(200).json({ success: true, data: due });
+    } catch (error) {
+        next(error);
+    }
+};
+
 const getOverdueFollowUps = async (req, res, next) => {
     try {
         const todayStart = startOfDay();
@@ -408,4 +481,5 @@ module.exports = {
     rescheduleFollowUp,
     getUpcomingFollowUps,
     getOverdueFollowUps,
+    getDueFollowUps,
 };

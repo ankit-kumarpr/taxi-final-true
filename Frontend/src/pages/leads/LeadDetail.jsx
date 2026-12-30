@@ -881,7 +881,12 @@ export default function LeadDetail() {
         addToast('Follow-up updated', 'success')
       } else {
         await createFollowUp(code, payload)
-        addToast('Follow-up added', 'success')
+        addToast(
+          ['NEW', 'QUOTATION_SENT', 'QUOTATION_ACCEPTED'].includes(lead?.status)
+            ? 'Follow-up added · status Follow Up'
+            : 'Follow-up added',
+          'success'
+        )
       }
       setFuModal(null)
       await refreshLead()
@@ -1083,6 +1088,10 @@ export default function LeadDetail() {
 
   const manualStatusOptions = LEAD_STATUSES.filter((s) => {
     if (!MANUAL_STATUSES.has(s.value) || s.value === lead.status) return false
+    if (s.value === 'FOLLOW_UP' && !['NEW', 'QUOTATION_SENT', 'QUOTATION_ACCEPTED'].includes(lead.status)) {
+      return false
+    }
+    if (s.value === 'NEW') return false
     if (s.value === 'CANCELLED') return canCancelBooking
     if (s.value === 'LOST') return canStatus
     return canStatus

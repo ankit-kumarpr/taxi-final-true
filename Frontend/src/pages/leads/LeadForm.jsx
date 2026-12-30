@@ -189,6 +189,8 @@ function LeadForm({ resetForm, wasReset }) {
   const [payBusy, setPayBusy] = useState(false)
   const [qrLeadCode, setQrLeadCode] = useState('')
   const [qrPayStatus, setQrPayStatus] = useState('')
+  const [leadKind, setLeadKind] = useState('INQUIRY')
+  const isConfirmLead = !isEdit && leadKind === 'CONFIRM'
 
   const canCreateLead = !isEdit && (can('leads.create') || can('leads.edit'))
   const canConvertCustomer = can('leads.convert')
@@ -996,11 +998,13 @@ function LeadForm({ resetForm, wasReset }) {
     const email = form.email.trim()
     // Trip price → create quotation + mark SENT (no real email/WA/SMS)
     const shouldQuote = hasTripPrice
-    const paidNote = leadJson?.initialPayment?.amount
-      ? ` · payment ${formatCurrency(leadJson.initialPayment.amount)} recorded`
-      : estimatedFare > 0
-        ? ' · payment plan saved'
-        : ''
+    const paidNote = !isConfirmLead
+      ? ''
+      : leadJson?.initialPayment?.amount
+        ? ` · payment ${formatCurrency(leadJson.initialPayment.amount)} recorded`
+        : estimatedFare > 0
+          ? ' · payment plan saved'
+          : ''
     const zoneNote = leadJson?.data?.zone?.name
       ? ` · zone ${leadJson.data.zone.name}`
       : ''
@@ -1081,7 +1085,9 @@ function LeadForm({ resetForm, wasReset }) {
     setSavingMode('lead')
     let leadCode = ''
     try {
-      const body = { ...buildLeadBody(), ...paymentPayload() }
+      const body = isConfirmLead
+        ? { ...buildLeadBody(), ...paymentPayload() }
+        : buildLeadBody()
       const leadJson = await createLead(body)
       leadCode = leadJson.data?.code || ''
       if (!leadCode) throw new Error('Lead created but code missing')
@@ -1464,7 +1470,7 @@ function LeadForm({ resetForm, wasReset }) {
         subtitle={
           isEdit
             ? 'Update enquiry details.'
-            : 'Search customer for Contact. Fare optional. Trip price → quotation marked sent (no email/WA/SMS).'
+            : 'Choose Inquiry or Confirm. Trip price still creates the quotation. Payment shows only for Confirm.'
         }
         actions={
           <button type="button" className="btn btn-secondary" onClick={() => navigate(-1)}>
@@ -1476,13 +1482,39 @@ function LeadForm({ resetForm, wasReset }) {
       <form
         onSubmit={handleSubmit}
         className={`w-full mx-auto ${
-          isEdit
+          isEdit || !isConfirmLead
             ? 'max-w-6xl'
             : 'grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start'
         }`}
         noValidate
       >
         <div className="@container min-w-0 space-y-4">
+          {!isEdit ? (
+            <div className="card p-4 space-y-2">
+              <p className="text-[13px] font-semibold">Lead type</p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  ['INQUIRY', 'Inquiry'],
+                  ['CONFIRM', 'Confirm'],
+                ].map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`btn btn-sm ${leadKind === value ? 'btn-primary' : 'btn-secondary'}`}
+                    disabled={saving || payBusy || Boolean(qrLeadCode)}
+                    onClick={() => setLeadKind(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[12px] text-text-secondary">
+                {isConfirmLead
+                  ? 'Confirm keeps the payment options and booking flow. Quotation is still created.'
+                  : 'Inquiry hides payment. Lead is created and quotation still goes.'}
+              </p>
+            </div>
+          ) : null}
           <div
             className={`card p-4 relative grid gap-4 ${
               isEdit ? 'grid-cols-1 @md:grid-cols-2' : 'grid-cols-1 @xl:grid-cols-[minmax(0,1fr)_220px] @xl:items-end @3xl:grid-cols-[minmax(0,1fr)_280px]'
@@ -2000,17 +2032,23 @@ function LeadForm({ resetForm, wasReset }) {
             </FormField>
           </FormSection>
 
-          {isEdit ? (
+          {isEdit || !isConfirmLead ? (
             <div className="flex flex-col sm:flex-row justify-end gap-2 pt-2">
               {cancelButton}
-              <button type="submit" className="btn btn-primary" disabled={saving}>
-                {saving && savingMode === 'lead' ? 'Saving…' : 'Update lead'}
+              <button type="submit" className="btn btn-primary" disabled={saving || payBusy || (!isEdit && !canCreateLead)}>
+                {isEdit
+                  ? saving && savingMode === 'lead'
+                    ? 'Saving…'
+                    : 'Update lead'
+                  : saving && savingMode === 'lead'
+                    ? 'Creating…'
+                    : 'Create lead'}
               </button>
             </div>
           ) : null}
         </div>
 
-        {!isEdit ? (
+        {isConfirmLead ? (
           <aside className="card p-5 space-y-3 min-w-0">
             <h3 className="text-[14px] font-semibold flex items-center gap-2">
               <CreditCard size={15} className="text-primary" /> Payment
@@ -2206,25 +2244,29 @@ function LeadForm({ resetForm, wasReset }) {
                   addToast={addToast}
                   onStatus={(req) => setQrPayStatus(String(req?.status || '').toUpperCase())}
                 />
-                <button
-                  type="button"
-                  className="btn btn-primary w-full justify-center"
-                  disabled={payBusy || saving || qrPayStatus !== 'PAID'}
-                  onClick={confirmAfterQrPayment}
-                >
-                  {payBusy ? 'Confirming…' : 'Confirm booking'}
-                </button>
               </div>
             ) : null}
 
             <div className="grid gap-2 border-t border-border pt-3">
-              <button
-                type="submit"
-                className="btn btn-primary w-full justify-center"
-                disabled={saving || payBusy || !canCreateLead}
-              >
-                {saving && savingMode === 'lead' ? 'Creating…' : 'Create lead'}
-              </button>
+              <div className="flex gap-2 [&>button]:flex-1">
+                {payForm.paymentMethod === 'RAZORPAY' ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary justify-center"
+                    disabled={payBusy || saving || qrPayStatus !== 'PAID'}
+                    onClick={confirmAfterQrPayment}
+                  >
+                    {payBusy ? 'Confirming…' : 'Confirm booking'}
+                  </button>
+                ) : null}
+                <button
+                  type="submit"
+                  className="btn btn-primary justify-center"
+                  disabled={saving || payBusy || !canCreateLead}
+                >
+                  {saving && savingMode === 'lead' ? 'Creating…' : 'Create lead'}
+                </button>
+              </div>
               <div className="flex gap-2 [&>button]:flex-1">
                 {cancelButton}
               </div>

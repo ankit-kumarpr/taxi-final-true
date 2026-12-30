@@ -132,6 +132,8 @@ export const rescheduleFollowUp = (code, followUpId, body) =>
     body,
   })
 
+export const listDueFollowUps = () => apiRequest('/admin/leads/follow-ups/due')
+
 // Quotations
 export const listQuotations = (code, params = {}) =>
   apiRequest(`/admin/leads/${code}/quotations${toQuery(params)}`)

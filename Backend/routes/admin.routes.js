@@ -112,6 +112,7 @@ const {
     rescheduleFollowUp,
     getUpcomingFollowUps,
     getOverdueFollowUps,
+    getDueFollowUps,
 } = require("../controllers/followUp.controller");
 const {
     listQuotations,
@@ -534,6 +535,7 @@ router.get("/leads/stats", requirePermission("leads.view"), getLeadStats);
 router.get("/leads/reports/summary", requirePermission("leads.view"), getLeadStats);
 router.get("/leads/follow-ups/upcoming", requirePermission("leads.view", "leads.followups"), getUpcomingFollowUps);
 router.get("/leads/follow-ups/overdue", requirePermission("leads.view", "leads.followups"), getOverdueFollowUps);
+router.get("/leads/follow-ups/due", requirePermission("leads.view", "leads.followups"), getDueFollowUps);
 router.get("/leads/list", requirePermission("leads.view"), getLeads);
 router.get("/leads/export.xlsx", requirePermission("leads.view"), exportLeadsExcel);
 router.get("/leads/export.pdf", requirePermission("leads.view"), exportLeadsPdf);

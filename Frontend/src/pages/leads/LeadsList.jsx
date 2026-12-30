@@ -989,6 +989,13 @@ export default function LeadsList() {
                   const statusMenuItems = LEAD_STATUSES.filter((s) => {
                     if (!MANUAL_STATUS_VALUES.has(s.value)) return false
                     if (s.value === r.status) return false
+                    if (s.value === 'NEW') return false
+                    if (
+                      s.value === 'FOLLOW_UP' &&
+                      !['NEW', 'QUOTATION_SENT', 'QUOTATION_ACCEPTED'].includes(r.status)
+                    ) {
+                      return false
+                    }
                     if (
                       s.value === 'UNASSIGNED' ||
                       s.value === 'ASSIGNED' ||
